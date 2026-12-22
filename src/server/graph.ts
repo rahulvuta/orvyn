@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
-import { startJob, type Job } from './workers.ts';
+import { askPredictor, startJob, type Job } from './workers.ts';
 import type { FileUsers, EdgeKind, Found, GraphNode, GraphStatus, Link, NodeDetails, NodeKind, View, ViewEdge, ViewNode } from '../shared/graph.ts';
+import type { Impact } from '../shared/impact.ts';
 import { UserError, type Engine } from './engine.ts';
 import type { Progress } from './extract.ts';
 import type { Route } from './http.ts';
@@ -52,6 +53,8 @@ export class Graph {
   private reading: string | null = null;
   private running: Promise<void> | null = null;
   private again = false;
+  private line: Promise<unknown> = Promise.resolve();
+  private asked: Job | null = null;
   private full = false;
   private closed = false;
   private now: GraphStatus = { state: 'none', revision: null, files: 0, unresolved: 0, detail: '' };
@@ -111,10 +114,26 @@ export class Graph {
     return this.job.done.finally(() => { this.job = null; this.reading = null; });
   }
 
+  /**
+   * What the difference between two commits could affect in the landed code.
+   * shortcut: one at a time for all agents, since each loads the whole repository. Let two run at once if agents wait long for each other.
+   */
+  predict(base: string, head: string): Promise<Impact> {
+    const next = this.line.then(async () => {
+      const repo = this.engine.project()!.path, { commit } = await target(repo);
+      if (this.closed) throw new UserError('Orvyn is closing.');
+      const { job, answer } = askPredictor('predict', { repo, base, target: commit, head });
+      this.asked = job;
+      return await answer.finally(() => { this.asked = null; }) as Impact;
+    });
+    this.line = next.catch(() => {});
+    return next;
+  }
+
   async close() {
     this.closed = true;
     this.db.close();
-    await this.job?.stop();
+    await Promise.all([this.job?.stop(), this.asked?.stop()]);
   }
 
   // --- reading ---

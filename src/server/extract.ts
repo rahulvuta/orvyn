@@ -10,7 +10,7 @@ export type Known = { hash: string; deps: string; global: boolean; wires: Wire[]
 export type FileFacts = Known & { nodes: GraphNode[]; edges: GraphEdge[] };
 /** `changed` holds the files read again, `removed` those that are gone. Everything else is still right.
  * `wired` holds every link made by a shared name, also between files that were not read again. */
-export type Extraction = { total: number; changed: Record<string, FileFacts>; removed: string[]; wired: GraphEdge[] };
+export type Extraction = { total: number; changed: Record<string, FileFacts>; removed: string[]; wired: GraphEdge[]; /** All of the commit's code, loaded in the compiler. */ project: Project };
 export type Progress = { done: number; total: number; file: string };
 type Input = { repo: string; commit: string; known: Record<string, Known> | null };
 
@@ -258,7 +258,7 @@ export function extract({ repo, commit, known }: Input, onProgress: (p: Progress
   }
   const gone = new Set(removed);
   const wires = Object.entries({ ...known, ...changed }).filter(([p]) => !gone.has(p)).sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([, f]) => f.wires);
-  return { total: code.length + python.size, changed, removed, wired: join(wires) };
+  return { total: code.length + python.size, changed, removed, wired: join(wires), project };
 }
 
 const lineOf = (sf: ts.SourceFile, at: number) => sf.getLineAndCharacterOfPosition(at).line + 1;

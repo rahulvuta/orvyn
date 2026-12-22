@@ -131,7 +131,7 @@ test('an agent in the middle of its work hears once what changed under it, with 
   assert.equal(t.sent(b).length, 1, 'never during its turn');
   t.finish(b);
   await t.heard(b, 2);
-  assert.match(t.sent(b)[1], /#1 by Claude 1 has landed[\s\S]*Before:\n\/\/ The price of everything in the cart\.\n[\s\S]*Now:\n\/\/ The price of everything in the cart, in whole cents[\s\S]*your unlanded src\/shipping\.ts names cartTotal/);
+  assert.match(t.sent(b)[1], /#1 by Claude 1 has landed[\s\S]*Before:\n\/\/ The price of everything in the cart\.\n[\s\S]*Now:\n\/\/ The price of everything in the cart, in whole cents[\s\S]*your unlanded src\/shipping\.ts uses cartTotal/);
   assert.match(readFileSync(join(t.engine.agent(b).worktree!, 'src/cart.ts'), 'utf8'), /whole cents/);
 
   // The same change cannot alert again, and it can fix its work before the merge line ever sees it.

@@ -11,7 +11,7 @@ import { Engine } from '../src/server/engine.ts';
 import { extract, type Known } from '../src/server/extract.ts';
 import { graphTools } from '../src/server/graph-tools.ts';
 import { Graph } from '../src/server/graph.ts';
-import { predict } from '../src/server/impact.ts';
+import { predict, uses } from '../src/server/impact.ts';
 import { join as pair, routeName } from '../src/server/wires.ts';
 import { git, tempRepo } from '../spikes/shared.ts';
 import { fakeAdapter } from './fake.ts';
@@ -331,7 +331,7 @@ test('the stored graph follows a route, and agents are told that the link is by 
 
   const tools = graphTools({ graph, db }), agent = {} as never;
   assert.match(await tools.get_impact.run(agent, { id: 'list' }) as string, /function web\/page\.ts#users \(web\/page\.ts:3\) \(by route name\)/);
-  assert.match(await tools.get_impact.run(agent, { id: 'list' }) as string, /function server\/app\.ts#start \(server\/app\.ts:5\)\n/);
+  assert.match(await tools.get_impact.run(agent, { id: 'list' }) as string, /function server\/app\.ts#start \(server\/app\.ts:7\)\n/);
   assert.match(await tools.query_graph.run(agent, { id: 'list' }) as string, /<- requests web\/page\.ts#users at web\/page\.ts:3 \(by route name\)/);
   const reasons = (await getContext({ graph, db }, { task: 'x', scope: ['server/users.ts'] })).items.map((i) => `${i.name}: ${i.reason}`);
   assert(reasons.includes('users: Requests list (by route name)'), reasons.join('\n'));
@@ -363,4 +363,30 @@ test('a page in TypeScript is linked to its route in Python, and follows it when
   assert.deepEqual(lines(read(repo, before.changed).wired), lines(read(repo).wired));
   commit(repo, { 'web/page.ts': 'export const load = () => fetch("/api/other");\n' });
   assert.deepEqual(read(repo, before.changed).wired, []);
+});
+
+test('a route whose address changes breaks what still requests it, though its handler stays the same', () => {
+  const app = (path: string) => `import express from 'express';\nimport { list, one } from './users.ts';\nconst app = express();\napp.get('${path}', list);\napp.get('/users/:id', one);\n`;
+  const files: Files = {
+    'app.ts': app('/users'),
+    'users.ts': 'export function list(req: any, res: any) { res.json([]); }\nexport function one(req: any, res: any) { res.json(1); }\n',
+    'page.ts': "export const load = () => fetch('/users');\nexport const show = () => load();\nexport const user = (id: string) => fetch(`/users/${id}`);\n",
+  };
+  const repo = newRepo(files), base = git(repo, 'rev-parse', 'HEAD').trim();
+  const after = (more: Files) => { git(repo, 'reset', '-q', '--hard', base); return predict({ repo, base, target: base, head: commit(repo, more) }); };
+  const moved = after({ 'app.ts': app('/people') });
+  assert.deepEqual(moved.changes.map((c) => [c.name, c.change, c.file]), [['GET /users', 'removed', 'users.ts']]);
+  assert.deepEqual(moved.affected.map((a) => [a.name, a.steps, a.risk, a.usedAt, a.link]), [['load', 1, 'break', 1, 'requests'], ['show', 2, 'behavior', undefined, 'requests']], 'the other route is not involved');
+  const both = after({ 'app.ts': app('/people'), 'page.ts': files['page.ts']!.replace("'/users'", "'/people'") });
+  assert.deepEqual(both.affected.filter((a) => a.link).map((a) => a.name), [], 'nobody asks for the old address any more');
+
+  // It landed while another change was still asking for the old address.
+  git(repo, 'reset', '-q', '--hard', base);
+  const target = commit(repo, { 'app.ts': app('/people') });
+  git(repo, 'reset', '-q', '--hard', base);
+  const head = commit(repo, { 'late.ts': "export const late = () => fetch('/users');\n" });
+  const { relies } = predict({ repo, base, target, head });
+  assert.deepEqual([relies.changes.map((c) => c.name), relies.affected.map((a) => a.name)], [['GET /users'], ['late']]);
+  const { a } = uses({ repo, ids: ['users.ts#GET /users'], work: [{ agent: 'a', base, head }] });
+  assert.deepEqual(a.map((u) => [u.how, u.file]), [['uses', 'late.ts']]);
 });
