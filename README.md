@@ -125,6 +125,7 @@ A new agent gets the pieces that matter for its task with its first message, up 
 ## Usage, activity and GitHub
 
 - **Usage** shows tokens per agent and your plan limits, each with its source and time. Claude's limits use an experimental call and may be missing.
+- **What Orvyn saves you**, on the same page, estimates the tokens your agents did not have to read, once five of them finished with Orvyn's context. The estimate is a range taken from a [small benchmark](bench/RESULTS.md) on one repository, so your work may differ. It also counts the files agents were given code from and did not open. There is no estimate of time yet. **How this is worked out** shows the inputs and the sum.
 - **Activity** lists what happened. Filter it by agent, type and task, or search it.
 - **GitHub** shows your branch, open pull requests and their checks, under **Integrations** and in the **Integration queue**. It needs the `gh` tool, signed in with `gh auth login`, and only reads.
 - **Notifications** for approvals, blocked changes and landings are turned on under **Approvals** or **Integrations**. They work while Orvyn is open in a tab.

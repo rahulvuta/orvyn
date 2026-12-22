@@ -1,0 +1,71 @@
+[
+  {
+    "kind": "claude, haiku, default effort, 2.1.346 (Claude Code)",
+    "provider": "claude",
+    "model": "haiku",
+    "runs": {
+      "plain": 9,
+      "orvyn": 9
+    },
+    "passed": {
+      "plain": 9,
+      "orvyn": 8
+    },
+    "tasks": {
+      "lost-answer": {
+        "plain": {
+          "input": 1065729,
+          "fresh": 58327,
+          "output": 13725,
+          "seconds": 183,
+          "looks": 6,
+          "files": 7
+        },
+        "orvyn": {
+          "input": 582715,
+          "fresh": 36685,
+          "output": 9272,
+          "seconds": 136,
+          "looks": 2,
+          "files": 3
+        }
+      },
+      "remove-role": {
+        "plain": {
+          "input": 1175332,
+          "fresh": 60897,
+          "output": 17926,
+          "seconds": 137,
+          "looks": 4,
+          "files": 4
+        },
+        "orvyn": {
+          "input": 946225,
+          "fresh": 59246,
+          "output": 17016,
+          "seconds": 112,
+          "looks": 5,
+          "files": 6
+        }
+      },
+      "rename-agent": {
+        "plain": {
+          "input": 2690733,
+          "fresh": 83212,
+          "output": 27687,
+          "seconds": 154,
+          "looks": 11,
+          "files": 13
+        },
+        "orvyn": {
+          "input": 1493710,
+          "fresh": 65386,
+          "output": 21078,
+          "seconds": 146,
+          "looks": 7,
+          "files": 4
+        }
+      }
+    }
+  }
+]

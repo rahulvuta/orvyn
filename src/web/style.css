@@ -471,6 +471,8 @@ svg.inline { width: 14px; height: 14px; vertical-align: -2px; }
 .totals { display: grid; grid-template-columns: 1fr 1fr 1fr 1.35fr; gap: 10px; margin: 0; padding: 12px 14px; border-radius: 13px; background: var(--ground); align-items: center; }
 .totals dt { font-size: 12.5px; color: var(--soft); } .totals dd { margin: 0; font-size: 23px; font-weight: 660; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .totals .highlight { padding: 8px 14px; border-radius: 10px; color: var(--subagent); background: color-mix(in srgb, var(--subagent) 13%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--subagent) 28%, transparent); } .totals .highlight dt { color: inherit; }
+.savings .totals { grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); } .savings .totals .highlight { grid-column: auto; }
+.savings details { font-size: 13.5px; color: var(--soft); } .savings summary { font-weight: 600; } .savings ul { display: grid; gap: 9px; margin: 10px 0 0; padding: 0; list-style: none; max-width: 74ch; } .savings li b { color: var(--ink); font-weight: 600; }
 .nothing { padding: 60px 0; text-align: center; }
 .table-scroll { overflow: auto; }
 .sheet th, .sheet td { padding: 8px 0 8px 16px; white-space: nowrap; font-variant-numeric: tabular-nums; } .sheet th:first-child { padding-left: 0; } .sheet thead th { color: var(--soft); font-size: 12.5px; } .sheet thead th:nth-child(n+3) { text-align: right; }

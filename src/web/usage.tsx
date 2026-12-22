@@ -2,6 +2,7 @@ import { PastUsage, usePast } from './recovery.tsx';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { Agent, AgentUsage, Limits, Provider, Usage } from '../shared/types.ts';
+import { savings, type Evidence, type Range } from '../shared/savings.ts';
 import { get } from './api.ts';
 import { keyOf } from './sessions.tsx';
 import { count, NAMES, useAction } from './panels.tsx';
@@ -142,15 +143,108 @@ function Chart({ rows, open }: { rows: Row[]; open(id: string): void }) {
   );
 }
 
+const rough = (n: number) => new Intl.NumberFormat('en-US', { notation: 'compact', maximumSignificantDigits: 2 }).format(n);
+const between = ([low, high]: Range) => (rough(low) === rough(high) ? `about ${rough(low)}` : `${rough(low)} to ${rough(high)}`);
+const percent = ([low, high]: Range) => `${Math.round(low * 100)}% to ${Math.round(high * 100)}%`;
+const many = (n: number, noun: string) => `${count(n)} ${noun}${n === 1 ? '' : 's'}`;
+
+/** What Orvyn spares the agents. Counts come from this project, the token estimate from the benchmark, and it says which is which. */
+function Savings({ found: e }: { found: Evidence }) {
+  const s = savings(e);
+  const { runs, models, passed } = s.source;
+  return (
+    <section className="surface panel-block savings">
+      <header>
+        <h2>What Orvyn saves you</h2>
+        <small>
+          Tokens are an estimate, based on {runs} benchmark runs on one repository with {models}. Your work may differ.
+        </small>
+      </header>
+      {s.problem && <p className="muted">{s.problem}</p>}
+      {(s.tokens || e.files > 0) && (
+        <dl className="totals">
+          {s.tokens && (
+            <div className="highlight">
+              <dd>{between(s.tokens)}</dd>
+              <dt>fewer tokens read, estimated</dt>
+            </div>
+          )}
+          {e.files > 0 && (
+            <div>
+              <dd>
+                {count(e.unopened)} of {count(e.files)}
+              </dd>
+              <dt>files Orvyn gave code from were not opened</dt>
+            </div>
+          )}
+          <div>
+            <dd>{s.time.share ? percent(s.time.share) : 'No estimate'}</dd>
+            <dt>{s.time.share ? 'less time in the benchmark' : 'of time saved yet'}</dt>
+          </div>
+        </dl>
+      )}
+      <small>
+        Counted in this project: {count(e.given)} of {many(e.agents, 'agent')} started with context
+        {e.given > 0 && `, about ${rough(e.packTokens)} tokens in all`}. {many(e.graphCalls, 'question')} to the code graph.{' '}
+        {many(e.blocked, 'change')} stopped before landing.
+      </small>
+      <details>
+        <summary>How this is worked out</summary>
+        <ul>
+          {s.share && (
+            <li>
+              <b>Tokens.</b> In the benchmark, agents with Orvyn’s context read {percent(s.share)} fewer tokens than agents without it,
+              depending on the task.{' '}
+              {s.tokens
+                ? `Your ${e.finished.length} finished agents that write code and got context read ${rough(s.read)}. If they saved as much, they would have read ${between([s.read + s.tokens[0], s.read + s.tokens[1]])} without it. The estimate is the difference: tokens read ÷ (1 − share saved) − tokens read.`
+                : 'That share is applied to your finished agents that write code and got context, once there are enough of them.'}
+            </li>
+          )}
+          {s.tokens && (
+            <li>
+              <b>Cache.</b> Most tokens are read from the provider’s cache, which costs less.{' '}
+              {s.fresh.saved
+                ? `Of those that were not, your agents read ${rough(s.fresh.read)}, and the same sum gives ${between(s.fresh.saved)} saved.`
+                : 'For those that were not, the benchmark shows no steady saving.'}
+            </li>
+          )}
+          <li>
+            <b>Not taken off.</b> {e.readers ? `${rough(e.readers)} tokens read by` : 'Tokens read by'} reviewers, managers and other agents that write no
+            code, which one agent alone would not need.
+          </li>
+          <li>
+            <b>Files.</b> Files whose code was in an agent’s first message, and that none of its commands name afterwards. Only finished agents
+            count. It might not have opened them without Orvyn either.
+          </li>
+          <li>
+            <b>Time.</b> {s.time.problem || 'The share of time saved in the benchmark, from its worst task to its best. Your agents were not timed.'}
+          </li>
+          <li>
+            <b>Quality.</b> {passed.orvyn} benchmark runs passed with context, {passed.plain} without. That is too few to prove either way.
+          </li>
+        </ul>
+      </details>
+    </section>
+  );
+}
+
 export function UsagePanel({ agents, past, open }: { agents: Agent[]; past: ReturnType<typeof usePast>; open(id: string): void }) {
   const [reported, setReported] = useState<AgentUsage[] | null>(null);
+  const [found, setFound] = useState<Evidence | null>(null);
   const [wanted, show] = useState<'orvyn' | 'saved'>();
   const { run, error } = useAction();
   const counted = agents.filter((a) => a.usage);
-  // Read again whenever an agent is added or a provider reports more.
-  useEffect(() => {
-    void run(async () => setReported(await get('usage')));
-  }, [agents.length, ...['input', 'output'].map((k) => counted.reduce((n, a) => n + a.usage![k as 'input'], 0))]);
+  const read = () =>
+    void run(async () => {
+      setReported(await get('usage'));
+      setFound(await get('usage/savings'));
+    });
+  // Read again whenever an agent is added, a provider reports more or an agent finishes.
+  useEffect(read, [
+    agents.length,
+    agents.filter((a) => a.status === 'completed').length,
+    ...['input', 'output'].map((k) => counted.reduce((n, a) => n + a.usage![k as 'input'], 0)),
+  ]);
 
   const own: Row[] = (reported ?? [])
     .filter((r) => r.usage)
@@ -267,6 +361,8 @@ export function UsagePanel({ agents, past, open }: { agents: Agent[]; past: Retu
           )}
         </section>
 
+        {view === 'orvyn' && found && found.agents > 0 && <Savings found={found} />}
+
         {view === 'orvyn' && own.length > 0 && (
           <section className="surface panel-block">
             <h2>Agents</h2>
@@ -353,7 +449,7 @@ export function UsagePanel({ agents, past, open }: { agents: Agent[]; past: Retu
         <section>
           <h2>Source</h2>
           <p className="muted">{view === 'orvyn' ? 'What providers reported to Orvyn in this project.' : 'Local session records on this Mac.'}</p>
-          <button onClick={() => (past.refresh(), void run(async () => setReported(await get('usage'))))} disabled={past.loading}>
+          <button onClick={() => (past.refresh(), read())} disabled={past.loading}>
             <RefreshCw />
             {past.loading ? 'Reading…' : 'Refresh now'}
           </button>

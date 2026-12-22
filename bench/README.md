@@ -49,6 +49,8 @@ node bench/run.ts --provider claude --model haiku
 npm run bench:report
 ```
 
+The report also writes `src/shared/benchmark.json`, which the Usage page takes its estimate from. After a run on a quiet computer, empty `TIME_PROBLEM` in [savings.ts](../src/shared/savings.ts) and the page shows the time saved too.
+
 Nobody answers questions during a run. [guard.ts](guard.ts) lets an agent read inside its worktree and run the tests and the type check, and declines everything else. Declined commands are saved with the run. The tests run code the agent wrote, on your machine, with your access.
 
 ## What it cannot show
