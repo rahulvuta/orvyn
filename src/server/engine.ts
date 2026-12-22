@@ -152,6 +152,7 @@ export class Engine {
     const name = `${o.provider === 'claude' ? 'Claude' : 'Codex'} ${count}`;
     this.db.prepare("INSERT INTO agents (id, project, name, provider, model, task, status, activity, branch, base, x, y, role, role_version, role_name, access) VALUES (?, ?, ?, ?, ?, ?, 'queued', 'Waiting for a free slot', ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(id, project.path, name, o.provider, o.model, o.task.trim(), `orvyn/${o.provider}-${count}-${randomBytes(3).toString('hex')}`, base, x, y, role.id, role.version, role.name, role.access);
+    this.log(id, 'task', { text: o.task.trim() });
     this.addMessage(id, o.message ?? o.task.trim(), o.message ? this.orvyn(id) : undefined);
     this.pump();
     return id;
@@ -185,7 +186,7 @@ export class Engine {
 
   /** Gives an idle agent its next task, on top of `base`. */
   assign(agentId: string, task: string, message: string, base: string) {
-    this.patch(agentId, { task });
+    this.log(agentId, 'task', { text: task }, { task });
     this.tell(agentId, message, base);
   }
 

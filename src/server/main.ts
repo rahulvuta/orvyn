@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { activityRoutes } from './activity.ts';
 import { claude } from './adapters/claude.ts';
 import { codex } from './adapters/codex.ts';
 import { contextRoutes, giveContext } from './context.ts';
@@ -36,7 +37,7 @@ const graph = new Graph({ engine, file: join(home, 'graph.db') });
 giveContext({ engine, graph, db });
 const impacts = new Impacts({ engine, db, queue });
 const team = createTeam({ engine, db, adapters, url: `http://127.0.0.1:${port}/mcp`, tools: graphTools({ graph, db }) });
-const server = createServer({ engine, adapters, key, port: () => port, web: join(import.meta.dirname, '../../dist/web'), routes: [queue.routes, impacts.routes, graph.routes, contextRoutes(db), ...team.routes], team });
+const server = createServer({ engine, adapters, key, port: () => port, web: join(import.meta.dirname, '../../dist/web'), routes: [queue.routes, impacts.routes, graph.routes, contextRoutes(db), activityRoutes({ engine, db }), ...team.routes], team });
 
 const quit = async () => { engine.close(); await Promise.all([graph.close(), impacts.close(), queue.close()]); lock.close(); process.exit(0); };
 process.on('SIGINT', quit);

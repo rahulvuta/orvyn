@@ -112,7 +112,22 @@ export type ProviderInfo = {
   problem: string | null;
 };
 
-export type LogEvent = { id: number; agentId: string; type: 'status' | 'user' | 'text' | 'tool' | 'usage' | 'approval' | 'change' | 'message' | 'review'; at: number; data: Record<string, any> };
+export type LogEvent = { id: number; agentId: string; type: 'status' | 'user' | 'text' | 'tool' | 'usage' | 'approval' | 'change' | 'message' | 'review' | 'task'; at: number; data: Record<string, any> };
+
+/** What the activity log can be narrowed to, and the events each covers. */
+export const ACTIVITY_TYPES = {
+  approval: { label: 'Approvals', types: ['approval'] },
+  change: { label: 'Changes', types: ['change'] },
+  review: { label: 'Reviews', types: ['review'] },
+  message: { label: 'Messages', types: ['user', 'message'] },
+  text: { label: 'Replies', types: ['text'] },
+  tool: { label: 'Commands and tools', types: ['tool'] },
+  status: { label: 'Status', types: ['status'] },
+  task: { label: 'Tasks given', types: ['task'] },
+} satisfies Record<string, { label: string; types: LogEvent['type'][] }>;
+
+/** One page of the activity log. `tasks` comes with the first page only; its ids are those of the events that started them. */
+export type ActivityPage = { events: LogEvent[]; more: boolean; tasks: { id: number; agentId: string; title: string }[] };
 
 /** Something that really happened between two agents, read from the event log. */
 export type Link = { from: string; to: string; kind: 'message' | 'review' };
