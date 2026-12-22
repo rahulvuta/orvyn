@@ -112,6 +112,13 @@ export type ProviderInfo = {
   problem: string | null;
 };
 
+/** One plan limit. Null means the provider did not say. Times are in milliseconds. */
+export type Limit = { name: string; used: number | null; resetsAt: number | null };
+/** Plan limits as the provider gave them at `at`. `problem` says why there are none. */
+export type Limits = { source: string; at: number; limits: Limit[]; problem: string | null };
+/** What an agent has used, and when its provider last reported it. */
+export type AgentUsage = Pick<Agent, 'id' | 'name' | 'provider' | 'model' | 'usage'> & { at: number | null };
+
 export type LogEvent = { id: number; agentId: string; type: 'status' | 'user' | 'text' | 'tool' | 'usage' | 'approval' | 'change' | 'message' | 'review'; at: number; data: Record<string, any> };
 
 /** Something that really happened between two agents, read from the event log. */

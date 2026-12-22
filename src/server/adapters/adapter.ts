@@ -1,4 +1,4 @@
-import type { Approval, Provider, ProviderInfo, Usage } from '../../shared/types.ts';
+import type { Approval, Limits, Provider, ProviderInfo, Usage } from '../../shared/types.ts';
 
 export type AgentEvent =
   | { type: 'session'; id: string }
@@ -39,6 +39,8 @@ export interface Session {
 export interface Adapter {
   provider: Provider;
   check(): Promise<ProviderInfo>;
+  /** Reads the plan limits now, without starting a turn. */
+  limits(): Promise<Limits>;
   open(o: OpenOptions): Promise<Session>;
 }
 

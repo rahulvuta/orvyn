@@ -163,3 +163,6 @@ button[aria-pressed=true]:not(.tab) { border-color: var(--ink); font-weight: 600
 .box[data-mark=affected] { border: 2px solid var(--working); background: var(--working-bg); }
 .mark { font-size: 11px; font-weight: 600; margin-right: 6px; }
 .box[data-mark=changed] .mark { color: var(--needs); } .box[data-mark=affected] .mark { color: var(--working); }
+.usage th:not(:first-child) { text-align: right; }
+.usage :is(th, td):not(:first-child) { padding-left: 14px; vertical-align: top; font-variant-numeric: tabular-nums; }
+.usage tbody:not(:has(small)) tr:last-child th { font-weight: 400; }

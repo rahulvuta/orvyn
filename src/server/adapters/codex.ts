@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
-import type { ProviderInfo, Usage } from '../../shared/types.ts';
+import type { Limit, Limits, ProviderInfo, Usage } from '../../shared/types.ts';
 import { writesInside } from '../worktrees.ts';
 import { cheap, INSTRUCTIONS, offered, type Adapter, type Ask, type OpenOptions, type Session } from './adapter.ts';
 
@@ -63,6 +63,20 @@ const summary = (item: Msg): string | null => {
   }
 };
 
+/** Codex names a window only by its length. */
+const span = (minutes: unknown) => typeof minutes !== 'number' ? 'Window of unknown length' : minutes % 1440 === 0 ? `${minutes / 1440} days` : minutes % 60 === 0 ? `${minutes / 60} hours` : `${minutes} minutes`;
+export function codexLimits(r: Msg): Limit[] {
+  const many = Object.values<Msg>(r.rateLimitsByLimitId ?? {});
+  const buckets = many.length ? many : [r.rateLimits];
+  return buckets.flatMap((b) => [b?.primary, b?.secondary].filter(Boolean).map((w: Msg) => ({
+    name: [buckets.length > 1 && (b.limitName ?? b.limitId), span(w.windowDurationMins)].filter(Boolean).join(', '),
+    used: typeof w.usedPercent === 'number' ? w.usedPercent : null,
+    resetsAt: typeof w.resetsAt === 'number' ? w.resetsAt * 1000 : null,
+  })));
+}
+
+const quiet = () => connect({ notice() {}, ask: async () => { throw new Error('unsupported'); }, exit() {} });
+
 export const codex: Adapter = {
   provider: 'codex',
 
@@ -70,7 +84,7 @@ export const codex: Adapter = {
     const info: ProviderInfo = { provider: 'codex', version: '', models: [], problem: null };
     try {
       info.version = (await promisify(execFile)('codex', ['--version']).catch(() => ({ stdout: '' }))).stdout.trim();
-      const c = await connect({ notice() {}, ask: async () => { throw new Error('unsupported'); }, exit() {} });
+      const c = await quiet();
       try {
         const [{ account, requiresOpenaiAuth }, { data }] = await Promise.all([c.request('account/read'), c.request('model/list')]);
         if (!account && requiresOpenaiAuth) info.problem = 'Codex is signed out. Run `codex login`.';
@@ -79,6 +93,16 @@ export const codex: Adapter = {
       } finally { c.close(); }
     } catch (e) { info.problem = (e as Error).message; }
     return info;
+  },
+
+  async limits(): Promise<Limits> {
+    let limits: Limit[] = [], problem: string | null = null;
+    try {
+      const c = await quiet();
+      try { limits = codexLimits(await c.request('account/rateLimits/read')); } finally { c.close(); }
+      if (!limits.length) problem = 'Codex reported no limits for this account.';
+    } catch (e) { problem = `Codex gave no limits: ${(e as Error).message}`; }
+    return { source: 'Codex app-server', at: Date.now(), limits, problem };
   },
 
   async open(o: OpenOptions): Promise<Session> {

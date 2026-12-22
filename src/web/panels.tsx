@@ -135,7 +135,7 @@ function collapse(events: LogEvent[]) {
   return events.flatMap((e) => e.type !== 'tool' ? [e] : e.data.state === 'started' ? [ends.get(e.data.id) ?? open(e)] : starts.has(e.data.id) ? [] : [e]);
 }
 
-const count = (n: number) => n.toLocaleString('en-US');
+export const count = (n: number) => n.toLocaleString('en-US');
 
 export function Inspector({ agent, label, approvals, changes, live, typing }: { agent: Agent; changes: Change[]; label: Label; approvals: Approval[]; live: LogEvent[]; typing: string }) {
   const [past, setPast] = useState<LogEvent[] | null>(null);

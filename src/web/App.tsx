@@ -11,6 +11,7 @@ import { needsYou, PlanCards, PlanList, plannedNodes, PlannedCard, PlanPanel, te
 import { ApprovalCard, Inspector, NewAgent, OpenProject } from './panels.tsx';
 import { ReviewCard } from './review.tsx';
 import { RolesPanel } from './roles.tsx';
+import { UsagePanel } from './usage.tsx';
 
 export type Label = { text: string; tone: 'working' | 'needs' | 'bad' | 'done' | 'idle' };
 
@@ -43,7 +44,7 @@ function Card({ data: { agent, label, team } }: NodeProps<AgentNode>) {
 }
 const nodeTypes = { agent: Card, planned: PlannedCard };
 
-type Panel = { show: 'agent'; id: string } | { show: 'change'; id: number } | { show: 'plan'; id: number | null } | { show: 'new'; role?: string } | { show: 'inbox' | 'project' | 'roles' | 'plans' } | null;
+type Panel = { show: 'agent'; id: string } | { show: 'change'; id: number } | { show: 'plan'; id: number | null } | { show: 'new'; role?: string } | { show: 'inbox' | 'project' | 'roles' | 'plans' | 'usage' } | null;
 
 function Workspace() {
   const { state, live, typing, problem, reload } = useOrvyn();
@@ -127,6 +128,7 @@ function Workspace() {
         <span className="grow" />
         {state.project && <button className="quiet" onClick={() => setPanel({ show: 'plans' })}>Plans</button>}
         {state.project && <button className="quiet" onClick={() => setPanel({ show: 'roles' })}>Roles</button>}
+        {state.project && <button className="quiet" onClick={() => setPanel({ show: 'usage' })}>Usage</button>}
         {state.project && <button className="quiet" aria-pressed={view === 'graph'} onClick={() => { setView(view === 'graph' ? 'agents' : 'graph'); setPanel(null); }}>Graph</button>}
         {state.project && <button className="primary" onClick={() => setPanel({ show: 'new' })}>Add agent</button>}
       </header>
@@ -158,6 +160,7 @@ function Workspace() {
               {!needs && <p className="muted">Nothing is waiting for you.</p>}
             </section>}
             {show.show === 'roles' && <RolesPanel />}
+            {show.show === 'usage' && <UsagePanel agents={agents} />}
             {(show.show === 'plans' || (show.show === 'plan' && show.id !== null && !plan)) && <PlanList plans={plans} agents={agents} onOpen={(id) => setPanel({ show: 'plan', id })} onAsk={() => setPanel({ show: 'new', role: 'project-manager' })} />}
             {show.show === 'plan' && (show.id === null || plan) && <PlanPanel key={show.id} plan={plan ?? null} agents={agents} onAgent={(id) => setPanel({ show: 'agent', id })} onSaved={(id) => setPanel({ show: 'plan', id })} />}
             {agent && show.show === 'agent' && <Inspector key={agent.id} agent={agent} label={label(agent, approvals)} approvals={approvals.filter((p) => p.agentId === agent.id)} changes={state.changes.filter((c) => c.agentId === agent.id)} live={live} typing={typing[agent.id] ?? ''} />}
