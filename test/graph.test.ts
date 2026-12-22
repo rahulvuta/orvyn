@@ -122,7 +122,7 @@ test('JavaScript is read like TypeScript, with import and with require', () => {
   const files: Files = {
     'src/total.js': "/** Adds it up. */\nexport function total(xs) { return xs.length; }\nexport class Till { open() { return total([1]); } }\n",
     'src/view.jsx': "import { total } from './total.js';\nconst Row = () => <b />;\nexport const View = () => <ul><Row />{total([])}</ul>;\n",
-    'src/typed.ts': "import { Till } from './total.js';\nexport const run = () => new Till().open();\n",
+    'src/typed.ts': "import { Till } from './total.js';\nimport * as whole from './total.js';\nexport const all = () => whole;\nexport const run = () => new Till().open();\n",
     'lib/tax.cjs': "function tax(n) { return n; }\nfunction hidden() { return tax(1); }\nmodule.exports = { tax, more: hidden };\n",
     'lib/fee.cjs': "exports.fee = function () { return 5; };\nexports.rate = (n) => n;\n",
     'lib/use.cjs': "const { tax } = require('./tax.cjs');\nconst taxes = require('./tax.cjs');\nconst { fee } = require('./fee.cjs');\nconst fs = require('node:fs');\nfunction bill() { fs.readFileSync('x'); return tax(1) + taxes.more() + fee(); }\nmodule.exports = bill;\n",

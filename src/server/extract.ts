@@ -333,7 +333,7 @@ function exportOf(n: ts.Node): { name: string; value: ts.Expression } | undefine
 
 /** The name that stands for the real thing, if this declaration only hands it out: `exports.a = b` or `module.exports = { a: b }`. */
 function handedOut(d: ts.Node): ts.Identifier | undefined {
-  if (!isJs(d.getSourceFile().fileName)) return;
+  if (ts.isSourceFile(d) || !isJs(d.getSourceFile().fileName)) return;
   const inExports = ts.isObjectLiteralExpression(d.parent) && ts.isBinaryExpression(d.parent.parent) && exportOf(d.parent.parent);
   if (ts.isShorthandPropertyAssignment(d)) return inExports ? d.name : undefined;
   if (ts.isPropertyAssignment(d)) return inExports && ts.isIdentifier(d.initializer) ? d.initializer : undefined;
