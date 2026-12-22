@@ -1,0 +1,37 @@
+{
+  "task": "remove-role",
+  "arm": "plain",
+  "repeat": 2,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "default",
+  "version": "2.1.346 (Claude Code)",
+  "start": "360d206b2ac796c2df8d7d1bad090255807b1121",
+  "at": "2026-12-22T07:10:09.336Z",
+  "passed": true,
+  "grade": {
+    "hidden": true,
+    "types": true,
+    "suite": true,
+    "failed": []
+  },
+  "ended": "completed",
+  "usage": {
+    "input": 1175332,
+    "cached": 1114435,
+    "output": 17926
+  },
+  "seconds": 137,
+  "steps": 24,
+  "looks": 4,
+  "files": 1,
+  "graphCalls": 0,
+  "indexSeconds": 0,
+  "packTokens": 0,
+  "declined": [
+    "timeout 600000 npm test 2>&1 | tail -25; npx tsc --noEmit 2>&1 | tail -5; echo tsc=$?",
+    "node --test test/team.test.ts 2>&1 | grep -E \"^# |✖|not ok|AssertionError|removed|refuses|fail|pass\" | head -40; ./node_modules/.bin/tsc 2>&1 | tail -20; echo \"tsc exit ${PIPESTATUS[0]}\"",
+    "./node_modules/.bin/tsc",
+    "node node_modules/typescript/bin/tsc --noEmit -p tsconfig.json"
+  ]
+}

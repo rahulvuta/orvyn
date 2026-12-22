@@ -1,0 +1,68 @@
+diff --git a/src/server/engine.ts b/src/server/engine.ts
+index 6102c20..47f9f9b 100644
+--- a/src/server/engine.ts
++++ b/src/server/engine.ts
+@@ -192,7 +192,13 @@ export class Engine {
+     this.tell(agentId, message, base);
+   }
+ 
+-  /** A message from one agent to another. It starts a turn only if the receiver is done or waiting for an answer: what you paused stays paused. */
++  /** Whether a message from another agent starts its next turn: it is done, blocked, or idle waiting for an answer. What the user paused stays paused. */
++  wakes(agentId: string) {
++    const { status } = this.row(agentId);
++    return ['completed', 'blocked'].includes(status) || (status === 'waiting' && this.expecting.has(agentId));
++  }
++
++  /** A message from one agent to another. It starts a turn only if `wakes` says so. */
+   relay(fromId: string, toId: string, text: string, kind: string, replyTo?: number): number {
+     const from = this.row(fromId), to = this.row(toId);
+     if (to.status === 'canceled') throw new UserError(`${to.name} was stopped.`);
+@@ -201,7 +207,7 @@ export class Engine {
+     if (hops > MAX_HOPS) throw new UserError(`Not sent. Agents have sent ${MAX_HOPS} messages in a row without the user. If something is still open, call report_blocker, or say it in your reply if you do not have that tool. Then end your turn.`);
+     const id = this.addMessage(toId, text, { id: fromId, name: from.name, kind, replyTo, hops });
+     this.log(fromId, 'message', { id, toId, to: to.name, text, kind, replyTo });
+-    if (!this.turns.has(toId) && ['completed', 'blocked'].includes(to.status)) { this.move(toId, 'queued', 'Waiting for a free slot'); this.pump(); }
++    if (!this.turns.has(toId) && this.wakes(toId)) { this.move(toId, 'queued', 'Waiting for a free slot'); this.pump(); }
+     return id;
+   }
+ 
+diff --git a/src/server/messages.ts b/src/server/messages.ts
+index 21ce3f1..d62caee 100644
+--- a/src/server/messages.ts
++++ b/src/server/messages.ts
+@@ -33,7 +33,7 @@ export class Messages {
+         const id = this.engine.relay(from.id, to.id, a.body, a.kind, a.reply_to);
+         for (const [n, r] of this.open) if (r.from === to.id && r.to === from.id) this.close(n);
+         if (a.kind === 'request') this.open.set(id, { from: from.id, to: to.id, timer: setTimeout(() => this.expire(id), this.patience).unref() });
+-        const soon = this.engine.working(to.id) || this.engine.agent(to.id).status === 'queued'; // busy also while it waits for an approval
++        const soon = this.engine.working(to.id) || this.engine.agent(to.id).status === 'queued' || this.engine.wakes(to.id); // busy also while it waits for an approval
+         return `Message ${id} is on its way. ${soon ? `${to.name} reads it when its next turn starts.` : `${to.name} is not working now and reads it when the user continues it.`}`;
+       },
+     }),
+diff --git a/test/team.test.ts b/test/team.test.ts
+index 98ed44e..275cd89 100644
+--- a/test/team.test.ts
++++ b/test/team.test.ts
+@@ -121,6 +121,22 @@ test('another agent cannot wake one that the user paused', async () => {
+   assert.match(t.sent(b)[1], /first[\s\S]*second[\s\S]*go on/);
+ });
+ 
++test('an answer wakes the agent that asked and ended its turn to wait for it', async () => {
++  const t = await setup();
++  const [a, b] = [await t.add('claude', 'architect'), await t.add('codex', 'architect')];
++  const asked = await t.call(a, 'send_message', { to: 'Codex 1', body: 'which way?', kind: 'request' });
++  const question = Number(asked.text.match(/Message (\d+)/)![1]);
++  t.finish(a);
++  await t.status(a, 'waiting');
++  assert.equal(t.sent(a).length, 1);
++  const answer = await t.call(b, 'send_message', { to: 'Claude 1', body: 'left', kind: 'response', reply_to: question });
++  assert.equal(answer.ok, true);
++  assert.match(answer.text, /Claude 1 reads it when its next turn starts/);
++  await t.heard(a, 2);
++  assert.match(t.sent(a)[1], /Message \d+ from Codex 1 \(Architect\), response, answering your message \d+[\s\S]*left/);
++  assert.equal(t.engine.agent(a).status, 'running');
++});
++
+ test('finishing without submitting is reminded once, then blocked', async () => {
+   const t = await setup();
+   const id = await t.add('claude');

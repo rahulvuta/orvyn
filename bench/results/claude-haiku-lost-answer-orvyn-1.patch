@@ -1,0 +1,41 @@
+diff --git a/src/server/engine.ts b/src/server/engine.ts
+index 6102c20..91d6371 100644
+--- a/src/server/engine.ts
++++ b/src/server/engine.ts
+@@ -201,7 +201,9 @@ export class Engine {
+     if (hops > MAX_HOPS) throw new UserError(`Not sent. Agents have sent ${MAX_HOPS} messages in a row without the user. If something is still open, call report_blocker, or say it in your reply if you do not have that tool. Then end your turn.`);
+     const id = this.addMessage(toId, text, { id: fromId, name: from.name, kind, replyTo, hops });
+     this.log(fromId, 'message', { id, toId, to: to.name, text, kind, replyTo });
+-    if (!this.turns.has(toId) && ['completed', 'blocked'].includes(to.status)) { this.move(toId, 'queued', 'Waiting for a free slot'); this.pump(); }
++    // An agent that ended its turn to wait for an answer is `waiting`, but this message is that answer.
++    const answering = to.status === 'waiting' && this.expects(toId);
++    if (!this.turns.has(toId) && (answering || ['completed', 'blocked'].includes(to.status))) { this.move(toId, 'queued', 'Waiting for a free slot'); this.pump(); }
+     return id;
+   }
+ 
+diff --git a/test/team.test.ts b/test/team.test.ts
+index 98ed44e..e403cf1 100644
+--- a/test/team.test.ts
++++ b/test/team.test.ts
+@@ -121,6 +121,21 @@ test('another agent cannot wake one that the user paused', async () => {
+   assert.match(t.sent(b)[1], /first[\s\S]*second[\s\S]*go on/);
+ });
+ 
++test('an answer starts the next turn of the agent that ended its turn waiting for it', async () => {
++  const t = await setup();
++  const [a, b] = [await t.add('claude', 'architect'), await t.add('codex', 'architect')];
++  const { text } = await t.call(a, 'send_message', { to: 'Codex 1', body: 'which unit is total() in?', kind: 'request' });
++  const asked = Number(text.match(/Message (\d+)/)![1]);
++  t.finish(a);
++  await t.status(a, 'waiting');
++  const reply = await t.call(b, 'send_message', { to: 'Claude 1', body: 'cents', kind: 'response', reply_to: asked });
++  assert.equal(reply.ok, true);
++  t.finish(b);
++  await t.heard(a, 2);
++  assert.match(t.sent(a)[1], /cents/);
++  assert.equal(t.engine.agent(a).status, 'running');
++});
++
+ test('finishing without submitting is reminded once, then blocked', async () => {
+   const t = await setup();
+   const id = await t.add('claude');

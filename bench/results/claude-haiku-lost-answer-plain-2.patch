@@ -1,0 +1,56 @@
+diff --git a/src/server/engine.ts b/src/server/engine.ts
+index 6102c20..e797d0e 100644
+--- a/src/server/engine.ts
++++ b/src/server/engine.ts
+@@ -201,7 +201,9 @@ export class Engine {
+     if (hops > MAX_HOPS) throw new UserError(`Not sent. Agents have sent ${MAX_HOPS} messages in a row without the user. If something is still open, call report_blocker, or say it in your reply if you do not have that tool. Then end your turn.`);
+     const id = this.addMessage(toId, text, { id: fromId, name: from.name, kind, replyTo, hops });
+     this.log(fromId, 'message', { id, toId, to: to.name, text, kind, replyTo });
+-    if (!this.turns.has(toId) && ['completed', 'blocked'].includes(to.status)) { this.move(toId, 'queued', 'Waiting for a free slot'); this.pump(); }
++    // An idle agent that is waiting for an answer wakes for it. One the user paused (interrupted) is not in `expecting`, so it stays paused.
++    const idle = ['completed', 'blocked'].includes(to.status) || (to.status === 'waiting' && this.expecting.has(toId));
++    if (!this.turns.has(toId) && idle) { this.move(toId, 'queued', 'Waiting for a free slot'); this.pump(); }
+     return id;
+   }
+ 
+diff --git a/test/team.test.ts b/test/team.test.ts
+index 98ed44e..6ff7180 100644
+--- a/test/team.test.ts
++++ b/test/team.test.ts
+@@ -121,6 +121,36 @@ test('another agent cannot wake one that the user paused', async () => {
+   assert.match(t.sent(b)[1], /first[\s\S]*second[\s\S]*go on/);
+ });
+ 
++test('an answer wakes the agent that is waiting for it, but not one the user paused', async () => {
++  const t = await setup();
++  const [a, b] = [await t.add('claude'), await t.add('codex')];
++  const { text } = await t.call(a, 'send_message', { to: 'Codex 1', body: 'which field?', kind: 'request' });
++  const asked = Number(text.match(/Message (\d+)/)![1]);
++  // The turn ends with the question open: Claude 1 is idle, waiting for Codex 1.
++  t.finish(a);
++  await t.status(a, 'waiting');
++  assert.equal(t.engine.expects(a), true);
++  assert.equal(t.sent(a).length, 1);
++  // The answer starts Claude 1's next turn, without the user writing to it.
++  await t.call(b, 'send_message', { to: 'Claude 1', body: 'the total field', kind: 'response', reply_to: asked });
++  await t.heard(a, 2);
++  assert.match(t.sent(a)[1], /answering your message \d+[\s\S]*the total field/);
++  assert.notEqual(t.engine.agent(a).status, 'waiting');
++  assert.equal(t.engine.expects(a), false);
++
++  // An agent the user paused while its question was open is not woken by the answer: it stays paused.
++  const d = await t.add('claude');
++  const { text: again } = await t.call(d, 'send_message', { to: 'Codex 1', body: 'and this?', kind: 'request' });
++  const later = Number(again.match(/Message (\d+)/)![1]);
++  await t.engine.interrupt(d); // the turn is still open, so the user pauses it
++  await settle();
++  assert.equal(t.engine.agent(d).status, 'waiting');
++  assert.equal(t.engine.expects(d), false);
++  await t.call(b, 'send_message', { to: 'Claude 2', body: 'it is cents', kind: 'response', reply_to: later });
++  await settle();
++  assert.deepEqual([t.engine.agent(d).status, t.sent(d).length], ['waiting', 1]);
++});
++
+ test('finishing without submitting is reminded once, then blocked', async () => {
+   const t = await setup();
+   const id = await t.add('claude');

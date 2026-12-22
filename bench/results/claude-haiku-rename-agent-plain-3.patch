@@ -1,0 +1,228 @@
+diff --git a/src/server/engine.ts b/src/server/engine.ts
+index 9d06c46..17f645c 100644
+--- a/src/server/engine.ts
++++ b/src/server/engine.ts
+@@ -151,7 +151,10 @@ export class Engine {
+     const count = (this.db.prepare('SELECT count(*) AS n FROM agents WHERE project = ? AND provider = ?').get(project.path, o.provider) as Row).n + 1;
+     const { x, y } = o.at ?? this.freeSpot(o.near);
+     const id = randomUUID();
+-    const name = `${o.provider === 'claude' ? 'Claude' : 'Codex'} ${count}`;
++    const label = o.provider === 'claude' ? 'Claude' : 'Codex';
++    let number = count;
++    while (this.taken(project.path, `${label} ${number}`)) number++; // an agent may have been renamed into this number
++    const name = `${label} ${number}`;
+     this.db.prepare("INSERT INTO agents (id, project, name, provider, model, task, status, activity, branch, base, x, y, role, role_version, role_name, access) VALUES (?, ?, ?, ?, ?, ?, 'queued', 'Waiting for a free slot', ?, ?, ?, ?, ?, ?, ?, ?)")
+       .run(id, project.path, name, o.provider, o.model, o.task.trim(), `orvyn/${o.provider}-${count}-${randomBytes(3).toString('hex')}`, base, x, y, role.id, role.version, role.name, role.access);
+     this.log(id, 'task', { text: o.task.trim() });
+@@ -240,6 +243,22 @@ export class Engine {
+     })().catch((e) => console.error('Kept the worktree, cleanup failed:', e.message));
+   }
+ 
++  /** Gives an agent a new name, which other agents and its own messages use from then on. No two agents of a repository may share a name, whatever the capitals. */
++  rename(agentId: string, name: string): Agent {
++    const a = this.row(agentId);
++    const next = name.trim();
++    if (next.length < 1 || [...next].length > 40) throw new UserError('Give the agent a name of 1 to 40 characters.');
++    if (this.taken(a.project, next, agentId)) throw new UserError(`Another agent in this repository is already called ${next}.`);
++    this.log(agentId, 'rename', { from: a.name, to: next }, { name: next });
++    return this.agent(agentId);
++  }
++
++  /** Whether another agent of the repository already has this name, ignoring capitals. */
++  private taken(project: string, name: string, except = '') {
++    const wanted = name.toLowerCase();
++    return (this.db.prepare('SELECT id, name FROM agents WHERE project = ?').all(project) as Row[]).some((r) => r.id !== except && r.name.toLowerCase() === wanted);
++  }
++
+   place(agentId: string, x: number, y: number) {
+     this.row(agentId);
+     this.db.prepare('UPDATE agents SET x = ?, y = ? WHERE id = ?').run(x, y, agentId);
+diff --git a/src/server/http.ts b/src/server/http.ts
+index 29a924b..9f15e48 100644
+--- a/src/server/http.ts
++++ b/src/server/http.ts
+@@ -93,6 +93,7 @@ export function createServer(o: { engine: Engine; adapters: Record<Provider, Ada
+       if (area === 'agents' && action === 'interrupt') return await engine.interrupt(id), {};
+       if (area === 'agents' && action === 'stop') return engine.stop(id), {};
+       if (area === 'agents' && action === 'position') return engine.place(id, number(b.x, 'x'), number(b.y, 'y')), {};
++      if (area === 'agents' && action === 'name') return engine.rename(id, text(b.name, 'Name'));
+       if (area === 'approvals' && id && !action) {
+         if (typeof b.allow !== 'boolean') throw new UserError('Choose allow or decline.');
+         return engine.decide(id, { allow: b.allow }), {};
+diff --git a/src/shared/types.ts b/src/shared/types.ts
+index 778a26d..7e625c9 100644
+--- a/src/shared/types.ts
++++ b/src/shared/types.ts
+@@ -121,7 +121,7 @@ export type Limits = { source: string; at: number; limits: Limit[]; problem: str
+ /** What an agent has used, and when its provider last reported it. */
+ export type AgentUsage = Pick<Agent, 'id' | 'name' | 'provider' | 'model' | 'usage'> & { at: number | null };
+ 
+-export type LogEvent = { id: number; agentId: string; type: 'status' | 'user' | 'text' | 'tool' | 'usage' | 'approval' | 'change' | 'message' | 'review' | 'task'; at: number; data: Record<string, any> };
++export type LogEvent = { id: number; agentId: string; type: 'status' | 'user' | 'text' | 'tool' | 'usage' | 'approval' | 'change' | 'message' | 'review' | 'task' | 'rename'; at: number; data: Record<string, any> };
+ 
+ /** What the activity log can be narrowed to, and the events each covers. */
+ export const ACTIVITY_TYPES = {
+diff --git a/test/http.test.ts b/test/http.test.ts
+index ddd6ea8..c74834a 100644
+--- a/test/http.test.ts
++++ b/test/http.test.ts
+@@ -76,3 +76,24 @@ test('the live stream resumes after the last event a browser saw', async () => {
+   assert.deepEqual(ids, [seen + 1, seen + 2]);
+   engine.stop(id);
+ });
++
++test('an agent is renamed over the API, and a refused name changes nothing', async () => {
++  await engine.openProject(realpathSync(tempRepo({ 'a.txt': 'a' })), '');
++  const first = await engine.createAgent({ provider: 'claude', model: 'm', task: 'named' });
++  const second = await engine.createAgent({ provider: 'codex', model: 'm', task: 'named too' });
++  const rename = (id: string, name: unknown) => call('POST', `/api/agents/${id}/name`, good(), { name });
++  const renamed = await rename(first, '  Ada ');
++  assert.equal(renamed.status, 200);
++  assert.equal(renamed.body.name, 'Ada');
++  assert.equal(engine.agent(first).name, 'Ada');
++  assert.match((await rename(second, 'ada')).body.error, /already called ada/);
++  assert.match((await rename(second, '')).body.error, /1 to 40 characters/);
++  assert.match((await rename(second, 'x'.repeat(41))).body.error, /1 to 40 characters/);
++  assert.match((await rename(second, 42)).body.error, /Name must be text/);
++  assert.equal((await rename('nobody', 'Ada')).status, 400);
++  assert.equal(engine.agent(second).name, 'Codex 1');
++  assert.equal((await call('POST', `/api/agents/${first}/name`, { ...good(), origin: 'http://evil.test' }, { name: 'Eve' })).status, 403);
++  assert.equal(engine.agent(first).name, 'Ada');
++  engine.stop(first);
++  engine.stop(second);
++});
+diff --git a/test/rename.test.ts b/test/rename.test.ts
+new file mode 100644
+index 0000000..26b6b0c
+--- /dev/null
++++ b/test/rename.test.ts
+@@ -0,0 +1,129 @@
++import assert from 'node:assert/strict';
++import { mkdtempSync, realpathSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++import { test } from 'node:test';
++import type { LiveMessage } from '../src/shared/types.ts';
++import { openDb } from '../src/server/db.ts';
++import { Engine, UserError } from '../src/server/engine.ts';
++import { Messages } from '../src/server/messages.ts';
++import { tempRepo } from '../spikes/shared.ts';
++import { fakeAdapter } from './fake.ts';
++
++const until = async (what: string, ok: () => unknown) => {
++  for (let i = 0; i < 500; i++) { if (await ok()) return; await new Promise((r) => setTimeout(r, 10)); }
++  throw new Error(`timed out waiting for ${what}`);
++};
++
++async function setup() {
++  const repo = realpathSync(tempRepo({ 'a.txt': 'a\n' }));
++  const home = mkdtempSync(join(tmpdir(), 'orvyn-home-'));
++  const claude = fakeAdapter('claude'), codex = fakeAdapter('codex');
++  const engine = new Engine({ db: openDb(':memory:'), home, adapters: { claude: claude.adapter, codex: codex.adapter } });
++  await engine.openProject(repo, '');
++  const names = async () => (await engine.state()).agents.map((a) => a.name);
++  return { repo, engine, claude, codex, names };
++}
++
++const refused = (f: () => unknown, pattern: RegExp) => assert.throws(f, (e: unknown) => e instanceof UserError && pattern.test(e.message));
++
++test('a new name is trimmed, shown at once, and kept', async () => {
++  const t = await setup();
++  const id = await t.engine.createAgent({ provider: 'claude', model: 'm', task: 'x' });
++  const heard: LiveMessage[] = [];
++  const stop = t.engine.subscribe((m) => heard.push(m));
++  const agent = t.engine.rename(id, '  Ada  ');
++  stop();
++  assert.equal(agent.name, 'Ada');
++  assert.equal(t.engine.agent(id).name, 'Ada');
++  assert.deepEqual(await t.names(), ['Ada']);
++  const live = heard.find((m) => m.kind === 'event' && m.event.type === 'rename');
++  assert(live && live.kind === 'event', 'the open browsers hear about the rename');
++  assert.equal(live.agent.name, 'Ada');
++  assert.deepEqual(live.event.data, { from: 'Claude 1', to: 'Ada' });
++  assert.equal(t.engine.history(id).at(-1)!.type, 'rename', 'it is in the log, so a returning browser gets it too');
++  assert.deepEqual(t.engine.since(0).filter((m) => m.kind === 'event' && m.event.type === 'rename').map((m) => m.kind === 'event' && m.agent.name), ['Ada']);
++});
++
++test('a name must have 1 to 40 characters, and a refused one changes nothing', async () => {
++  const t = await setup();
++  const id = await t.engine.createAgent({ provider: 'claude', model: 'm', task: 'x' });
++  const before = t.engine.history(id).length;
++  for (const bad of ['', '   ', 'x'.repeat(41), `  ${'x'.repeat(40)}1  `, '€'.repeat(41)]) refused(() => t.engine.rename(id, bad), /1 to 40 characters/);
++  assert.equal(t.engine.agent(id).name, 'Claude 1');
++  assert.equal(t.engine.history(id).length, before, 'nothing was logged');
++  assert.equal(t.engine.rename(id, 'x'.repeat(40)).name, 'x'.repeat(40));
++  assert.equal(t.engine.rename(id, '€'.repeat(40)).name, '€'.repeat(40), 'characters, not bytes');
++});
++
++test('no two agents of a repository share a name, whatever the capitals', async () => {
++  const t = await setup();
++  const [a, b] = [await t.engine.createAgent({ provider: 'claude', model: 'm', task: 'x' }), await t.engine.createAgent({ provider: 'codex', model: 'm', task: 'y' })];
++  t.engine.rename(a, 'Ada');
++  refused(() => t.engine.rename(b, 'ADA'), /already called ADA/);
++  refused(() => t.engine.rename(b, ' ada '), /already called ada/);
++  assert.deepEqual(await t.names(), ['Ada', 'Codex 1']);
++  assert.equal(t.engine.rename(a, 'ada ').name, 'ada', 'an agent may keep its own name, with other capitals');
++});
++
++test('an agent may take its own name again, with other capitals', async () => {
++  const t = await setup();
++  const id = await t.engine.createAgent({ provider: 'claude', model: 'm', task: 'x' });
++  assert.equal(t.engine.rename(id, 'Claude 1').name, 'Claude 1');
++  assert.equal(t.engine.rename(id, 'claude 1').name, 'claude 1');
++  assert.equal(t.engine.rename(id, 'CLAUDE 1').name, 'CLAUDE 1');
++});
++
++test('names are only unique within one repository', async () => {
++  const t = await setup();
++  const id = await t.engine.createAgent({ provider: 'claude', model: 'm', task: 'x' });
++  t.engine.rename(id, 'Ada');
++  t.engine.stop(id); // opening another repository waits for the agents of this one to stop
++  await t.engine.openProject(realpathSync(tempRepo({ 'b.txt': 'b\n' })), '');
++  const other = await t.engine.createAgent({ provider: 'claude', model: 'm', task: 'y' });
++  assert.equal(t.engine.rename(other, 'Ada').name, 'Ada');
++});
++
++test('a new agent takes the first free number, even when renames took the next one', async () => {
++  const t = await setup();
++  const first = await t.engine.createAgent({ provider: 'claude', model: 'm', task: 'x' });
++  t.engine.rename(first, 'claude 2'); // the number a second agent would get
++  const second = await t.engine.createAgent({ provider: 'claude', model: 'm', task: 'y' });
++  assert.equal(t.engine.agent(second).name, 'Claude 3');
++  t.engine.rename(second, 'Claude 4');
++  const third = await t.engine.createAgent({ provider: 'codex', model: 'm', task: 'z' });
++  assert.equal(t.engine.agent(third).name, 'Codex 1');
++  const fourth = await t.engine.createAgent({ provider: 'claude', model: 'm', task: 'w' });
++  assert.equal(t.engine.agent(fourth).name, 'Claude 3', 'the number 3 is free again');
++  assert.equal(new Set(await t.names()).size, 4, 'no two agents share a name');
++});
++
++test('an unknown agent is refused', () => {
++  const t = { engine: new Engine({ db: openDb(':memory:'), home: tmpdir(), adapters: { claude: fakeAdapter('claude').adapter, codex: fakeAdapter('codex').adapter } }) };
++  refused(() => t.engine.rename('nobody', 'Ada'), /does not exist/);
++});
++
++test('other agents reach it by the new name, and its messages carry that name', async () => {
++  const t = await setup();
++  const messages = new Messages(t.engine);
++  const sender = await t.engine.createAgent({ provider: 'claude', model: 'm', task: 'send' });
++  const receiver = await t.engine.createAgent({ provider: 'codex', model: 'm', task: 'receive' });
++  await until('both started', () => t.claude.opened.length === 1 && t.codex.opened.length === 1);
++  t.claude.opened[0].o.onEvent({ type: 'turn_ended', outcome: 'completed' });
++  t.codex.opened[0].o.onEvent({ type: 'turn_ended', outcome: 'completed' });
++  await until('both idle', async () => (await t.engine.state()).agents.every((a) => a.status === 'completed'));
++
++  t.engine.rename(sender, 'Ada');
++  const reply = (to: string) => messages.tools.send_message.run(t.engine.agent(sender), { to, body: 'hello', kind: 'note' });
++  refused(() => reply('Claude 1'), /no other agent called Claude 1/);
++  assert.match(await reply('Codex 1'), /Message \d+ is on its way/);
++  await until('delivered', () => t.codex.opened[0].sent.length === 2);
++  assert.match(t.codex.opened[0].sent[1], /Message \d+ from Ada \(Worker\), note/);
++
++  t.engine.rename(receiver, 'Grace');
++  t.codex.opened[0].o.onEvent({ type: 'turn_ended', outcome: 'completed' });
++  await until('idle again', async () => t.engine.agent(receiver).status === 'completed');
++  assert.match(await messages.tools.send_message.run(t.engine.agent(sender), { to: 'grace', body: 'hi', kind: 'note' }), /on its way/);
++  await until('delivered to Grace', () => t.codex.opened[0].sent.length === 3);
++  assert.match(t.codex.opened[0].sent[2], /from Ada/, 'the sender is still Ada');
++});

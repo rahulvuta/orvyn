@@ -1,0 +1,134 @@
+diff --git a/src/server/reviews.ts b/src/server/reviews.ts
+index 82c4856..9fea582 100644
+--- a/src/server/reviews.ts
++++ b/src/server/reviews.ts
+@@ -84,7 +84,7 @@ export class Reviews {
+   // --- the trigger ---
+ 
+   /** The role that reviews submitted changes. Null when reviews are off. */
+-  private role() { return (this.db.prepare('SELECT role FROM triggers WHERE event = ?').get(EVENT) as { role: string | null }).role; }
++  role() { return (this.db.prepare('SELECT role FROM triggers WHERE event = ?').get(EVENT) as { role: string | null }).role; }
+ 
+   private setRole(id: unknown) {
+     if (id !== null && (typeof id !== 'string' || !this.roles.current(id).tools.includes('submit_review'))) throw new UserError('Choose a role that can use submit_review.');
+diff --git a/src/server/roles.ts b/src/server/roles.ts
+index d03b33c..1d21a86 100644
+--- a/src/server/roles.ts
++++ b/src/server/roles.ts
+@@ -40,6 +40,8 @@ export class Roles {
+       id TEXT NOT NULL, version INTEGER NOT NULL, name TEXT NOT NULL, instructions TEXT NOT NULL,
+       provider TEXT, model TEXT NOT NULL, access TEXT NOT NULL, tools TEXT NOT NULL, PRIMARY KEY (id, version)
+     )`);
++    // Removed roles keep their versions, so the agents that have one keep it.
++    db.exec('CREATE TABLE IF NOT EXISTS removed_roles (id TEXT PRIMARY KEY)');
+     // Roles made by an earlier version of Orvyn.
+     if (!db.prepare("SELECT 1 FROM pragma_table_info('roles') WHERE name = 'servers'").get()) db.exec("ALTER TABLE roles ADD COLUMN servers TEXT NOT NULL DEFAULT '[]'");
+     for (const t of TEMPLATES) {
+@@ -57,9 +59,10 @@ export class Roles {
+     }
+   }
+ 
+-  /** The newest version of every role. */
++  /** The newest version of every role that has not been removed. */
+   list(): Role[] {
+-    return this.db.prepare('SELECT * FROM roles r WHERE version = (SELECT max(version) FROM roles WHERE id = r.id) ORDER BY (SELECT min(rowid) FROM roles WHERE id = r.id)').all().map(toRole);
++    return this.db.prepare(`SELECT * FROM roles r WHERE version = (SELECT max(version) FROM roles WHERE id = r.id)
++      AND r.id NOT IN (SELECT id FROM removed_roles) ORDER BY (SELECT min(rowid) FROM roles WHERE id = r.id)`).all().map(toRole);
+   }
+ 
+   current(id: string): Role {
+@@ -93,6 +96,14 @@ export class Roles {
+     return next;
+   }
+ 
++  /** Takes a role away for good: nobody new gets it, and its name is free again. Agents that have it keep it. `reviewer` is the role that does the reviews now, if any. */
++  remove(id: string, reviewer: string | null) {
++    const role = this.current(id);
++    if (TEMPLATES.some((t) => t.id === id)) throw new UserError(`${role.name} comes with Orvyn and cannot be removed.`);
++    if (id === reviewer) throw new UserError(`${role.name} does the reviews. Choose another reviewer before you remove it.`);
++    this.db.prepare('INSERT INTO removed_roles VALUES (?)').run(id);
++  }
++
+   private insert(r: Role) {
+     this.db.prepare('INSERT INTO roles VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(r.id, r.version, r.name, r.instructions, r.provider, r.model, r.access, JSON.stringify(r.tools), JSON.stringify(r.servers));
+   }
+diff --git a/src/server/team.ts b/src/server/team.ts
+index 4aeb381..1bce16a 100644
+--- a/src/server/team.ts
++++ b/src/server/team.ts
+@@ -31,9 +31,10 @@ export function createTeam(o: { engine: Engine; db: DatabaseSync; adapters: Reco
+   known.writing = known.all.filter((t) => tools[t].writes);
+   engine.brief = (a) => mcp.allowed(a).includes('send_message') ? messages.brief(a) : '';
+ 
+-  const roleRoutes: Route = async (method, [area, id], body) => {
++  const roleRoutes: Route = async (method, [area, id, action], body) => {
+     if (area === 'tools' && method === 'GET') return known.all.map((name) => ({ name, description: tools[name].description, writes: !!tools[name].writes }));
+-    if (area === 'roles' && method === 'POST') return roles.save(body, id);
++    if (area === 'roles' && method === 'POST' && action === 'remove') { roles.remove(id, reviews.role()); return {}; }
++    if (area === 'roles' && method === 'POST' && !action) return roles.save(body, id);
+   };
+   return { roles, mcp, reviews, routes: [roleRoutes, outside.routes, reviews.routes, plans.routes] };
+ }
+diff --git a/test/team.test.ts b/test/team.test.ts
+index d06bb4e..e9a9ba9 100644
+--- a/test/team.test.ts
++++ b/test/team.test.ts
+@@ -4,6 +4,7 @@ import http from 'node:http';
+ import { join } from 'node:path';
+ import { test } from 'node:test';
+ import { contextRoutes } from '../src/server/context.ts';
++import { Roles } from '../src/server/roles.ts';
+ import { readDiff } from '../src/server/reviews.ts';
+ import { git, tempRepo } from '../spikes/shared.ts';
+ import { settle, setup, until } from './service.ts';
+@@ -295,6 +296,50 @@ test('a custom role can do the reviews', async () => {
+   assert.equal(t.session(id).o.access, 'read', 'a reviewer never edits');
+ });
+ 
++test('a removed role is gone for good, its name is free, and an agent that has it keeps it', async () => {
++  const t = await setup();
++  const { roles } = t.team;
++  const made = roles.save({ ...roles.current('security-reviewer'), name: 'Payments Reviewer', instructions: 'First text' });
++  const id = await t.add('codex', made.id);
++  const [roleRoute] = t.team.routes;
++  await roleRoute('POST', ['roles', made.id, 'remove'], {});
++  assert.equal(roles.list().some((r) => r.id === made.id), false);
++  assert.throws(() => roles.current(made.id), /does not exist/);
++  await assert.rejects(t.add('codex', made.id), /does not exist/);
++  assert.throws(() => roles.save({ ...made, name: 'Late edit' }, made.id), /does not exist/);
++  // Nothing is listed after a restart either.
++  const restarted = new Roles(t.db, { all: [], writing: [] });
++  assert.equal(restarted.list().some((r) => r.id === made.id), false);
++  assert.equal(restarted.list().length, roles.list().length);
++  // Its name is free again for another role.
++  const again = roles.save({ ...roles.current('security-reviewer'), name: 'Payments Reviewer' });
++  assert.notEqual(again.id, made.id);
++  // The agent that already has it keeps it, also when its session opens again.
++  t.session(id).o.onEvent({ type: 'closed', reason: 'gone' });
++  t.engine.message(id, 'continue');
++  await t.heard(id, 2);
++  assert.match(t.session(id).o.instructions, /First text/);
++  assert.equal(t.session(id).o.access, 'read');
++});
++
++test('Orvyn\'s own roles, the reviewer and unknown roles cannot be removed, and nothing changes', async () => {
++  const t = await setup({ reviews: true });
++  const { roles, reviews } = t.team;
++  const [roleRoute] = t.team.routes;
++  const before = roles.list().length;
++  await assert.rejects(roleRoute('POST', ['roles', 'worker', 'remove'], {}) as Promise<unknown>, /comes with Orvyn/);
++  await assert.rejects(roleRoute('POST', ['roles', 'nope', 'remove'], {}) as Promise<unknown>, /does not exist/);
++  const mine = roles.save({ ...roles.current('reviewer'), name: 'Money Reviewer', instructions: 'Look at money.', access: 'write' });
++  await reviews.routes('POST', ['reviewer'], { role: mine.id });
++  await assert.rejects(roleRoute('POST', ['roles', mine.id, 'remove'], {}) as Promise<unknown>, /does the reviews/);
++  assert.equal(roles.list().some((r) => r.id === mine.id), true);
++  assert.equal(roles.list().length, before + 1);
++  // Once another role does the reviews, it can go.
++  await reviews.routes('POST', ['reviewer'], { role: 'reviewer' });
++  await roleRoute('POST', ['roles', mine.id, 'remove'], {});
++  assert.equal(roles.list().length, before);
++});
++
+ test('a blocked change comes back through submit_change and is reviewed again', async () => {
+   const t = await setup({ reviews: true, check: '! grep -q bad a.ts' });
+   const author = await t.add('claude');

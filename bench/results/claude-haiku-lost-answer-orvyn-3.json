@@ -1,0 +1,36 @@
+{
+  "task": "lost-answer",
+  "arm": "orvyn",
+  "repeat": 3,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "default",
+  "version": "2.1.346 (Claude Code)",
+  "start": "360d206b2ac796c2df8d7d1bad090255807b1121",
+  "at": "2026-12-22T07:23:40.705Z",
+  "passed": false,
+  "grade": {
+    "hidden": false,
+    "types": true,
+    "suite": true,
+    "failed": [
+      "an answer starts the next turn of the agent that asked, every time"
+    ]
+  },
+  "ended": "completed",
+  "usage": {
+    "input": 325268,
+    "cached": 294852,
+    "output": 4675
+  },
+  "seconds": 22,
+  "steps": 7,
+  "looks": 2,
+  "files": 3,
+  "graphCalls": 0,
+  "indexSeconds": 0.783,
+  "packTokens": 3762,
+  "declined": [
+    "cat > /private/tmp/claude-501/s/519985540862/scratchpad/newtest.ts <<'EOF'\n\ntest('an answer wakes the agent that asked, once, and a paused agent stays paused', async () => {\n  const t = await setup();\n  const [a, b, c] = [await t.add('claude', 'architect'), await t.add('codex', 'architect'), await t"
+  ]
+}

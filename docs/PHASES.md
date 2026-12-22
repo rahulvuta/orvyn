@@ -406,7 +406,7 @@ Also fixed: stopping a background read while it loaded could take the whole serv
 **Tasks: evidence**
 - [x] Three benchmark tasks with hidden tests; runner that saves raw results. Each hidden test fails on the untouched code and passes with a known good solution. Tried with one pair of cheap runs, which is not part of the results
 - [x] Impact accuracy fixture
-- [ ] 18 runs, on a quiet machine
+- [x] 18 runs. With context the median run took in 40% fewer tokens and passed 8 of 9 times, against 9 of 9. Caveats are in bench/README.md
 - [x] Results page, made from the saved runs, with quality, tokens, time, overhead and limits
 
 **Tasks: reliability**

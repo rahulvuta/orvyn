@@ -1,0 +1,199 @@
+diff --git a/src/server/plans.ts b/src/server/plans.ts
+index a3b556b..197bb30 100644
+--- a/src/server/plans.ts
++++ b/src/server/plans.ts
+@@ -99,6 +99,9 @@ export class Plans {
+ 
+   tasked(agentId: string) { return !!this.taskOf(agentId); }
+ 
++  /** Whether a plan that is not finished yet has a task for this role. */
++  planned(role: string) { return this.list().some((p) => !['done', 'canceled'].includes(p.state) && p.tasks.some((t) => t.role === role)); }
++
+   /** Its team finished a plan it proposed. */
+   delegated(agentId: string) { return this.list().some((p) => p.agentId === agentId && p.state === 'done'); }
+ 
+diff --git a/src/server/reviews.ts b/src/server/reviews.ts
+index 82c4856..9fea582 100644
+--- a/src/server/reviews.ts
++++ b/src/server/reviews.ts
+@@ -84,7 +84,7 @@ export class Reviews {
+   // --- the trigger ---
+ 
+   /** The role that reviews submitted changes. Null when reviews are off. */
+-  private role() { return (this.db.prepare('SELECT role FROM triggers WHERE event = ?').get(EVENT) as { role: string | null }).role; }
++  role() { return (this.db.prepare('SELECT role FROM triggers WHERE event = ?').get(EVENT) as { role: string | null }).role; }
+ 
+   private setRole(id: unknown) {
+     if (id !== null && (typeof id !== 'string' || !this.roles.current(id).tools.includes('submit_review'))) throw new UserError('Choose a role that can use submit_review.');
+diff --git a/src/server/roles.ts b/src/server/roles.ts
+index d03b33c..87292d3 100644
+--- a/src/server/roles.ts
++++ b/src/server/roles.ts
+@@ -25,6 +25,9 @@ export const TEMPLATES: Role[] = [
+ 
+ const toRole = (r: Record<string, any>): Role => ({ id: r.id, version: r.version, name: r.name, instructions: r.instructions, provider: r.provider, model: r.model, access: r.access, tools: JSON.parse(r.tools), servers: JSON.parse(r.servers) });
+ 
++/** The jobs that keep a role from being removed: the reviewer, and the open plans that name it. */
++export type RoleUse = { reviewer(): string | null; planned(name: string): boolean };
++
+ /** Roles are data. An edit adds a version and never changes an old one, so running agents keep theirs. */
+ export class Roles {
+   private db: DatabaseSync;
+@@ -32,14 +35,16 @@ export class Roles {
+   private tools: { all: string[]; writing: string[] };
+ 
+   private servers: () => string[];
++  private use: RoleUse;
+ 
+-  /** `servers` gives the ids of the outside servers that exist now. */
+-  constructor(db: DatabaseSync, tools: { all: string[]; writing: string[] }, servers: () => string[] = () => []) {
+-    this.db = db; this.tools = tools; this.servers = servers;
++  /** `servers` gives the ids of the outside servers that exist now. `use` says which jobs keep a role from being removed. */
++  constructor(db: DatabaseSync, tools: { all: string[]; writing: string[] }, servers: () => string[] = () => [], use: RoleUse = { reviewer: () => null, planned: () => false }) {
++    this.db = db; this.tools = tools; this.servers = servers; this.use = use;
+     db.exec(`CREATE TABLE IF NOT EXISTS roles (
+       id TEXT NOT NULL, version INTEGER NOT NULL, name TEXT NOT NULL, instructions TEXT NOT NULL,
+       provider TEXT, model TEXT NOT NULL, access TEXT NOT NULL, tools TEXT NOT NULL, PRIMARY KEY (id, version)
+-    )`);
++    );
++    CREATE TABLE IF NOT EXISTS removed_roles (id TEXT PRIMARY KEY)`);
+     // Roles made by an earlier version of Orvyn.
+     if (!db.prepare("SELECT 1 FROM pragma_table_info('roles') WHERE name = 'servers'").get()) db.exec("ALTER TABLE roles ADD COLUMN servers TEXT NOT NULL DEFAULT '[]'");
+     for (const t of TEMPLATES) {
+@@ -57,9 +62,21 @@ export class Roles {
+     }
+   }
+ 
+-  /** The newest version of every role. */
++  /** The newest version of every role that has not been removed. */
+   list(): Role[] {
+-    return this.db.prepare('SELECT * FROM roles r WHERE version = (SELECT max(version) FROM roles WHERE id = r.id) ORDER BY (SELECT min(rowid) FROM roles WHERE id = r.id)').all().map(toRole);
++    return this.db.prepare('SELECT * FROM roles r WHERE version = (SELECT max(version) FROM roles WHERE id = r.id) AND id NOT IN (SELECT id FROM removed_roles) ORDER BY (SELECT min(rowid) FROM roles WHERE id = r.id)').all().map(toRole);
++  }
++
++  /**
++   * Hides a role from the list and from every new agent. Agents that already have it keep it, because their versions stay in the table.
++   * Refused for Orvyn's own roles, for the role that reviews changes, and for a role that an open plan still uses.
++   */
++  remove(id: string) {
++    const r = this.current(id);
++    if (TEMPLATES.some((t) => t.id === id)) throw new UserError(`${r.name} is one of Orvyn's own roles, so it cannot be removed.`);
++    if (this.use.reviewer() === id) throw new UserError(`${r.name} reviews submitted changes. Choose another reviewer first.`);
++    if (this.use.planned(r.name)) throw new UserError(`${r.name} has a task in a plan that is not finished. Wait until the plan ends, or cancel it.`);
++    this.db.prepare('INSERT INTO removed_roles VALUES (?)').run(id);
+   }
+ 
+   current(id: string): Role {
+diff --git a/src/server/team.ts b/src/server/team.ts
+index 4aeb381..a9ad7da 100644
+--- a/src/server/team.ts
++++ b/src/server/team.ts
+@@ -19,7 +19,8 @@ export function createTeam(o: { engine: Engine; db: DatabaseSync; adapters: Reco
+   const tools: Record<string, Tool> = {};
+   const known = { all: [] as string[], writing: [] as string[] };
+   const outside = new Outside(db);
+-  const roles = new Roles(db, known, () => outside.list().map((s) => s.id));
++  // The closures run later, once reviews and plans exist.
++  const roles = new Roles(db, known, () => outside.list().map((s) => s.id), { reviewer: (): string | null => reviews.role(), planned: (name: string): boolean => plans.planned(name) });
+   const messages = new Messages(engine, o.patience);
+   const reviews = new Reviews({ engine, db, roles, adapters });
+   const mcp = new Mcp({ engine, roles, tools, url: o.url, outside: () => outside.list() });
+@@ -31,9 +32,10 @@ export function createTeam(o: { engine: Engine; db: DatabaseSync; adapters: Reco
+   known.writing = known.all.filter((t) => tools[t].writes);
+   engine.brief = (a) => mcp.allowed(a).includes('send_message') ? messages.brief(a) : '';
+ 
+-  const roleRoutes: Route = async (method, [area, id], body) => {
++  const roleRoutes: Route = async (method, [area, id, action], body) => {
+     if (area === 'tools' && method === 'GET') return known.all.map((name) => ({ name, description: tools[name].description, writes: !!tools[name].writes }));
+-    if (area === 'roles' && method === 'POST') return roles.save(body, id);
++    if (area === 'roles' && method === 'POST' && action === undefined) return roles.save(body, id);
++    if (area === 'roles' && method === 'POST' && id && action === 'remove') { roles.remove(id); return {}; }
+   };
+   return { roles, mcp, reviews, routes: [roleRoutes, outside.routes, reviews.routes, plans.routes] };
+ }
+diff --git a/test/team.test.ts b/test/team.test.ts
+index d06bb4e..e762581 100644
+--- a/test/team.test.ts
++++ b/test/team.test.ts
+@@ -365,3 +365,81 @@ test('a reviewer is told truthfully why it has no context pack', async () => {
+   assert.equal(given.pack, null);
+   assert.match(given.problem, /different version than the landed code/);
+ });
++
++test('a removed role leaves the list, gets no new agent, and keeps its running agents', async () => {
++  const t = await setup();
++  const { roles } = t.team;
++  const made = roles.save({ ...roles.current('security-reviewer'), name: 'Payments Reviewer', instructions: 'First text' });
++  const id = await t.add('codex', made.id);
++  roles.remove(made.id);
++  assert.equal(roles.list().length, 10);
++  assert.ok(!roles.list().some((r) => r.id === made.id));
++  await assert.rejects(t.add('claude', made.id), /does not exist/);
++  assert.throws(() => roles.save({ ...made, instructions: 'Changed' }, made.id), /does not exist/);
++  assert.throws(() => roles.remove(made.id), /does not exist/);
++
++  // Its session is lost and opens again: still the role it had.
++  t.session(id).o.onEvent({ type: 'closed', reason: 'gone' });
++  t.engine.message(id, 'continue');
++  await t.heard(id, 2);
++  assert.match(t.session(id).o.instructions, /First text/);
++  assert.equal(t.session(id).o.mcp!.tools.includes('submit_review'), true, 'its tools are as they were');
++
++  // Its name is free again, and it survives a restart.
++  const next = t.start();
++  assert.ok(!next.team.roles.list().some((r) => r.id === made.id));
++  const again = next.team.roles.save({ ...next.team.roles.current('security-reviewer'), name: 'Payments Reviewer', instructions: 'Second text' });
++  assert.notEqual(again.id, made.id);
++  assert.equal(next.team.roles.list().find((r) => r.name === 'Payments Reviewer')!.id, again.id);
++});
++
++test("Orvyn's own roles, and the role that reviews changes, cannot be removed", async () => {
++  const t = await setup({ reviews: true });
++  const { roles, reviews } = t.team;
++  assert.throws(() => roles.remove('worker'), /Orvyn's own roles/);
++  assert.equal(roles.list().length, 10);
++
++  const mine = roles.save({ ...roles.current('reviewer'), name: 'Money Reviewer', instructions: 'Look at money.' });
++  await reviews.routes('POST', ['reviewer'], { role: mine.id });
++  assert.throws(() => roles.remove(mine.id), /reviews submitted changes/);
++  assert.equal(roles.current(mine.id).name, 'Money Reviewer', 'still there');
++  await reviews.routes('POST', ['reviewer'], { role: 'reviewer' });
++  roles.remove(mine.id);
++  assert.ok(!roles.list().some((r) => r.id === mine.id));
++});
++
++test('a role an unfinished plan still names cannot be removed until the plan ends', async () => {
++  const t = await setup({ check: 'true' });
++  const { roles } = t.team;
++  const auditor = roles.save({ ...roles.current('worker'), name: 'Auditor' });
++  const manager = await t.add('claude', 'project-manager');
++  const task = { id: 'audit', title: 'Audit payments', instructions: 'Check payments', role: 'Auditor', provider: 'claude', dependsOn: [], files: ['a.ts'], acceptance: ['payments are checked'], tests: '' };
++  assert.ok((await t.call(manager, 'propose_plan', { goal: 'Audit', risks: [], tasks: [task] })).ok);
++  const planId = t.engine.plans()[0].id;
++  assert.throws(() => roles.remove(auditor.id), /not finished/);
++
++  await t.team.routes.at(-1)!('POST', ['plans', String(planId), 'cancel'], {});
++  roles.remove(auditor.id);
++  assert.ok(!roles.list().some((r) => r.id === auditor.id));
++});
++
++test('a bad removal over HTTP is refused, and nothing changes', async () => {
++  const t = await setup();
++  const { roles } = t.team;
++  const mine = roles.save({ ...roles.current('architect'), name: 'Scout' });
++  const post = (path: string) => new Promise<{ status: number; body: any }>((ok, fail) => {
++    const headers = { host: `127.0.0.1:${t.port()}`, origin: `http://127.0.0.1:${t.port()}`, cookie: `orvyn_${t.port()}=k`, 'content-type': 'application/json' };
++    http.request({ host: '127.0.0.1', port: t.port(), path, method: 'POST', headers, setHost: false, agent: false }, (res) => {
++      let s = ''; res.on('data', (d) => { s += d; }); res.on('end', () => ok({ status: res.statusCode!, body: s ? JSON.parse(s) : null }));
++    }).on('error', fail).end('{}');
++  });
++  const before = JSON.stringify(roles.list());
++  for (const path of ['/api/roles/worker/remove', '/api/roles/nothing/remove']) {
++    const r = await post(path);
++    assert.equal(r.status, 400, path);
++    assert.match(r.body.error, /own roles|does not exist/);
++  }
++  assert.equal(JSON.stringify(roles.list()), before);
++  assert.equal((await post(`/api/roles/${mine.id}/remove`)).status, 200);
++  assert.ok(!roles.list().some((r) => r.id === mine.id));
++});

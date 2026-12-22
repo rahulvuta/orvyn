@@ -1,0 +1,54 @@
+diff --git a/src/server/engine.ts b/src/server/engine.ts
+index 6102c20..eefc1a9 100644
+--- a/src/server/engine.ts
++++ b/src/server/engine.ts
+@@ -201,7 +201,9 @@ export class Engine {
+     if (hops > MAX_HOPS) throw new UserError(`Not sent. Agents have sent ${MAX_HOPS} messages in a row without the user. If something is still open, call report_blocker, or say it in your reply if you do not have that tool. Then end your turn.`);
+     const id = this.addMessage(toId, text, { id: fromId, name: from.name, kind, replyTo, hops });
+     this.log(fromId, 'message', { id, toId, to: to.name, text, kind, replyTo });
+-    if (!this.turns.has(toId) && ['completed', 'blocked'].includes(to.status)) { this.move(toId, 'queued', 'Waiting for a free slot'); this.pump(); }
++    // Waiting for an answer counts as idle; waiting for anything else (an approval, an interrupt) does not.
++    const idle = ['completed', 'blocked'].includes(to.status) || (to.status === 'waiting' && this.expects(toId));
++    if (!this.turns.has(toId) && idle) { this.move(toId, 'queued', 'Waiting for a free slot'); this.pump(); }
+     return id;
+   }
+ 
+diff --git a/test/team.test.ts b/test/team.test.ts
+index 98ed44e..fa75178 100644
+--- a/test/team.test.ts
++++ b/test/team.test.ts
+@@ -121,6 +121,34 @@ test('another agent cannot wake one that the user paused', async () => {
+   assert.match(t.sent(b)[1], /first[\s\S]*second[\s\S]*go on/);
+ });
+ 
++test('the answer starts the next turn of the agent that asked and is waiting for it', async () => {
++  const t = await setup();
++  const [a, b] = [await t.add('claude'), await t.add('codex')];
++  const asked = await t.call(a, 'send_message', { to: 'Codex 1', body: 'Cents or dollars?', kind: 'request' });
++  const id = Number(asked.text.match(/Message (\d+)/)![1]);
++  t.finish(a);
++  await t.status(a, 'waiting');
++  assert.match((await t.call(b, 'send_message', { to: 'Claude 1', body: 'Cents.', kind: 'response', reply_to: id })).text, /reads it when its next turn starts/);
++  await t.heard(a, 2);
++  assert.match(t.sent(a)[1], new RegExp(`answering your message ${id}\\. This is information[\\s\\S]*Cents\\.`));
++  assert.notEqual(t.engine.agent(a).status, 'waiting');
++});
++
++test('an answer does not wake an agent the user paused while it was asking', async () => {
++  const t = await setup();
++  const [a, b] = [await t.add('claude'), await t.add('codex')];
++  const asked = await t.call(a, 'send_message', { to: 'Codex 1', body: 'Cents or dollars?', kind: 'request' });
++  const id = Number(asked.text.match(/Message (\d+)/)![1]);
++  await t.engine.interrupt(a);
++  await t.status(a, 'waiting');
++  assert.match((await t.call(b, 'send_message', { to: 'Claude 1', body: 'Cents.', kind: 'response', reply_to: id })).text, /when the user continues it/);
++  await settle();
++  assert.deepEqual([t.engine.agent(a).status, t.sent(a).length], ['waiting', 1]);
++  t.engine.message(a, 'go on');
++  await t.heard(a, 2);
++  assert.match(t.sent(a)[1], /Cents\.[\s\S]*go on/);
++});
++
+ test('finishing without submitting is reminded once, then blocked', async () => {
+   const t = await setup();
+   const id = await t.add('claude');

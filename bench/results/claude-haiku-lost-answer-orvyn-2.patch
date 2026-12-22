@@ -1,0 +1,60 @@
+diff --git a/src/server/engine.ts b/src/server/engine.ts
+index 6102c20..eae00ae 100644
+--- a/src/server/engine.ts
++++ b/src/server/engine.ts
+@@ -201,7 +201,9 @@ export class Engine {
+     if (hops > MAX_HOPS) throw new UserError(`Not sent. Agents have sent ${MAX_HOPS} messages in a row without the user. If something is still open, call report_blocker, or say it in your reply if you do not have that tool. Then end your turn.`);
+     const id = this.addMessage(toId, text, { id: fromId, name: from.name, kind, replyTo, hops });
+     this.log(fromId, 'message', { id, toId, to: to.name, text, kind, replyTo });
+-    if (!this.turns.has(toId) && ['completed', 'blocked'].includes(to.status)) { this.move(toId, 'queued', 'Waiting for a free slot'); this.pump(); }
++    // An agent that ended its turn, or that waits for the answer to its request, reads this now. An agent the user paused does not: it stopped without expecting anything.
++    const answered = to.status === 'waiting' && this.expects(toId);
++    if (!this.turns.has(toId) && (['completed', 'blocked'].includes(to.status) || answered)) { this.move(toId, 'queued', 'Waiting for a free slot'); this.pump(); }
+     return id;
+   }
+ 
+diff --git a/test/team.test.ts b/test/team.test.ts
+index 98ed44e..33d3ed5 100644
+--- a/test/team.test.ts
++++ b/test/team.test.ts
+@@ -307,6 +307,40 @@ test('diff lines carry their real numbers', () => {
+   ]);
+ });
+ 
++test('the answer to a request wakes the agent that ended its turn waiting for it, without the user', async () => {
++  const t = await setup();
++  const [a, b] = [await t.add('claude', 'architect'), await t.add('codex', 'architect')];
++  const asked = await t.call(a, 'send_message', { to: 'Codex 1', body: 'Which name do you use?', kind: 'request' });
++  assert.match(asked.text, /next turn starts/);
++  t.finish(a);
++  await t.status(a, 'waiting');
++  assert.equal(t.sent(a).length, 1);
++  const answer = await t.call(b, 'send_message', { to: 'Claude 1', body: 'total_cents', kind: 'response' });
++  assert.equal(answer.ok, true);
++  await t.heard(a, 2);
++  assert.match(t.sent(a)[1], /total_cents/);
++  assert.equal(t.engine.agent(a).status, 'running');
++});
++
++test('a request answered after the user paused the agent leaves it paused', async () => {
++  const t = await setup();
++  const [a, b] = [await t.add('claude', 'architect'), await t.add('codex', 'architect')];
++  await t.call(a, 'send_message', { to: 'Codex 1', body: 'Which name?', kind: 'request' });
++  t.finish(a);
++  await t.status(a, 'waiting');
++  // Your message starts a turn, and you pause it during the turn. Pausing ends the wait for an answer.
++  t.engine.message(a, 'keep going');
++  await t.heard(a, 2);
++  void t.session(a).o.onApproval({ kind: 'command', action: 'x', cwd: '/', reason: '' });
++  await t.status(a, 'waiting');
++  await t.engine.interrupt(a);
++  await settle();
++  assert.equal(t.engine.agent(a).status, 'waiting');
++  await t.call(b, 'send_message', { to: 'Claude 1', body: 'total_cents', kind: 'response' });
++  await settle();
++  assert.deepEqual([t.engine.agent(a).status, t.sent(a).length], ['waiting', 2]);
++});
++
+ test('a sender is told that an agent waiting for an approval will still read the message', async () => {
+   const t = await setup();
+   const [a, b] = [await t.add('claude'), await t.add('codex')];

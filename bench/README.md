@@ -21,6 +21,16 @@ The agents work on Orvyn's own code, about 100 files, at one fixed version and w
 
 A run passes if [tests the agent never saw](tasks), the type check and all the tests that were there before pass.
 
+## What the first 18 runs say
+
+Claude Haiku at its default effort, on 22 December 2026. All numbers are in [RESULTS.md](RESULTS.md).
+
+- **Less reading.** With Orvyn's context the median run took in 40% fewer tokens. Most tokens come from the cache, which is cheap; of those that did not, it used 22% fewer. The median was lower for every task, but only barely for remove-role.
+- **Not proven to be as good.** 8 of 9 runs passed with context, 9 of 9 without. In the failed run the agent wanted to write a scratch file, the guard declined, and it stopped without changing anything. It counts as a failure.
+- **The guard may explain part of the saving.** It declined 28 commands of the plain agents and 10 of the others, and trying again costs tokens.
+- **The graph tools were hardly used:** 4 calls in 9 runs. What helped, if anything, was the context in the first message.
+- **Don't trust the seconds.** Other work ran on the same Mac during the first runs.
+
 ## Run it
 
 Check the tasks first. This runs no model: the hidden tests must fail on the untouched code and pass with our solution.

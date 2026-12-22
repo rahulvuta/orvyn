@@ -1,0 +1,40 @@
+{
+  "task": "rename-agent",
+  "arm": "plain",
+  "repeat": 2,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "default",
+  "version": "2.1.346 (Claude Code)",
+  "start": "360d206b2ac796c2df8d7d1bad090255807b1121",
+  "at": "2026-12-22T07:18:02.670Z",
+  "passed": true,
+  "grade": {
+    "hidden": true,
+    "types": true,
+    "suite": true,
+    "failed": []
+  },
+  "ended": "completed",
+  "usage": {
+    "input": 2702223,
+    "cached": 2619011,
+    "output": 27687
+  },
+  "seconds": 154,
+  "steps": 32,
+  "looks": 11,
+  "files": 13,
+  "graphCalls": 0,
+  "indexSeconds": 0,
+  "packTokens": 0,
+  "declined": [
+    "node --version; ls node_modules >/dev/null 2>&1 && echo has_modules || echo no_modules; (npm ci --silent 2>&1 | tail -3); timeout 300000 npm test 2>&1 | tail -15; npx tsc --noEmit 2>&1 | tail -5",
+    "timeout 300000 npm test 2>&1 | tail -15; npx tsc --noEmit 2>&1 | tail -5; echo tsc_exit=$?",
+    "cat >> test/engine.test.ts <<'EOF'\n\ntest('a rename is trimmed, shown to open browsers and kept in the history', async () => {\n  const t = await setup();\n  const id = await t.create('claude');\n  const heard: LiveMessage[] = [];\n  const stop = t.engine.subscribe((m) => heard.push(m));\n  t.engine.renam",
+    "node --test spikes/*.test.ts test/*.test.ts 2>&1 | grep -E \"^ℹ (tests|pass|fail)|^not ok|✖\" | head -30; node node_modules/typescript/bin/tsc --noEmit; echo tsc_exit=$?",
+    "node node_modules/typescript/bin/tsc --noEmit 2>&1 | tail -5; echo \"tsc exit: ${PIPESTATUS[0]}\"",
+    "./node_modules/.bin/tsc --noEmit; echo \"tsc exit: $?\"",
+    "git --no-pager diff -- src"
+  ]
+}

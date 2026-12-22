@@ -1,0 +1,222 @@
+diff --git a/src/server/engine.ts b/src/server/engine.ts
+index 9d06c46..86fdf4d 100644
+--- a/src/server/engine.ts
++++ b/src/server/engine.ts
+@@ -151,7 +151,11 @@ export class Engine {
+     const count = (this.db.prepare('SELECT count(*) AS n FROM agents WHERE project = ? AND provider = ?').get(project.path, o.provider) as Row).n + 1;
+     const { x, y } = o.at ?? this.freeSpot(o.near);
+     const id = randomUUID();
+-    const name = `${o.provider === 'claude' ? 'Claude' : 'Codex'} ${count}`;
++    const prefix = o.provider === 'claude' ? 'Claude' : 'Codex';
++    const taken = this.taken(project.path);
++    let number = count;
++    while (taken.has(`${prefix} ${number}`.toLowerCase())) number++;
++    const name = `${prefix} ${number}`;
+     this.db.prepare("INSERT INTO agents (id, project, name, provider, model, task, status, activity, branch, base, x, y, role, role_version, role_name, access) VALUES (?, ?, ?, ?, ?, ?, 'queued', 'Waiting for a free slot', ?, ?, ?, ?, ?, ?, ?, ?)")
+       .run(id, project.path, name, o.provider, o.model, o.task.trim(), `orvyn/${o.provider}-${count}-${randomBytes(3).toString('hex')}`, base, x, y, role.id, role.version, role.name, role.access);
+     this.log(id, 'task', { text: o.task.trim() });
+@@ -240,6 +244,20 @@ export class Engine {
+     })().catch((e) => console.error('Kept the worktree, cleanup failed:', e.message));
+   }
+ 
++  /**
++   * Gives an agent a new name. Names are one per repository whatever the capitals, including those of
++   * agents that stopped, and an agent may take its own name again in other capitals.
++   * Its messages carry the new name from then on, and every open browser is told at once.
++   */
++  rename(agentId: string, name: string) {
++    const a = this.row(agentId);
++    const clean = name.trim();
++    const length = [...clean].length;
++    if (length < 1 || length > 40) throw new UserError('A name has 1 to 40 characters.');
++    if (this.taken(a.project, agentId).has(clean.toLowerCase())) throw new UserError(`Another agent here is already called ${clean}. Choose another name.`);
++    this.log(agentId, 'rename', { from: a.name, to: clean }, { name: clean });
++  }
++
+   place(agentId: string, x: number, y: number) {
+     this.row(agentId);
+     this.db.prepare('UPDATE agents SET x = ?, y = ? WHERE id = ?').run(x, y, agentId);
+@@ -447,6 +465,12 @@ export class Engine {
+     }
+   }
+ 
++  /** Lower-cased names of the project's agents, all of them, except `except`. */
++  private taken(project: string, except?: string) {
++    const rows = this.db.prepare('SELECT id, name FROM agents WHERE project = ?').all(project) as Row[];
++    return new Set(rows.filter((r) => r.id !== except).map((r) => String(r.name).toLowerCase()));
++  }
++
+   private row(id: string): Row {
+     const r = this.db.prepare('SELECT * FROM agents WHERE id = ?').get(id) as Row | undefined;
+     if (!r) throw new UserError('That agent does not exist.');
+diff --git a/src/server/http.ts b/src/server/http.ts
+index 29a924b..d0b069a 100644
+--- a/src/server/http.ts
++++ b/src/server/http.ts
+@@ -93,6 +93,7 @@ export function createServer(o: { engine: Engine; adapters: Record<Provider, Ada
+       if (area === 'agents' && action === 'interrupt') return await engine.interrupt(id), {};
+       if (area === 'agents' && action === 'stop') return engine.stop(id), {};
+       if (area === 'agents' && action === 'position') return engine.place(id, number(b.x, 'x'), number(b.y, 'y')), {};
++      if (area === 'agents' && action === 'name') return engine.rename(id, text(b.name, 'Name')), {};
+       if (area === 'approvals' && id && !action) {
+         if (typeof b.allow !== 'boolean') throw new UserError('Choose allow or decline.');
+         return engine.decide(id, { allow: b.allow }), {};
+diff --git a/src/shared/types.ts b/src/shared/types.ts
+index 778a26d..7e625c9 100644
+--- a/src/shared/types.ts
++++ b/src/shared/types.ts
+@@ -121,7 +121,7 @@ export type Limits = { source: string; at: number; limits: Limit[]; problem: str
+ /** What an agent has used, and when its provider last reported it. */
+ export type AgentUsage = Pick<Agent, 'id' | 'name' | 'provider' | 'model' | 'usage'> & { at: number | null };
+ 
+-export type LogEvent = { id: number; agentId: string; type: 'status' | 'user' | 'text' | 'tool' | 'usage' | 'approval' | 'change' | 'message' | 'review' | 'task'; at: number; data: Record<string, any> };
++export type LogEvent = { id: number; agentId: string; type: 'status' | 'user' | 'text' | 'tool' | 'usage' | 'approval' | 'change' | 'message' | 'review' | 'task' | 'rename'; at: number; data: Record<string, any> };
+ 
+ /** What the activity log can be narrowed to, and the events each covers. */
+ export const ACTIVITY_TYPES = {
+diff --git a/test/rename.test.ts b/test/rename.test.ts
+new file mode 100644
+index 0000000..03eec9e
+--- /dev/null
++++ b/test/rename.test.ts
+@@ -0,0 +1,140 @@
++import assert from 'node:assert/strict';
++import { mkdtempSync, realpathSync } from 'node:fs';
++import http from 'node:http';
++import type { AddressInfo } from 'node:net';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++import { test } from 'node:test';
++import { openDb } from '../src/server/db.ts';
++import { Engine, UserError } from '../src/server/engine.ts';
++import { createServer } from '../src/server/http.ts';
++import type { LiveMessage } from '../src/shared/types.ts';
++import { tempRepo } from '../spikes/shared.ts';
++import { fakeAdapter } from './fake.ts';
++
++const until = async (what: string, ok: () => unknown) => {
++  for (let i = 0; i < 500; i++) { if (await ok()) return; await new Promise((r) => setTimeout(r, 10)); }
++  throw new Error(`timed out waiting for ${what}`);
++};
++
++async function setup() {
++  const home = mkdtempSync(join(tmpdir(), 'orvyn-home-'));
++  const claude = fakeAdapter('claude'), codex = fakeAdapter('codex');
++  const adapters = { claude: claude.adapter, codex: codex.adapter };
++  const engine = new Engine({ db: openDb(':memory:'), home, adapters });
++  await engine.openProject(realpathSync(tempRepo({ 'a.txt': 'a\n' })), '', '');
++  const create = (provider: 'claude' | 'codex' = 'claude') => engine.createAgent({ provider, model: 'm', task: 'do it' });
++  const nameOf = (id: string) => engine.agent(id).name;
++  const refused = (f: () => unknown, pattern: RegExp) => assert.throws(f, (e: unknown) => e instanceof UserError && pattern.test(e.message));
++  return { home, claude, codex, adapters, engine, create, nameOf, refused };
++}
++
++test('a name is trimmed, has 1 to 40 characters, and is one per repository whatever the capitals', async () => {
++  const t = await setup();
++  const ada = await t.create();
++  const other = await t.create();
++  t.engine.rename(ada, '  Ada  ');
++  assert.equal(t.nameOf(ada), 'Ada');
++  for (const bad of ['', '   ', 'x'.repeat(41), '😀'.repeat(41)]) t.refused(() => t.engine.rename(ada, bad), /1 to 40 characters/);
++  assert.equal(t.nameOf(ada), 'Ada', 'a refused name changes nothing');
++  t.engine.rename(ada, 'x'.repeat(40));
++  t.engine.rename(ada, '😀'.repeat(40));
++  assert.equal(t.nameOf(ada), '😀'.repeat(40));
++  t.engine.rename(ada, 'Ada');
++  t.refused(() => t.engine.rename(other, 'ADA'), /already called ADA/);
++  assert.equal(t.nameOf(other), 'Claude 2', 'a refused name changes nothing');
++});
++
++test('an agent may take its own name again in other capitals', async () => {
++  const t = await setup();
++  const id = await t.create();
++  t.engine.rename(id, 'Ada');
++  t.engine.rename(id, 'ADA');
++  assert.equal(t.nameOf(id), 'ADA');
++});
++
++test('a new agent never takes a name another agent has, stopped ones included', async () => {
++  const t = await setup();
++  const first = await t.create();
++  const second = await t.create();
++  t.engine.rename(second, 'claude 3');
++  const third = await t.create();
++  assert.equal(t.nameOf(third), 'Claude 4', 'Claude 3 is taken, so the count moves on');
++  t.engine.stop(third);
++  t.refused(() => t.engine.rename(first, 'Claude 4'), /already called Claude 4/);
++  assert.equal(t.nameOf(first), 'Claude 1');
++});
++
++test('after a rename, other agents reach the agent by its new name and its messages carry it', async () => {
++  const t = await setup();
++  const ada = await t.create();
++  const bea = await t.create();
++  await until('both sessions', () => t.claude.opened.flatMap((s) => s.sent).length >= 2);
++  t.claude.opened[0].o.onEvent({ type: 'turn_ended', outcome: 'completed' });
++  t.engine.rename(ada, 'Ada');
++  t.engine.rename(bea, 'Bea');
++  t.engine.relay(bea, ada, 'hello', 'message');
++  await until('the relayed message', () => t.claude.opened.flatMap((s) => s.sent).some((x) => x.includes('from Bea (Worker)')));
++  assert.ok(!t.claude.opened.flatMap((s) => s.sent).some((x) => x.includes('Claude 2')), 'the old name is not used');
++  const sent = t.engine.history(bea).find((e) => e.type === 'message');
++  assert.equal(sent?.data.to, 'Ada');
++});
++
++test('open browsers hear about a rename at once', async () => {
++  const t = await setup();
++  const id = await t.create();
++  const seen: LiveMessage[] = [];
++  const stop = t.engine.subscribe((m) => seen.push(m));
++  t.engine.rename(id, 'Ada');
++  stop();
++  const update = seen.find((m) => m.kind === 'event' && m.event.type === 'rename');
++  assert.ok(update && update.kind === 'event');
++  assert.equal(update.agent.id, id);
++  assert.equal(update.agent.name, 'Ada');
++  assert.equal((await t.engine.state()).agents.find((a) => a.id === id)?.name, 'Ada');
++});
++
++test('POST /api/agents/<id>/name renames the agent and refuses a bad name with a reason', async () => {
++  const t = await setup();
++  let port = 0;
++  const server = createServer({ engine: t.engine, adapters: t.adapters, key: 'k'.repeat(64), port: () => port, web: join(t.home, 'none') });
++  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
++  port = (server.address() as AddressInfo).port;
++  // node:http, because fetch refuses to set Host and Origin
++  const post = (path: string, body: unknown) => new Promise<{ status: number; body: any }>((ok, fail) => {
++    const headers = { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, cookie: `orvyn_${port}=${'k'.repeat(64)}`, 'content-type': 'application/json' };
++    const req = http.request({ host: '127.0.0.1', port, method: 'POST', path, headers, setHost: false }, (res) => {
++      let s = ''; res.on('data', (d) => { s += d; }); res.on('end', () => ok({ status: res.statusCode!, body: JSON.parse(s) }));
++    });
++    req.on('error', fail); req.end(JSON.stringify(body));
++  });
++  try {
++    const id = await t.create();
++    const other = await t.create();
++
++    const ok = await post(`/api/agents/${id}/name`, { name: ' Ada ' });
++    assert.equal(ok.status, 200);
++    assert.equal(t.nameOf(id), 'Ada');
++
++    assert.equal((await post(`/api/agents/${id}/name`, { name: 'ada' })).status, 200, 'its own name, in other capitals');
++    const taken = await post(`/api/agents/${other}/name`, { name: 'ADA' });
++    assert.equal(taken.status, 400);
++    assert.match(taken.body.error, /already called ADA/);
++
++    const empty = await post(`/api/agents/${id}/name`, { name: '  ' });
++    assert.equal(empty.status, 400);
++    assert.match(empty.body.error, /1 to 40 characters/);
++
++    const notText = await post(`/api/agents/${id}/name`, { name: 3 });
++    assert.equal(notText.status, 400);
++    assert.match(notText.body.error, /Name must be text/);
++
++    const missing = await post('/api/agents/nobody/name', { name: 'Bo' });
++    assert.equal(missing.status, 400);
++    assert.match(missing.body.error, /does not exist/);
++    assert.equal(t.nameOf(other), 'Claude 2');
++  } finally {
++    server.closeAllConnections();
++    server.close();
++  }
++});
