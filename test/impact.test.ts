@@ -225,3 +225,19 @@ test('an agent can ask what depends on code before it changes it', async () => {
   assert.doesNotMatch(r.text, /#cartTotal[^]*#cartTotal/, 'each place once');
   assert.match((await t.call(a, 'get_impact', { id: 'charges the cart total' })).text, /Nothing landed/);
 });
+
+test('an agent that is stuck goes on when the code it uses lands', async () => {
+  const t = await shop();
+  const [a, b] = [await t.add('claude'), await t.add('codex')];
+  t.apply(a, 'cents'); t.apply(b, 'shipping');
+  const cents = await t.submit(a, 'Use whole cents');
+  t.finish(a);
+  assert.ok((await t.call(b, 'report_blocker', { reason: 'cartTotal must return cents first' })).ok);
+  t.finish(b);
+  await t.status(b, 'blocked');
+  await t.reach(cents, 'awaiting');
+  await t.queue.land(cents);
+  await t.heard(b, 2);
+  assert.match(t.sent(b)[1], /#1 by Claude 1 has landed/);
+  await t.status(b, 'running');
+});

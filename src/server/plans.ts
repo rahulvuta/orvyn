@@ -218,7 +218,7 @@ export class Plans {
   private brief(plan: Plan, t: PlanTask) {
     const done = plan.tasks.filter((x) => t.dependsOn.includes(x.id));
     return [
-      `This is one task of a plan the user approved. The goal of the whole plan: ${plan.goal}\n\nDo only your task. Other agents have the rest.`,
+      `This is one task of a plan the user approved. The goal of the whole plan: ${plan.goal}\n\nDo only your task. Other agents have the rest, and what they have not landed is not in your files. Build on the code as it is now, even if the goal says it will change: your change must pass the tests on its own. If code you use changes later, Orvyn tells you.`,
       this.headline(t),
       `It is done when:\n${t.acceptance.map((a) => `- ${a}`).join('\n')}`,
       t.tests && `Tests: ${t.tests}`,

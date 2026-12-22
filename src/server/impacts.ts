@@ -139,8 +139,8 @@ export class Impacts {
     const reason = all.map((a) => a.why).join('; ');
     if (!this.db.prepare('INSERT OR IGNORE INTO alerts VALUES (?, ?, ?)').run(change.id, agent.id, reason).changes) return;
     const writes = agent.access === 'write';
-    // An idle agent's handed-in work is tested with the landed code anyway, so only one in the middle of its work gets a turn for this.
-    const wake = writes && uses.length + touches.length > 0 && this.engine.working(agent.id);
+    // An idle agent's handed-in work is tested with the landed code anyway, so only one in the middle of its work gets a turn for this, or one that is stuck, since this may be what it waits for.
+    const wake = writes && uses.length + touches.length > 0 && (this.engine.working(agent.id) || agent.status === 'blocked');
     this.engine.tell(agent.id, [
       `Code you may rely on changed: #${change.id} by ${this.engine.agent(change.agentId).name} has landed.`,
       asData('What changed', all.slice(0, 8).map((a) => describe(a.c)).join('\n\n')),
