@@ -30,13 +30,15 @@ export type Result = {
   usage: Usage | null; seconds: number;
   /** Tools it used, those that only look at code, and the different files it opened by name. */
   steps: number; looks: number; files: number; graphCalls: number;
+  /** Which graph tools those calls were. The first 18 runs did not save it. */
+  graphTools?: string[];
   /** What Orvyn's context costs before the agent starts. Zero in the plain arm. */
   indexSeconds: number; packTokens: number;
   declined: string[];
 };
 
 const LIMIT = 15 * 60_000;
-const TOOLS = ['query_graph', 'get_impact', 'get_context'];
+const TOOLS = ['query_graph', 'get_impact', 'get_context', 'check_change'];
 
 /** One agent, one task, in its own copy of the repository. Both arms go through the same engine and get the same instructions. */
 export async function runOne(o: { task: string; arm: Arm; repeat: number; adapter: Adapter; model: string; version: string }): Promise<{ result: Result; patch: string }> {
@@ -88,6 +90,7 @@ export async function runOne(o: { task: string; arm: Arm; repeat: number; adapte
 
     const { worktree, usage } = engine.agent(id);
     const used = engine.history(id).filter((e) => e.type === 'tool' && e.data.state === 'started').map((e) => String(e.data.summary));
+    const calls = used.filter((s) => s.startsWith('orvyn: '));
     const looks = used.filter((s) => /^(Read|Grep|Glob|LS|orvyn: )/.test(s) || (s.startsWith('$ ') && allowed(s.slice(2), worktree!) && !/\b(npm|npx|node)\b/.test(s)));
     const known = new Set(execFileSync('git', ['ls-files'], { cwd: repo, encoding: 'utf8' }).split('\n').filter(Boolean));
     const files = new Set(looks.filter((s) => !s.startsWith('orvyn: ')).flatMap((s) => s.split(/[\s'"]+/)).map((w) => w.replace(/^\.\//, '')).filter((w) => known.has(w)));
@@ -100,7 +103,7 @@ export async function runOne(o: { task: string; arm: Arm; repeat: number; adapte
       result: {
         task: o.task, arm: o.arm, repeat: o.repeat, provider: o.adapter.provider, model: o.model, effort: cheap() ? 'low' : 'default', version: o.version, start: START, at,
         passed: judged.hidden && judged.types && judged.suite, grade: judged, ended: end.status, usage, seconds,
-        steps: used.length, looks: looks.length, files: files.size, graphCalls: used.filter((s) => s.startsWith('orvyn: ')).length,
+        steps: used.length, looks: looks.length, files: files.size, graphCalls: calls.length, graphTools: calls.map((s) => s.slice('orvyn: '.length)),
         indexSeconds, packTokens: given?.tokens ?? 0, declined,
       },
     };
