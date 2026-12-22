@@ -2,7 +2,13 @@
 
 Run Claude Code and Codex agents side by side on one repository. Each agent works in its own Git worktree, you answer their requests in one place, and your own checkout is never touched.
 
-Orvyn is being built in phases. Today it covers sessions, approvals, worktrees, roles, messages between agents, reviews, plans, the merge line, the code graph, change impact, usage, an activity log and outside tool servers. What comes next is in [docs/PHASES.md](docs/PHASES.md).
+Several agents can each do good work that breaks when it comes together, and Git won't notice: one changes what a function returns, another builds on the old meaning, and both merge without a conflict. Orvyn runs the combined code before it lands, shows which change broke which, and sends the agent the evidence.
+
+- **Plan** with a manager, change the plan, and approve it before anything starts.
+- **Work** in parallel, with Claude and Codex reviewing each other's changes.
+- **Land** only what passes together and what you approve, on a branch of its own.
+
+The plan and the state of every phase are in [docs/PHASES.md](docs/PHASES.md).
 
 ## Run it
 
@@ -22,6 +28,27 @@ npm start
 Your browser opens. Give Orvyn the folder of a Git repository, then plan with a manager or add one agent.
 
 Orvyn starts the `claude` and `codex` programs you already have. It never asks for, reads or stores your login. If you are not running it only for yourself, use an API key for Claude.
+
+## How it works
+
+```mermaid
+flowchart LR
+  you["You, in the browser"] <-->|"approvals and live events"| orvyn
+  subgraph orvyn["Orvyn, one local program"]
+    engine["Agents, plans and limits"]
+    graph["Code graph and context"]
+    line["Merge line"]
+  end
+  engine <--> claude["Your claude program"]
+  engine <--> codex["Your codex program"]
+  claude --> w1["Worktree"]
+  codex --> w2["Worktree"]
+  w1 & w2 -->|"handed-in work"| line
+  line -->|"passed and approved"| branch["orvyn/integration"]
+  branch --> graph
+```
+
+Models propose and Orvyn's code decides: what may run, who may do what, what waits for what and what lands is ordinary code with tests. Agents reach each other only through Orvyn's own tool server, where a token says who is calling. Everything runs on your machine, and your code goes only to the providers you already use. The reasons behind the design are in [docs/PLAN.md](docs/PLAN.md).
 
 ## Plans
 
@@ -130,4 +157,16 @@ npm run typecheck
 npm test
 ```
 
+`npm run bench:check` proves the benchmark tasks without running a model. What the benchmark measures is in [bench/README.md](bench/README.md).
+
 `npm run test:live` drives the real Claude and Codex and uses a little of your plan. It runs on small models at low effort. To try the whole app that way, start it with `ORVYN_CHEAP=1 npm start`.
+
+## Credits
+
+Orvyn is built for GenHacks 2026. AI tools were used throughout: Claude Code wrote most of the code, tests and documents from the author's direction and decisions, and Codex and Claude Code are the agents Orvyn runs.
+
+It stands on the [Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-typescript), the [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk), [React](https://react.dev), [React Flow](https://reactflow.dev), [dagre](https://github.com/dagrejs/dagre), [ts-morph](https://ts-morph.com), [Zod](https://zod.dev), [Vite](https://vite.dev) and [TypeScript](https://www.typescriptlang.org). They keep their own licenses; the Claude Agent SDK is not open source.
+
+## License
+
+[MIT](LICENSE)

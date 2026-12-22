@@ -404,9 +404,10 @@ Also fixed: stopping a background read while it loaded could take the whole serv
 **Needs:** the P0 phases. Not Phase 6.
 
 **Tasks: evidence**
-- [ ] Three benchmark tasks with hidden tests; runner that saves raw results
-- [ ] 18 runs and the impact accuracy fixture
-- [ ] Results page with quality, tokens, time, overhead and limits
+- [x] Three benchmark tasks with hidden tests; runner that saves raw results. Each hidden test fails on the untouched code and passes with a known good solution. Tried with one pair of cheap runs, which is not part of the results
+- [x] Impact accuracy fixture
+- [ ] 18 runs, on a quiet machine
+- [x] Results page, made from the saved runs, with quality, tokens, time, overhead and limits
 
 **Tasks: reliability**
 - [ ] Usage-limit drill with a real provider: not done, it would need a used-up plan. Tests cover a failed turn
@@ -416,8 +417,8 @@ Also fixed: stopping a background read while it loaded could take the whole serv
 - [x] Fresh clone on a clean folder, following the README
 
 **Tasks: submission**
-- [ ] README: what it does, setup, sign-in, architecture, limits, credits, AI disclosure
-- [ ] MIT licence; check for secrets and personal paths
+- [x] README: what it does, setup, sign-in, architecture, limits, credits, AI disclosure
+- [x] MIT licence; check for secrets and personal paths
 - [ ] Practice recording, then final recording
 - [ ] Devpost page in the correct track; you submit it
 
