@@ -118,6 +118,46 @@ test('the compiler decides every link, through re-exports, aliases, overloads, J
   assert.deepEqual(nodes.filter((n) => n.kind === 'test').map((n) => n.name), ['cart > adds', 'adds']);
 });
 
+test('JavaScript is read like TypeScript, with import and with require', () => {
+  const files: Files = {
+    'src/total.js': "/** Adds it up. */\nexport function total(xs) { return xs.length; }\nexport class Till { open() { return total([1]); } }\n",
+    'src/view.jsx': "import { total } from './total.js';\nconst Row = () => <b />;\nexport const View = () => <ul><Row />{total([])}</ul>;\n",
+    'src/typed.ts': "import { Till } from './total.js';\nimport * as whole from './total.js';\nexport const all = () => whole;\nexport const run = () => new Till().open();\n",
+    'lib/tax.cjs': "function tax(n) { return n; }\nfunction hidden() { return tax(1); }\nmodule.exports = { tax, more: hidden };\n",
+    'lib/fee.cjs': "exports.fee = function () { return 5; };\nexports.rate = (n) => n;\n",
+    'lib/use.cjs': "const { tax } = require('./tax.cjs');\nconst taxes = require('./tax.cjs');\nconst { fee } = require('./fee.cjs');\nconst fs = require('node:fs');\nfunction bill() { fs.readFileSync('x'); return tax(1) + taxes.more() + fee(); }\nmodule.exports = bill;\n",
+    'lib/top.cjs': "const bill = require('./use.cjs');\nconst gone = require('./gone.cjs');\nexports.top = () => bill();\n",
+    'lib/app.min.js': 'export const x = 1;\n',
+  };
+  const repo = newRepo(files);
+  const { changed } = read(repo);
+  assert.deepEqual(edges(changed), [
+    'src/total.js#Till.open calls src/total.js#total',
+    'src/view.jsx imports src/total.js',
+    'src/view.jsx#View calls src/view.jsx#Row',
+    'src/view.jsx#View calls src/total.js#total',
+    'src/typed.ts imports src/total.js',
+    'src/typed.ts#run calls src/total.js#Till',
+    'src/typed.ts#run calls src/total.js#Till.open',
+    'lib/tax.cjs#hidden calls lib/tax.cjs#tax',
+    'lib/use.cjs imports lib/tax.cjs',
+    'lib/use.cjs imports lib/fee.cjs',
+    'lib/use.cjs#bill calls lib/tax.cjs#tax',
+    'lib/use.cjs#bill calls lib/tax.cjs#hidden',
+    'lib/use.cjs#bill calls lib/fee.cjs#fee',
+    'lib/top.cjs imports lib/use.cjs',
+    'lib/top.cjs imports ? ./gone.cjs',
+    'lib/top.cjs#top calls lib/use.cjs#bill',
+  ].sort());
+  const nodes = Object.values(changed).flatMap((f) => f.nodes).filter((n) => n.kind !== 'file' && n.file.startsWith('lib/'));
+  assert.deepEqual(nodes.map((n) => [n.id, n.exported]), [['lib/fee.cjs#fee', true], ['lib/fee.cjs#rate', true], ['lib/tax.cjs#tax', true], ['lib/tax.cjs#hidden', true], ['lib/top.cjs#top', true], ['lib/use.cjs#bill', true]]);
+
+  const step = follow(repo);
+  const now = step('a required function is renamed', { 'lib/fee.cjs': 'exports.cost = function () { return 5; };\n' });
+  assert(!edges(now.facts).some((e) => e.endsWith('lib/fee.cjs#fee')), 'whoever requires it is read again');
+  step('a required file appears', { 'lib/gone.cjs': 'module.exports = 1;\n' });
+});
+
 /** Applies one update on top of what is known and checks it against reading everything again. */
 function follow(repo: string) {
   let facts = read(repo).changed;

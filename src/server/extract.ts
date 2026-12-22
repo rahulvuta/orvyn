@@ -109,9 +109,11 @@ export function extract({ repo, commit, known }: Input, onProgress: (p: Progress
   };
 
   /** The declared things a name stands for. What is not a node itself counts as part of the node around it. */
-  const targets = (name: ts.Node) => {
+  const targets = (name: ts.Node): GraphNode[] => {
     const found = new Map<string, GraphNode>();
     for (const d of symbolAt(name)?.declarations ?? []) {
+      const handed = handedOut(d);
+      if (handed && handed !== name) { for (const t of targets(handed)) found.set(t.id, t); continue; }
       const at = declare(d.getSourceFile());
       for (let n: ts.Node | undefined = d; n && at; n = n.parent) {
         const id = at.owner.get(n);
@@ -155,6 +157,9 @@ export function extract({ repo, commit, known }: Input, onProgress: (p: Progress
     const visit = (n: ts.Node, from: string, inType: boolean) => {
       from = owner.get(n) ?? from;
       if (ts.isImportDeclaration(n) || ts.isExportDeclaration(n) || ts.isImportEqualsDeclaration(n) || (ts.isExportAssignment(n) && ts.isIdentifier(n.expression))) return;
+      const out = isJs(path) ? exportOf(n) : undefined;
+      if (out && ts.isIdentifier(out.value)) return;
+      if (out && ts.isObjectLiteralExpression(out.value)) { for (const p of out.value.properties) if (!handedOut(p)) visit(p, from, false); return; }
       if (ts.isHeritageClause(n)) for (const t of n.types) {
         const name = nameOf(t.expression);
         if (!name) continue;
@@ -166,10 +171,10 @@ export function extract({ repo, commit, known }: Input, onProgress: (p: Progress
       if (callee) {
         const name = nameOf(callee);
         const arg = ts.isCallExpression(n) ? n.arguments[0] : undefined;
-        const loads = callee.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(callee) && callee.text === 'require' && !symbolAt(callee));
+        const loads = callee.kind === ts.SyntaxKind.ImportKeyword || isRequire(callee);
         if (loads) {
           const literal = arg && ts.isStringLiteralLike(arg) ? arg.text : null;
-          if (literal === null || (callee.kind !== ts.SyntaxKind.ImportKeyword && resolve(literal, path).path !== undefined) || (literal !== null && resolve(literal, path).unresolved)) add(path, null, null, 'imports', n, written(n));
+          if (literal === null || (!isJs(path) && callee.kind !== ts.SyntaxKind.ImportKeyword && resolve(literal, path).path !== undefined) || (!isJs(path) && resolve(literal, path).unresolved)) add(path, null, null, 'imports', n, written(n));
         } else if (name && link(name, from, 'calls')) done.add(name);
         else if (isAny(callee) && !unknownAlready(callee) && !external(callee)) { add(from, null, null, 'calls', n, written(callee)); if (name) done.add(name); }
       }
@@ -182,6 +187,8 @@ export function extract({ repo, commit, known }: Input, onProgress: (p: Progress
     for (const [key, e] of edges) if (e.kind === 'uses' && edges.has(JSON.stringify([e.from, e.to, 'calls', '']))) edges.delete(key);
     return { ...now.get(path)!, wires: wiresIn(path, sf), nodes: [...nodes.values()], edges: [...edges.values()] };
   };
+
+  const isRequire = (n: ts.Node) => ts.isIdentifier(n) && n.text === 'require' && !symbolAt(n)?.declarations?.length;
 
   const isAny = (n: ts.Node) => (checker.getTypeAtLocation(n).flags & ts.TypeFlags.Any) !== 0;
 
@@ -202,6 +209,8 @@ export function extract({ repo, commit, known }: Input, onProgress: (p: Progress
       const real = symbolAt(n)?.declarations?.[0];
       if (real) return external(real, seen);
       const from = own.declarations?.[0] && ts.findAncestor(own.declarations[0], ts.isImportDeclaration);
+      const required = own.declarations?.[0] && ts.findAncestor(own.declarations[0], ts.isVariableDeclaration)?.initializer;
+      if (required) return external(required, seen);
       return !!from && ts.isStringLiteral(from.moduleSpecifier) && isPackage(from.moduleSpecifier.text, from.getSourceFile().fileName.slice(1));
     }
     if (ts.isPropertyAccessExpression(n)) { const s = checker.getSymbolAtLocation(n.name); return external(s?.declarations?.[0] ?? n.expression, seen); }
@@ -227,6 +236,7 @@ export function extract({ repo, commit, known }: Input, onProgress: (p: Progress
       const from = ts.isObjectBindingPattern(n.parent) ? checker.getTypeAtLocation(n.parent).getProperty((n.propertyName ?? n.name).getText())?.declarations?.[0] : undefined;
       return external(from ?? n.parent.parent, seen);
     }
+    if (ts.isCallExpression(n) && isRequire(n.expression)) return !!n.arguments[0] && ts.isStringLiteralLike(n.arguments[0]) && isPackage(n.arguments[0].text, n.getSourceFile().fileName.slice(1));
     if (ts.isCallExpression(n) || ts.isNewExpression(n) || ts.isElementAccessExpression(n) || ts.isAwaitExpression(n) || ts.isNonNullExpression(n) || ts.isParenthesizedExpression(n)) return external(n.expression, seen);
     if (ts.isTaggedTemplateExpression(n)) return external(n.tag, seen);
     if (ts.isBinaryExpression(n)) return external(n.left, seen) || external(n.right, seen);
@@ -314,6 +324,29 @@ const isDeclaredName = (n: ts.Identifier) => {
   return p.label === n || (p.name === n && !ts.isPropertyAccessExpression(p) && !ts.isShorthandPropertyAssignment(p));
 };
 
+const isJs = (path: string) => /\.[cm]?jsx?$/.test(path);
+
+/** What `exports.name = value` or `module.exports = value` gives out. `name` is empty for the module as a whole. */
+function exportOf(n: ts.Node): { name: string; value: ts.Expression } | undefined {
+  const e = ts.isExpressionStatement(n) ? n.expression : n;
+  if (!ts.isBinaryExpression(e) || e.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
+  const [, name] = /^(?:module\s*\.\s*)?exports(?:\s*\.\s*([\w$]+))?$/.exec(e.left.getText()) ?? [null, null];
+  if (name === null) return;
+  let value = e.right;
+  while (ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.EqualsToken) value = value.right;
+  return { name: name ?? '', value };
+}
+
+/** The name that stands for the real thing, if this declaration only hands it out: `exports.a = b` or `module.exports = { a: b }`. */
+function handedOut(d: ts.Node): ts.Identifier | undefined {
+  if (ts.isSourceFile(d) || !isJs(d.getSourceFile().fileName)) return;
+  const inExports = ts.isObjectLiteralExpression(d.parent) && ts.isBinaryExpression(d.parent.parent) && exportOf(d.parent.parent);
+  if (ts.isShorthandPropertyAssignment(d)) return inExports ? d.name : undefined;
+  if (ts.isPropertyAssignment(d)) return inExports && ts.isIdentifier(d.initializer) ? d.initializer : undefined;
+  const value = (exportOf(d) ?? exportOf(d.parent))?.value;
+  return value && ts.isIdentifier(value) ? value : undefined;
+}
+
 /** Finds the nodes of one file, and which syntax belongs to which node. */
 function declarations(sf: ts.SourceFile, path: string, isRunner: (name: ts.Identifier) => boolean) {
   const nodes = new Map<string, GraphNode>();
@@ -324,6 +357,9 @@ function declarations(sf: ts.SourceFile, path: string, isRunner: (name: ts.Ident
   for (const s of sf.statements) {
     if (ts.isExportDeclaration(s) && !s.moduleSpecifier && s.exportClause && ts.isNamedExports(s.exportClause)) for (const e of s.exportClause.elements) listed.add((e.propertyName ?? e.name).text);
     if (ts.isExportAssignment(s) && ts.isIdentifier(s.expression)) listed.add(s.expression.text);
+    const value = isJs(path) ? exportOf(s)?.value : undefined;
+    if (value && ts.isIdentifier(value)) listed.add(value.text);
+    if (value && ts.isObjectLiteralExpression(value)) for (const p of value.properties) { const name = handedOut(p); if (name) listed.add(name.text); }
   }
   const isExported = (s: ts.Node) => ts.canHaveModifiers(s) && !!ts.getModifiers(s)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
 
@@ -377,6 +413,17 @@ function declarations(sf: ts.SourceFile, path: string, isRunner: (name: ts.Ident
         else addNames(d.name, isExported(s));
       }
       else if (ts.isExportAssignment(s) && !ts.isIdentifier(s.expression)) addValue('default', s, s.expression, true);
+      else if (isJs(path) && ts.isExpressionStatement(s)) {
+        const out = exportOf(s);
+        if (!out || ts.isIdentifier(out.value)) continue;
+        if (out.name || !ts.isObjectLiteralExpression(out.value)) addValue(out.name || 'default', s, out.value, true);
+        else for (const p of out.value.properties) {
+          if (!p.name || ts.isComputedPropertyName(p.name) || handedOut(p)) continue;
+          const name = p.name.getText(sf);
+          if (ts.isMethodDeclaration(p)) add('function', name, p, true, p.body);
+          else if (ts.isPropertyAssignment(p)) addValue(name, p, p.initializer, true);
+        }
+      }
       else if (ts.isModuleDeclaration(s)) {
         let m: ts.ModuleDeclaration = s, name = prefix + s.name.text;
         while (m.body && ts.isModuleDeclaration(m.body)) { m = m.body; name += `.${m.name.text}`; }
