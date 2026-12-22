@@ -1,17 +1,36 @@
 import { useState, useEffect } from 'react';
-import { Sparkle, FolderGit2, SlidersHorizontal, Palette, ShieldCheck, Plug } from 'lucide-react';
+import { FolderGit2, SlidersHorizontal, Palette, ShieldCheck, Plug } from 'lucide-react';
 import type { Provider, ProviderInfo, Project } from '../shared/types.ts';
 import { get } from './api.ts';
 import { OpenProject, useAction } from './panels.tsx';
 import { Alerts } from './notify.tsx';
 
-export function Logo() {
+/** Three wires that close into an O: chat, review and subagent. They turn while an agent works. */
+export function Ring({ busy = false, size = 24 }: { busy?: boolean; size?: number }) {
+  return (
+    <svg className="ring" data-busy={busy} style={{ width: size, height: size }} viewBox="0 0 32 32" fill="none" strokeWidth="5" strokeLinecap="round" aria-hidden="true">
+      {(['--chat', '--review', '--subagent'] as const).map((color, i) => (
+        <path key={color} d="M16 4.5A11.5 11.5 0 0 1 25.4 22.6" stroke={`var(${color})`} transform={`rotate(${i * 120 - 34} 16 16)`} />
+      ))}
+    </svg>
+  );
+}
+export function Logo({ busy }: { busy?: boolean }) {
   return (
     <span className="brand">
-      <Sparkle size={26} />
+      <Ring busy={busy} />
       orvyn
     </span>
   );
+}
+/** Motion is on, both here and in the system settings. */
+export const moves = () =>
+  !matchMedia('(prefers-reduced-motion: reduce)').matches && document.querySelector<HTMLElement>('.app')?.dataset.motion !== 'false';
+/** "3 hours ago" */
+export function ago(at: number) {
+  const minutes = (at - Date.now()) / 60_000;
+  const [n, unit] = minutes > -60 ? [minutes, 'minute'] : minutes > -1440 ? [minutes / 60, 'hour'] : [minutes / 1440, 'day'];
+  return new Intl.RelativeTimeFormat('en-US', { numeric: 'auto' }).format(Math.round(n as number), unit as 'minute');
 }
 export function Mark({ provider }: { provider: Provider }) {
   return (
@@ -108,8 +127,7 @@ export function Settings({
   const [tab, set] = useState(repository ? 0 : 1);
   return (
     <>
-      <section className="surface side scroll">
-        <h2>Settings</h2>
+      <section className="side scroll">
         {[FolderGit2, Plug, ShieldCheck, SlidersHorizontal, Palette].map((Icon, i) => (
           <button key={i} className="pick" aria-pressed={i === tab} onClick={() => set(i)}>
             <Icon />
@@ -147,7 +165,7 @@ export function Settings({
                       {
                         map: 'Show minimap',
                         dots: 'Show dot grid',
-                        motion: 'Animate connections when system settings allow',
+                        motion: 'Animate the interface when system settings allow',
                         compact: 'Compact spacing',
                       }[k]
                     }

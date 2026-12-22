@@ -8,7 +8,7 @@ import { git, target } from './worktrees.ts';
 
 type Row = Record<string, any>;
 
-const MAX_SHOWN = 80;
+const MAX_SHOWN = 80, MAX_FILES = 1500;
 const MAX_LINKS = 200;
 const KINDS: NodeKind[] = ['file', 'function', 'class', 'interface', 'type', 'constant', 'test'];
 
@@ -173,7 +173,7 @@ export class Graph {
   }
 
   /** The boxes and lines to draw: folders until they are opened, or one node with what touches it. */
-  view(o: { open: string[]; focus?: string; kind?: NodeKind }): View {
+  view(o: { open: string[]; focus?: string; kind?: NodeKind; /** Every file by itself, not grouped in folders. */ files?: boolean }): View {
     return this.read((project, revision, all) => {
       const wanted = o.kind && o.kind !== 'file' ? o.kind : undefined;
       const nodes = new Map<string, ViewNode>();
@@ -211,7 +211,7 @@ export class Graph {
       const steps = (path: string) => { const parts = path.split('/'); return parts.map((_, i) => parts.slice(0, i + 1).join('/') + (i < parts.length - 1 ? '/' : '')); };
       for (const f of files) { let parent = ''; for (const s of steps(f.path)) { inside.set(parent, (inside.get(parent) ?? new Set()).add(s)); parent = s; } }
       // A folder holding only one folder is not worth a click.
-      const shownAs = (path: string) => steps(path).find((s) => !open.has(s) && !(inside.get(s)?.size === 1 && [...inside.get(s)!][0].endsWith('/')));
+      const shownAs = (path: string) => o.files ? (open.has(path) ? undefined : path) : steps(path).find((s) => !open.has(s) && !(inside.get(s)?.size === 1 && [...inside.get(s)!][0].endsWith('/')));
 
       const boxes = new Map<string, ViewNode>();
       const opened: string[] = [];
@@ -227,7 +227,7 @@ export class Graph {
       for (const file of opened) for (const n of this.declares(file)) if (!wanted || n.kind === wanted) boxes.set(n.id, box(n));
       total = boxes.size;
       const rank = (n: ViewNode) => (n.kind === 'folder' ? 0 : n.kind === 'file' ? 1 : 2);
-      for (const n of [...boxes.values()].sort((a, b) => rank(b) - rank(a) || (a.id < b.id ? -1 : 1)).slice(0, MAX_SHOWN)) nodes.set(n.id, n);
+      for (const n of [...boxes.values()].sort((a, b) => rank(b) - rank(a) || (a.id < b.id ? -1 : 1)).slice(0, o.files ? MAX_FILES : MAX_SHOWN)) nodes.set(n.id, n);
 
       const isOpen = new Set(opened);
       for (const p of this.overview.pairs) if (!isOpen.has(p.file) && !isOpen.has(p.to_file)) connect(shownAs(p.file) ?? '', shownAs(p.to_file) ?? '', p.kind, p.count);
@@ -251,7 +251,7 @@ export class Graph {
     if (action === 'refresh' || action === 'rebuild') { void this.refresh(action === 'rebuild'); return this.now; }
     if (action === 'search') return queryGraph(this, { search: text(b.search), kind, limit: 40 });
     if (action === 'node') return queryGraph(this, { id: text(b.id) });
-    if (action === 'view') return this.view({ open: Array.isArray(b.open) ? b.open.filter((x) => typeof x === 'string') : [], focus: b.focus ? text(b.focus) : undefined, kind });
+    if (action === 'view') return this.view({ open: Array.isArray(b.open) ? b.open.filter((x) => typeof x === 'string') : [], focus: b.focus ? text(b.focus) : undefined, kind, files: b.files === true });
   };
 }
 

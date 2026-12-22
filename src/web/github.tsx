@@ -31,7 +31,6 @@ export function GitHubPanel() {
   useEffect(() => { void load(); }, []);
   return (
     <section className="scroll">
-      <h2>GitHub</h2>
       <div className="row"><button disabled={busy} onClick={load}>Refresh</button>
         <span className="muted" role="status">{busy ? 'Asking GitHub' : found?.problem === null && `As of ${new Date(found.at).toLocaleTimeString()}`}</span></div>
       {error}

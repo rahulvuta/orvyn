@@ -413,6 +413,7 @@ Also fixed: stopping a background read while it loaded could take the whole serv
 - [ ] Usage-limit drill with a real provider: not done, it would need a used-up plan. Tests cover a failed turn
 - [x] Disconnect, restart and cancel drills with real providers. Found: closing the terminal window left a running check behind (fixed)
 - [x] Keyboard, contrast and 50-node canvas pass
+- [x] Redesign: chats open in place on the canvas, one Sessions page, plans inside Tasks, line colors for chat, review and subagents, a force-directed knowledge graph, page transitions. Fixed: every card vanished while one was dragged
 - [x] Security pass against PLAN.md section 6. Found: no limit on a turn that never ends (added)
 - [x] Fresh clone on a clean folder, following the README
 

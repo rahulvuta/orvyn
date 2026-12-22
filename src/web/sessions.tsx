@@ -1,10 +1,11 @@
-import { useEffect, useState, useRef } from 'react';
-import { GitFork, RefreshCw, Pin, Link2 } from 'lucide-react';
-import type { Provider } from '../shared/types.ts';
+import { useEffect, useState, useRef, type ReactNode } from 'react';
+import { RefreshCw, Pin } from 'lucide-react';
+import type { Agent, Provider, ProviderInfo, Role } from '../shared/types.ts';
 import type { SavedSession, SessionList, Transcript } from '../shared/sessions.ts';
-import { Mark } from './ui.tsx';
-import { NewAgent, NAMES } from './panels.tsx';
-import { post } from './api.ts';
+import { ago, Mark, Ring } from './ui.tsx';
+import type { Label } from './App.tsx';
+import { Composer, NAMES, Reply } from './panels.tsx';
+import { get, post } from './api.ts';
 
 function readPreference(key: string) {
   try {
@@ -82,6 +83,11 @@ export function useLibrary(project: string) {
     savePreference('orvyn:link:' + id, value ? '1' : '0');
     pin((old) => ({ ...old, [id]: value }));
   }
+  function hide(s: SavedSession) {
+    const id = prefix + keyOf(s);
+    savePreference('orvyn:link:' + id, '0');
+    pin((old) => ({ ...old, [id]: false }));
+  }
   const cards = all.filter((s) => pinned(s));
   return {
     project,
@@ -93,6 +99,7 @@ export function useLibrary(project: string) {
     loading: enabled && loading,
     pinned,
     toggle,
+    hide,
     refresh: () => refresh((x) => x + 1),
     switchDiscovery: () => {
       savePreference('orvyn:discovery', enabled ? 'off' : 'on');
@@ -102,109 +109,21 @@ export function useLibrary(project: string) {
   };
 }
 export type LibraryState = ReturnType<typeof useLibrary>;
-export function LibraryView({
-  library: l,
-  id,
-  select,
-  focus,
-}: {
-  library: LibraryState;
-  id?: string;
-  select(id: string): void;
-  focus(id: string): void;
-}) {
-  const [query, search] = useState('');
-  const [filter, choose] = useState('');
-  const list = l.all.filter(
-    (s) =>
-      (!filter || s.provider === filter) && [s.title, s.origin, s.branch, s.cwd].join(' ').toLowerCase().includes(query.toLowerCase()),
-  );
-  const current = list.find((s) => keyOf(s) === id) ?? (!id ? list[0] : undefined);
-  return (
-    <>
-      <section className="surface scroll side library">
-        <div className="row">
-          <h2 className="grow">Local sessions</h2>
-          <button title="Refresh sessions" disabled={!l.enabled || l.loading} onClick={l.refresh}>
-            <RefreshCw />
-          </button>
-        </div>
-        <input
-          type="search"
-          placeholder="Find a conversation"
-          value={query}
-          onChange={(e) => {
-            search(e.target.value);
-            select('');
-          }}
-        />
-        <select
-          aria-label="Provider"
-          value={filter}
-          onChange={(e) => {
-            choose(e.target.value);
-            select('');
-          }}
-        >
-          <option value="">Both providers</option>
-          {providers.map((p) => (
-            <option key={p} value={p}>
-              {NAMES[p]}
-            </option>
-          ))}
-        </select>
-        {providers.map((p) => {
-          const result = l.results[p];
-          return result?.problem ? (
-            <small key={p} className="error">
-              {NAMES[p]} · {result.problem}
-            </small>
-          ) : result?.more ? (
-            <small key={p}>{NAMES[p]} · Recent 100 sessions only</small>
-          ) : null;
-        })}
-        {l.loading && <small>Checking providers…</small>}
-        {list.map((s) => (
-          <button key={keyOf(s)} className="pick" aria-pressed={s === current} onClick={() => select(keyOf(s))}>
-            <Mark provider={s.provider} />
-            <span>
-              {s.title}
-              <small>
-                {s.origin} · {new Date(s.updated).toLocaleDateString()}
-              </small>
-            </span>
-            {l.pinned(s) && <Pin />}
-          </button>
-        ))}
-        <label className="choice">
-          <input type="checkbox" checked={l.enabled} onChange={l.switchDiscovery} />
-          Discover local sessions
-        </label>
-      </section>
-      {current ? (
-        <Details key={keyOf(current)} s={current} l={l} focus={focus} />
-      ) : (
-        <section className="surface grow placeholder">
-          <Link2 />
-          {!l.enabled
-            ? 'Discovery is off'
-            : l.loading
-              ? 'Looking for local sessions…'
-              : id
-                ? 'Session unavailable. Choose another conversation.'
-                : 'No matching sessions in this repository.'}
-        </section>
-      )}
-    </>
-  );
-}
-function Details({ s, l, focus }: { s: SavedSession; l: LibraryState; focus(id: string): void }) {
+
+/**
+ * A session that was started outside Orvyn, as the same kind of chat as any other. The first message you send continues
+ * it as an agent in its own worktree; the original stays as it was.
+ */
+export function SavedChat({ s, l, onContinue }: { s: SavedSession; l: LibraryState; onContinue(id: string): void }) {
   const [child, view] = useState('');
   const [children, setChildren] = useState<string[]>([]);
-  const [fork, start] = useState(false);
   const [data, set] = useState<Transcript>();
   const [error, fail] = useState('');
   const [generation, refresh] = useState(0);
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [models, setModels] = useState<ProviderInfo['models']>([]);
+  const [role, setRole] = useState('worker');
+  const [model, setModel] = useState(s.model ?? '');
   const log = useRef<HTMLDivElement>(null);
   const linked = l.pinned(s);
   useEffect(() => {
@@ -234,19 +153,18 @@ function Details({ s, l, focus }: { s: SavedSession; l: LibraryState; focus(id: 
       clearTimeout(timer);
     };
   }, [s.id, s.provider, s.updated, l.project, linked, generation, child]);
+  /** Starting the provider's program takes a moment, so it is asked only when you are about to write. */
+  async function options() {
+    const [found, r] = await Promise.all([get<ProviderInfo[]>('providers'), get<{ roles: Role[] }>('roles')]);
+    const info = found.find((p) => p.provider === s.provider)!;
+    if (info.problem) throw new Error(info.problem);
+    setRoles(r.roles);
+    setModels(info.models);
+    return info.models.find((m) => m.id === model)?.id ?? info.models[0].id;
+  }
   return (
     <>
-      <section className="surface column grow">
-        <div className="head pad">
-          <div className="row">
-            <Mark provider={s.provider} />
-            <h2 className="grow">{s.title}</h2>
-            <button title="Reload history" onClick={() => refresh((x) => x + 1)}>
-              <RefreshCw />
-            </button>
-          </div>
-          <small>{linked ? 'Linked · Refreshes every 30 seconds while open' : 'Saved history · Read only'}</small>
-        </div>
+      <div className="scroll log" ref={log} tabIndex={0} aria-label="Conversation">
         {!!children.length && (
           <select
             aria-label="Claude conversation"
@@ -259,60 +177,228 @@ function Details({ s, l, focus }: { s: SavedSession; l: LibraryState; focus(id: 
             <option value="">Main conversation</option>
             {children.map((id) => (
               <option key={id} value={id}>
-                Subagent · {id}
+                Subagent {id}
               </option>
             ))}
           </select>
         )}
-        <div className="scroll log" ref={log}>
-          {error && <p className="error">{error}</p>}
-          {!data && !error && <small>Reading history…</small>}
-          {data?.truncated && <small>Showing a limited preview of recent messages.</small>}
-          {data && !data.lines.length && <small>No readable messages.</small>}
-          {data?.lines.map((line, i) => (
-            <div className={'entry ' + (line.kind === 'user' ? 'you' : 'said')} key={i}>
-              <small>{line.kind === 'assistant' ? NAMES[s.provider] : line.kind === 'tool' ? 'Tool' : 'User'}</small>
+        {error && (
+          <p className="error" role="alert">
+            {error} <button onClick={() => refresh((x) => x + 1)}>Try again</button>
+          </p>
+        )}
+        {!data && !error && <small>Loading conversation…</small>}
+        {data?.truncated && <small>Only the latest messages are shown.</small>}
+        {data && !data.lines.length && <small>No readable messages.</small>}
+        {data?.lines.map((line, i) =>
+          line.kind === 'assistant' ? (
+            <Reply key={i} provider={s.provider} text={line.text} />
+          ) : line.kind === 'tool' ? (
+            <p key={i} className="entry muted code">
+              {line.text}
+            </p>
+          ) : (
+            <div key={i} className="entry you">
               <p>{line.text}</p>
             </div>
+          ),
+        )}
+      </div>
+      <Composer
+        draft={keyOf(s)}
+        label={`Message ${s.title}`}
+        placeholder={
+          s.active
+            ? `Still working in ${s.origin}. You can reply when it finishes.`
+            : child
+              ? 'Go back to the main conversation to reply.'
+              : 'Continue this session in its own worktree'
+        }
+        disabled={s.active || !!child || !data}
+        onFocus={() => void options().then(setModel, () => {})}
+        onSend={async (task) => {
+          const { id } = await post<{ id: string }>('agents', {
+            provider: s.provider,
+            model: await options(),
+            task,
+            role,
+            project: l.project,
+            forkId: s.id,
+          });
+          l.hide(s);
+          onContinue(id);
+        }}
+      >
+        {models.length > 0 && (
+          <>
+            <select aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)}>
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+            <select aria-label="Role" value={role} onChange={(e) => setRole(e.target.value)}>
+              {roles.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
+      </Composer>
+    </>
+  );
+}
+
+/** Every conversation in one list, wherever it was started. */
+export function Sessions({
+  library: l,
+  agents,
+  id,
+  tagOf,
+  select,
+  chat,
+  about,
+  add,
+}: {
+  library: LibraryState;
+  agents: Agent[];
+  id?: string;
+  tagOf(a: Agent): Label;
+  select(id: string): void;
+  chat(a: Agent): ReactNode;
+  about(a: Agent): ReactNode;
+  add(): void;
+}) {
+  const [query, search] = useState('');
+  const [filter, choose] = useState('');
+  const rows = [
+    ...agents.toReversed().map((a) => ({
+      key: a.id,
+      provider: a.provider,
+      title: a.task,
+      meta: `${a.name}, ${a.role}`,
+      tag: tagOf(a),
+    })),
+    ...l.all.map((s) => ({
+      key: keyOf(s),
+      provider: s.provider,
+      title: s.title,
+      meta: `${NAMES[s.provider]}, ${s.origin}`,
+      tag: s.active ? { text: 'Working', tone: 'working' } : { text: ago(s.updated), tone: 'idle' },
+    })),
+  ].filter((r) => (!filter || r.provider === filter) && `${r.title} ${r.meta}`.toLowerCase().includes(query.toLowerCase()));
+  const key = id ?? rows[0]?.key;
+  const agent = agents.find((a) => a.id === key);
+  const s = l.all.find((s) => keyOf(s) === key);
+  return (
+    <>
+      <section className="side scroll">
+        <div className="row filter">
+          <input type="search" placeholder="Find a conversation" value={query} onChange={(e) => search(e.target.value)} />
+          <select aria-label="Provider" value={filter} onChange={(e) => choose(e.target.value)}>
+            <option value="">All</option>
+            {providers.map((p) => (
+              <option key={p} value={p}>
+                {NAMES[p]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="list">
+          {rows.map((r) => (
+            <button key={r.key} className="pick session-row" aria-pressed={r.key === key} onClick={() => select(r.key)}>
+              <Mark provider={r.provider} />
+              <span className="grow">
+                <strong>{r.title}</strong>
+                <span className="row">
+                  <small className="grow">{r.meta}</small>
+                  <span className="status" data-tone={r.tag.tone}>
+                    {r.tag.text}
+                  </span>
+                </span>
+              </span>
+            </button>
           ))}
+          {!rows.length && !l.loading && <small>{query || filter ? 'Nothing matches.' : 'No conversations yet.'}</small>}
+        </div>
+        {l.loading && <small>Looking for sessions on this Mac…</small>}
+        {providers.map((p) => {
+          const result = l.results[p];
+          return result?.problem ? (
+            <small key={p} className="error">
+              {NAMES[p]}: {result.problem}
+            </small>
+          ) : result?.more ? (
+            <small key={p}>{NAMES[p]}: only the latest 100 are listed.</small>
+          ) : null;
+        })}
+        <div className="row">
+          <label className="choice grow">
+            <input type="checkbox" checked={l.enabled} onChange={l.switchDiscovery} />
+            Find sessions on this Mac
+          </label>
+          <button className="quiet" title="Look again" aria-label="Look again" disabled={!l.enabled || l.loading} onClick={l.refresh}>
+            <RefreshCw />
+          </button>
         </div>
       </section>
-      <aside className="surface context scroll">
-        <h2>Session details</h2>
-        <strong>{s.origin}</strong>
-        <small>{new Date(s.updated).toLocaleString()}</small>
-        <h3>Checkout</h3>
-        <p className="code">{s.cwd}</p>
-        {s.branch && <small>{s.branch}</small>}
-        {s.model && <small>{s.model}</small>}
-        <button onClick={() => l.toggle(s)}>
-          <Pin />
-          {linked ? 'Unlink from canvas' : 'Link to canvas'}
-        </button>
-        <button className="primary" disabled={!!child || s.active || !data || !!error} onClick={() => start(true)}>
-          <GitFork />
-          Fork in Orvyn
-        </button>
-        <small>
-          {s.active
-            ? 'Provider reports an active turn. Refresh after it finishes.'
-            : 'Another client may still be running. Forking continues the conversation in a new worktree and leaves the original open.'}
-        </small>
-        <details>
-          <summary>Resume in terminal</summary>
-          <p>Close other clients using this session first. From the checkout above, run</p>
-          <pre className="output">
-            {s.provider === 'claude' ? 'claude --resume ' : 'codex resume '}
-            {s.id}
-          </pre>
-        </details>
-      </aside>
-      {fork && (
-        <div className="shade">
-          <section className="surface column fork modal" role="dialog" aria-label="Fork session">
-            <NewAgent source={s} project={l.project} onDone={focus} onCancel={() => start(false)} />
+      {agent ? (
+        <>
+          <section className="surface column grow chat" key={key}>
+            {chat(agent)}
           </section>
-        </div>
+          <aside className="context scroll">{about(agent)}</aside>
+        </>
+      ) : s ? (
+        <>
+          <section className="surface column grow chat" key={key}>
+            <div className="head">
+              <h2>
+                {s.title}{' '}
+                <span className="status" data-tone={s.active ? 'working' : 'idle'}>
+                  {s.active ? 'Working' : ago(s.updated)}
+                </span>
+              </h2>
+            </div>
+            <SavedChat s={s} l={l} onContinue={select} />
+          </section>
+          <aside className="context scroll">
+            <h3>Started in</h3>
+            <p>
+              {s.origin}, {new Date(s.updated).toLocaleString()}
+            </p>
+            <h3>Folder</h3>
+            <p className="code">{s.cwd}</p>
+            {s.branch && <p className="code">{s.branch}</p>}
+            {s.model && (
+              <>
+                <h3>Model</h3>
+                <p>{s.model}</p>
+              </>
+            )}
+            <button onClick={() => l.toggle(s)}>
+              <Pin />
+              {l.pinned(s) ? 'Remove from canvas' : 'Keep on canvas'}
+            </button>
+            <details>
+              <summary>Resume in terminal</summary>
+              <p>Close other windows that use this session first. In the folder above, run</p>
+              <pre className="output">
+                {s.provider === 'claude' ? 'claude --resume ' : 'codex resume '}
+                {s.id}
+              </pre>
+            </details>
+          </aside>
+        </>
+      ) : (
+        <section className="surface grow placeholder">
+          <Ring size={56} busy={l.loading} />
+          {l.loading ? 'Looking for sessions…' : id ? 'This conversation is starting, or is no longer here.' : 'No conversations yet.'}
+          {!l.loading && <button onClick={add}>Start an agent</button>}
+        </section>
       )}
     </>
   );

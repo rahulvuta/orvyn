@@ -81,9 +81,8 @@ export function ChangePanel({ focus,change: c, agent, agents, onShow }: {focus(i
   return (
     <>
       <section className="head pad">
-        <h2>#{c.id} <span className="status" data-tone={tag.tone}>{tag.text}</span></h2>
-        <p>{c.summary}</p>
-        <p className="muted">By {agent?.name}{c.detail && <>. {c.detail}</>}{c.state === 'validating' && <>, <Seconds since={c.at} /></>}</p>
+        <h2>{c.summary} <span className="status" data-tone={tag.tone}>{tag.text}</span></h2>
+        <p className="muted">#{c.id} by {agent?.name}{c.detail && <>. {c.detail}</>}{c.state === 'validating' && <>, <Seconds since={c.at} /></>}</p>
         <div className="row">
           {agent&&<button onClick={()=>focus(agent.id)}>Open {agent.name}</button>}
           {c.state === 'awaiting' && <button className="needs" disabled={busy} onClick={() => act('land')}>Land it</button>}

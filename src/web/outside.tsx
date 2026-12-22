@@ -40,8 +40,7 @@ export function OutsidePanel({ roles, onClose }: { roles: Role[]; onClose(): voi
     );
   return (
     <>
-      <section className="surface side scroll">
-        <h2>MCP servers</h2>
+      <section className="side scroll">
         <button className="primary" onClick={() => setAdding(true)}>
           <Plus />
           Add a server
@@ -64,7 +63,7 @@ export function OutsidePanel({ roles, onClose }: { roles: Role[]; onClose(): voi
           </div>
         )}
       </section>
-      <section className="surface scroll context">
+      <section className="scroll context">
         <h3 className="row">
           <ShieldCheck />
           Tool permissions

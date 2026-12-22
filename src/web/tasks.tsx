@@ -1,9 +1,20 @@
 import { useState } from 'react';
 import { CircleDashed, Loader, AlertCircle, CheckCircle2 } from 'lucide-react';
 import type { State } from '../shared/types.ts';
-import { Mark } from './ui.tsx';
+import { Mark, Ring } from './ui.tsx';
+import { PlanStrip } from './plans.tsx';
 
-export function Tasks({ state, focus, plan }: { state: State; focus(id: string): void; plan(id: number | null): void }) {
+export function Tasks({
+  state,
+  focus,
+  plan,
+  add,
+}: {
+  state: State;
+  focus(id: string): void;
+  plan(id: number | null): void;
+  add(manager: boolean): void;
+}) {
   const [key, select] = useState('');
   const [query, search] = useState('');
   const items = state.plans
@@ -14,16 +25,28 @@ export function Tasks({ state, focus, plan }: { state: State; focus(id: string):
         .map((t) => ({ p, t, id: p.id + '/' + t.id, a: state.agents.find((a) => a.id === t.agentId) })),
     )
     .filter(({ t, a, p }) => [t.title, t.role, a?.name, p.goal].join(' ').toLowerCase().includes(query.toLowerCase()));
-  const current = items.find((x) => x.id === key) ?? items[0];
+  const current = items.find((x) => x.id === key);
+  if (!state.plans.length)
+    return (
+      <section className="surface grow placeholder">
+        <Ring size={56} />
+        <p>A plan splits one goal into tasks for several agents. Nothing starts until you approve it.</p>
+        <button className="primary" onClick={() => add(true)}>
+          Plan with a manager
+        </button>
+      </section>
+    );
   return (
     <>
       <div className="column grow">
-        <div className="row board-tools">
-          <input type="search" placeholder="Filter tasks, plans or agents" value={query} onChange={(e) => search(e.target.value)} />
-          <button className="primary" onClick={() => plan(null)}>
-            New plan
-          </button>
-        </div>
+        <PlanStrip plans={state.plans} agents={state.agents} onOpen={plan} />
+        <input
+          className="board-tools"
+          type="search"
+          placeholder="Filter tasks, plans or agents"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
         <div className="board">
           {(
             [
@@ -35,14 +58,14 @@ export function Tasks({ state, focus, plan }: { state: State; focus(id: string):
           ).map(([state, title, Icon]) => {
             const list = items.filter((x) => x.t.state === state);
             return (
-              <section className="surface scroll" key={state}>
+              <section className="lane scroll" key={state} data-state={state}>
                 <h3 className="row">
                   <Icon />
                   {title}
                   <small>{list.length}</small>
                 </h3>
                 {list.map(({ a, t, id }) => (
-                  <button key={id} className="pick tile" aria-pressed={id === current?.id} onClick={() => select(id)}>
+                  <button key={id} className="pick task-card" aria-pressed={id === current?.id} onClick={() => select(id === key ? '' : id)}>
                     {a && <Mark provider={a.provider} />}
                     <span>
                       {t.title}
@@ -56,7 +79,7 @@ export function Tasks({ state, focus, plan }: { state: State; focus(id: string):
         </div>
       </div>
       {current && (
-        <section className="surface scroll context">
+        <section className="surface scroll context" key={current.id}>
           <h2>{current.t.title}</h2>
           <p>{current.t.instructions}</p>
           <h3>Acceptance criteria</h3>

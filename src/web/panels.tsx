@@ -1,8 +1,7 @@
-import type { SavedSession } from '../shared/sessions.ts';
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import gfm from 'remark-gfm';
-import { SendHorizontal, Square } from 'lucide-react';
+import { ArrowUp, Square } from 'lucide-react';
 import { Mark } from './ui.tsx';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { Agent, Approval, Change, LogEvent, Project, Provider, ProviderInfo, Role, State } from '../shared/types.ts';
@@ -116,23 +115,11 @@ export function OpenProject({ project, onDone }: { project: Project | null; onDo
 
 export const NAMES: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex' };
 
-export function NewAgent({
-  source,
-  project,
-  role: first = 'worker',
-  onDone,
-  onCancel,
-}: {
-  source?: SavedSession;
-  project?: string;
-  role?: string;
-  onDone(id: string): void;
-  onCancel?(): void;
-}) {
+export function NewAgent({ role: first = 'worker', onDone }: { role?: string; onDone(id: string): void }) {
   const [providers, setProviders] = useState<ProviderInfo[] | null>(null);
   const [state, setState] = useState<State | null>(null);
-  const [provider, setProvider] = useState<Provider>(source?.provider ?? 'claude');
-  const [model, setModel] = useState(source?.model ?? '');
+  const [provider, setProvider] = useState<Provider>('claude');
+  const [model, setModel] = useState('');
   const [task, setTask] = useState('');
   const [roles, setRoles] = useState<Role[]>([]);
   const [roleId, setRoleId] = useState(first);
@@ -147,13 +134,13 @@ export function NewAgent({
       ]);
       setRoles(r.roles);
       const initial = r.roles.find((x) => x.id === first);
-      if (!source && initial?.provider) {
+      if (initial?.provider) {
         setProvider(initial.provider);
         setModel(initial.model);
       }
       setProviders(found);
       setState(now);
-      if (!source && !initial?.provider && found.find((p) => p.provider === provider)?.problem)
+      if (!initial?.provider && found.find((p) => p.provider === provider)?.problem)
         setProvider(found.find((p) => !p.problem)?.provider ?? provider);
     });
   useEffect(() => {
@@ -164,7 +151,7 @@ export function NewAgent({
   const choose = (id: string) => {
     const next = roles.find((r) => r.id === id);
     setRoleId(id);
-    if (!source && next?.provider) setProvider(next.provider);
+    if (next?.provider) setProvider(next.provider);
     setModel(next?.model ?? '');
   };
   const info = providers?.find((p) => p.provider === provider);
@@ -172,17 +159,11 @@ export function NewAgent({
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run(async () =>
-      onDone((await post<{ id: string }>('agents', { provider, model: chosen, task, role: roleId, project, forkId: source?.id })).id),
+      onDone((await post<{ id: string }>('agents', { provider, model: chosen, task, role: roleId })).id),
     );
   };
   return (
-    <form className="scroll" onSubmit={submit} onKeyDown={(e) => e.key === 'Escape' && !task.trim() && onCancel?.()}>
-      {source && (
-        <p className="warn">
-          Fork {source.title} with its provider history. Files start from Orvyn’s base. Review the role and tools before starting.
-        </p>
-      )}
-      <h2>{source ? 'Fork session' : first === 'project-manager' ? 'Plan with a manager' : 'Add agent'}</h2>
+    <form className="scroll" onSubmit={submit}>
       <label>
         {plans ? 'Goal' : 'Task'}
         <textarea
@@ -204,6 +185,7 @@ export function NewAgent({
       <label>
         Role
         <select value={roleId} onChange={(e) => choose(e.target.value)}>
+          {!roles.length && <option value={roleId}>Loading…</option>}
           {roles.map((r) => (
             <option key={r.id} value={r.id}>
               {r.name}
@@ -222,7 +204,7 @@ export function NewAgent({
         <legend>Provider</legend>
         {(['claude', 'codex'] as const).map((p) => (
           <label key={p} className="choice">
-            <input type="radio" name="provider" disabled={!!source} checked={provider === p} onChange={() => setProvider(p)} />
+            <input type="radio" name="provider" checked={provider === p} onChange={() => setProvider(p)} />
             {NAMES[p]}
           </label>
         ))}
@@ -264,13 +246,8 @@ export function NewAgent({
       {error}
       <div className="row actions">
         <button className="primary" disabled={busy || !task.trim() || !chosen || !!info?.problem}>
-          {source ? 'Fork and send' : 'Start agent'}
+          Start agent
         </button>
-        {onCancel && (
-          <button type="button" onClick={onCancel}>
-            Cancel
-          </button>
-        )}
       </div>
     </form>
   );
@@ -319,13 +296,110 @@ export function ApprovalCard({ approval: p, agent }: { approval: Approval; agent
   );
 }
 
+/** What a provider said, as formatted text. */
+export function Reply({ provider, text, children }: { provider: Provider; text: string; children?: ReactNode }) {
+  return (
+    <div className="entry response">
+      <Mark provider={provider} />
+      <div>
+        <Markdown
+          remarkPlugins={[gfm]}
+          skipHtml
+          components={{
+            img: ({ alt }) => <span>{alt}</span>,
+            a: ({ href, children }) =>
+              href && /^https?:/.test(href) ? (
+                <a href={href} target="_blank" rel="noreferrer">
+                  {children}
+                </a>
+              ) : (
+                <span>{children}</span>
+              ),
+          }}
+        >
+          {text}
+        </Markdown>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+const drafts = new Map<string, string>();
+/** Where you write to a session. Text you have not sent is kept under `draft` while Orvyn is open. */
+export function Composer({
+  draft,
+  label,
+  placeholder = label,
+  rows = 1,
+  hint,
+  disabled = false,
+  onSend,
+  onFocus,
+  children,
+}: {
+  draft: string;
+  label: string;
+  placeholder?: string;
+  rows?: number;
+  hint?: string;
+  disabled?: boolean;
+  onSend(text: string): Promise<unknown>;
+  onFocus?(): void;
+  children?: ReactNode;
+}) {
+  const [text, setText] = useState(drafts.get(draft) ?? '');
+  const { busy, run, error } = useAction();
+  const send = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      await onSend(text);
+      drafts.delete(draft);
+      setText('');
+    });
+  };
+  return (
+    <>
+      {error}
+      <form className="foot" onSubmit={send}>
+        <textarea
+          aria-label={label}
+          rows={rows}
+          value={text}
+          disabled={busy || disabled}
+          onFocus={onFocus}
+          onChange={(e) => {
+            drafts.set(draft, e.target.value);
+            setText(e.target.value);
+          }}
+          placeholder={placeholder}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
+          }}
+        />
+        <div className="row">
+          {children}
+          <span className="grow" />
+          {hint && <small>{hint}</small>}
+          <button title="Send (⌘ Enter)" aria-label="Send" className="primary send" disabled={busy || disabled || !text.trim()}>
+            <ArrowUp size={16} />
+          </button>
+        </div>
+      </form>
+    </>
+  );
+}
+
 const Entry = memo(function Entry({ e, provider }: { e: LogEvent; provider: Provider }) {
   const time = <time>{new Date(e.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>;
   const d = e.data;
   switch (e.type) {
     case 'user':
       return (
-        <div className="entry you">
+        <div className="entry you" data-line={d.fromId && 'message'}>
           <span className="muted">
             {d.from ?? 'You'}
             {d.fromId && `, ${d.kind} ${d.id}${d.replyTo ? `, answering ${d.replyTo}` : ''}`}
@@ -336,7 +410,7 @@ const Entry = memo(function Entry({ e, provider }: { e: LogEvent; provider: Prov
       );
     case 'message':
       return (
-        <div className="entry you">
+        <div className="entry you" data-line="message">
           <span className="muted">
             To {d.to}, {d.kind} {d.id}
             {d.replyTo && `, answering ${d.replyTo}`}
@@ -347,7 +421,7 @@ const Entry = memo(function Entry({ e, provider }: { e: LogEvent; provider: Prov
       );
     case 'review':
       return d.verdict ? (
-        <div className="entry you">
+        <div className="entry you" data-line="review">
           <span className="muted">
             {d.verdict === 'approved' ? 'Approved' : 'Asked for changes in'} #{d.change} by {d.to}
           </span>
@@ -361,29 +435,9 @@ const Entry = memo(function Entry({ e, provider }: { e: LogEvent; provider: Prov
       );
     case 'text':
       return (
-        <div className="entry response">
-          <Mark provider={provider} />
-          <div>
-            <Markdown
-              remarkPlugins={[gfm]}
-              skipHtml
-              components={{
-                img: ({ alt }) => <span>{alt}</span>,
-                a: ({ href, children }) =>
-                  href && /^https?:/.test(href) ? (
-                    <a href={href} target="_blank" rel="noreferrer">
-                      {children}
-                    </a>
-                  ) : (
-                    <span>{children}</span>
-                  ),
-              }}
-            >
-              {d.text}
-            </Markdown>
-            {time}
-          </div>
-        </div>
+        <Reply provider={provider} text={d.text}>
+          {time}
+        </Reply>
       );
     // Starting, continuing and asking are already visible as what happens next.
     case 'status':
@@ -442,7 +496,6 @@ function collapse(events: LogEvent[]) {
 
 export const count = (n: number) => n.toLocaleString('en-US');
 
-const drafts = new Map<string, string>();
 export function Inspector({
   embedded = false,
   agent,
@@ -462,7 +515,6 @@ export function Inspector({
 }) {
   const [past, setPast] = useState<LogEvent[] | null>(null);
   const [tab, setTab] = useState<'activity' | 'changes' | 'context'>('activity');
-  const [text, setText] = useState(drafts.get(agent.id) ?? '');
   const loading = useAction();
   const { busy, run, error } = useAction();
   const list = useRef<HTMLDivElement>(null);
@@ -478,15 +530,6 @@ export function Inspector({
   });
 
   const busyTurn = agent.status === 'running' || approvals.length > 0;
-  const send = (e: FormEvent) => {
-    e.preventDefault();
-    void run(async () => {
-      await post(`agents/${agent.id}/message`, { text });
-      drafts.delete(agent.id);
-      setText('');
-      follow.current = true;
-    });
-  };
   return (
     <>
       {!embedded && (
@@ -570,7 +613,8 @@ export function Inspector({
           {collapse(events).map((e) => (
             <Entry provider={agent.provider} key={e.id} e={e} />
           ))}
-          {typing && <p className="entry said">{typing}</p>}
+          {typing && <p className="entry said typing">{typing}</p>}
+          {agent.status === 'running' && !typing && <p className="entry thinking">{agent.activity}</p>}
           {approvals.map((p) => (
             <ApprovalCard key={p.id} approval={p} agent={agent} />
           ))}
@@ -588,49 +632,33 @@ export function Inspector({
           )}
         </p>
       ) : (
-        <form className="foot" onSubmit={send}>
-          <textarea
-            aria-label={`Message ${agent.name}`}
-            rows={embedded ? 1 : 3}
-            value={text}
-            disabled={busy}
-            onChange={(e) => {
-              drafts.set(agent.id, e.target.value);
-              setText(e.target.value);
-            }}
-            placeholder={
-              agent.status === 'disconnected' ? 'Send a message to continue. It remembers the conversation.' : `Message ${agent.name}`
-            }
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault();
-                e.currentTarget.form?.requestSubmit();
-              }
-            }}
-          />
-          <div className="row">
-            <small className="model" title={agent.model}>
-              <Mark provider={agent.provider} />
-              {agent.model}
-            </small>
-            <span className="grow" />
-            {!embedded && <small>{busyTurn ? 'Queued until this turn ends' : '⌘ Enter sends'}</small>}
-            {embedded && busyTurn && (
-              <button
-                type="button"
-                title="Interrupt"
-                aria-label="Interrupt"
-                disabled={busy}
-                onClick={() => run(() => post('agents/' + agent.id + '/interrupt'))}
-              >
-                <Square size={13} />
-              </button>
-            )}
-            <button title="Send (⌘ Enter)" aria-label="Send" className="primary" disabled={busy || !text.trim()}>
-              <SendHorizontal size={15} />
+        <Composer
+          draft={agent.id}
+          label={`Message ${agent.name}`}
+          placeholder={agent.status === 'disconnected' ? 'Send a message to continue. It remembers the conversation.' : undefined}
+          rows={embedded ? 1 : 2}
+          hint={embedded ? undefined : busyTurn ? 'Queued until this turn ends' : '⌘ Enter sends'}
+          onSend={async (text) => {
+            await post(`agents/${agent.id}/message`, { text });
+            follow.current = true;
+          }}
+        >
+          <small className="model" title={agent.model}>
+            {agent.model}
+          </small>
+          {embedded && busyTurn && (
+            <button
+              type="button"
+              className="quiet"
+              title="Interrupt"
+              aria-label="Interrupt"
+              disabled={busy}
+              onClick={() => run(() => post('agents/' + agent.id + '/interrupt'))}
+            >
+              <Square size={13} />
             </button>
-          </div>
-        </form>
+          )}
+        </Composer>
       )}
     </>
   );

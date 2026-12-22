@@ -54,7 +54,7 @@ Models propose and Orvyn's code decides: what may run, who may do what, what wai
 
 ## Plans
 
-Tell a manager what you want. It reads the code, talks it through with you and proposes a plan: tasks, who does them, what waits for what, and how you can tell each one is done. It never edits files. You can change the plan, send it back or write one yourself under **Plans**.
+Tell a manager what you want. It reads the code, talks it through with you and proposes a plan: tasks, who does them, what waits for what, and how you can tell each one is done. It never edits files. You can change the plan, send it back or write one yourself. Plans live at the top of **Tasks**.
 
 Nothing starts until you approve. Then Orvyn's own code, not a model, starts the agents in order:
 
@@ -66,15 +66,15 @@ Nothing starts until you approve. Then Orvyn's own code, not a model, starts the
 
 A task's agent gets its access from the role you approved, never from the plan. A Feature Lead can split its own task with a plan too, and you approve that one as well.
 
-On the canvas a solid line joins a parent to its team, planned tasks have a dashed border, and a team can be folded away.
+On the canvas a green line joins a parent to its team, planned tasks have a dashed border, and a team can be folded away.
 
 ## Roles, messages and reviews
 
-- **Roles.** Every agent has one. Open **Roles** to edit the templates, copy them or write your own: what it does, which provider and model, whether it may edit files, and which of Orvyn's tools it gets. Saving makes a new version; agents that already started keep theirs.
+- **Roles.** Every agent has one. Open the **Agent library** to edit the templates, copy them or write your own: what it does, which provider and model, whether it may edit files, and which of Orvyn's tools it gets. Saving makes a new version; agents that already started keep theirs.
 - **Messages.** Agents write to each other across providers. A message arrives between turns, marked as information and not as your instruction. After six messages in a row without you, the next one is refused.
-- **Reviews.** When a change is submitted, an agent from the other provider reviews the real diff before the merge line takes it. Every finding must point at a line the diff shows. The author gets the findings and hands in a new version. After two reviews that ask for changes, you decide. Choose the reviewing role, or turn reviews off, under **Roles**.
+- **Reviews.** When a change is submitted, an agent from the other provider reviews the real diff before the merge line takes it. Every finding must point at a line the diff shows. The author gets the findings and hands in a new version. After two reviews that ask for changes, you decide. Choose the reviewing role, or turn reviews off, in the **Agent library**.
 
-On the canvas a dashed line means two agents sent messages, and a double line means one reviewed the other. An agent that ends without handing in its work is reminded once, then shown as blocked.
+On the canvas a blue line means two agents sent messages, and an orange line means one reviewed the other. Click a line to open what it stands for, or a name in the legend to hide its lines. An agent that ends without handing in its work is reminded once, then shown as blocked.
 
 ## The merge line
 
@@ -96,7 +96,7 @@ Give one agent "make `cartTotal()` return whole cents and update its callers" an
 
 ## The code graph
 
-**Graph** in the header shows your TypeScript code as folders. Open one to see its files, and a file to see its functions, classes, types, constants and tests. Search for a name to see what calls it, what tests it and where it lives.
+**Knowledge graph** shows every file of your TypeScript code as a dot: the more connections, the bigger, with one color per folder. Point at a file to light up what it touches, and double-click it to see its functions, classes, types, constants and tests. Search for a name to see what calls it, what tests it and where it lives.
 
 The TypeScript compiler finds every link; no model guesses. What it cannot follow, such as `import(name)` or a value typed `any`, is shown as unresolved. The graph always describes the landed code, never an agent's unfinished work, and it updates when a change lands.
 
@@ -115,11 +115,11 @@ A new agent gets the pieces that matter for its task with its first message, up 
 - **Usage** shows tokens per agent and your plan limits, each with its source and time. Claude's limits use an experimental call and may be missing.
 - **Activity** lists what happened. Filter it by agent, type and task, or search it.
 - **GitHub** shows your branch, open pull requests and their checks. It needs the `gh` tool, signed in with `gh auth login`, and only reads.
-- **Notifications** for approvals, blocked changes and landings are turned on under "needs you". They work while Orvyn is open in a tab.
+- **Notifications** for approvals, blocked changes and landings are turned on under **Approvals**. They work while Orvyn is open in a tab.
 
 ## Outside tool servers
 
-Under **Roles**, Outside tools, you can add an MCP server by hand, test it, and grant it to roles. Orvyn never takes servers from your Claude or Codex settings.
+Under **Integrations** you can add an MCP server by hand, test it, and grant it to roles. Orvyn never takes servers from your Claude or Codex settings.
 
 A server runs with your full access, even for a read-only role. Orvyn asks you before each tool call, but Codex can read a server's resources without asking. Keys stay in your environment: Orvyn stores only their names.
 

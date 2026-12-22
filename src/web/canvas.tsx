@@ -1,155 +1,176 @@
-import { keyOf, type LibraryState } from './sessions.tsx';
-import type { SavedSession } from '../shared/sessions.ts';
-import { Link2 } from 'lucide-react';
+import dagre from '@dagrejs/dagre';
 import {
   Background,
   Controls,
-  MarkerType,
   MiniMap,
   NodeResizeControl,
   ReactFlow,
   ReactFlowProvider,
+  useNodesState,
   useReactFlow,
-  useViewport,
   type Node,
   type NodeProps,
   type Viewport,
 } from '@xyflow/react';
-import { useState, useRef, useEffect, createContext, useContext, type KeyboardEvent } from 'react';
-import {
-  ChevronDown,
-  ChevronUp,
-  Maximize2,
-  Plus,
-  LayoutGrid,
-  Network,
-  Pencil,
-  Grip,
-  GitBranch,
-  Inbox,
-  CheckCheck,
-  Activity,
-  Pause,
-  AlertTriangle,
-} from 'lucide-react';
+import { useState, useRef, useEffect, useMemo, memo, createContext, useContext, type KeyboardEvent } from 'react';
+import { ChevronDown, Maximize2, Plus, LayoutGrid, Pencil, Waypoints } from 'lucide-react';
 import type { Agent, State, LogEvent } from '../shared/types.ts';
+import type { SavedSession } from '../shared/sessions.ts';
 import { label, type Label } from './App.tsx';
 import { Inspector, NAMES } from './panels.tsx';
-import { Mark, useSaved, type Preferences } from './ui.tsx';
-import { Anchors, edgeTypes, edgesFrom } from './links.tsx';
+import { ago, Mark, moves, Ring, useSaved, type Preferences } from './ui.tsx';
+import { merge } from './cards.ts';
+import { Anchors, edgeTypes, edgesFrom, LINES, reviewed, type Line } from './links.tsx';
 import { plannedNodes, PlannedCard, teamEdges, teamOf, type PlannedNode } from './plans.tsx';
+import { keyOf, SavedChat, type LibraryState } from './sessions.tsx';
 import { post } from './api.ts';
 import { nearest } from './move.ts';
 
 type Tab = { id: string; name: string; ids: string[] };
 type Props = {
   library: LibraryState;
-  browse(id?: string): void;
   state: State;
   live: LogEvent[];
   typing: Record<string, string>;
-  needs: number;
   prefs: Preferences;
   focus(id: string): void;
   plan(id: number): void;
   add(manager: boolean): void;
-  inbox(): void;
-  git(): void;
+  git(id: number): void;
   warn(s: string): void;
 };
 type Place = { x: number; y: number };
 type Layout = {
   positions: Record<string, Place>;
+  /** Set once the cards were arranged for the first time. Layouts saved for the older, larger cards do not have it. */
+  tidied?: boolean;
   sizes: Record<string, { width: number; height: number }>;
   expanded: string[];
   folded: string[];
+  /** How far each open card moved its neighbors, so closing it can put them back. */
+  pushed?: Record<string, Record<string, Place>>;
+  /** Kinds of line that are switched off. */
+  off?: Line[];
   camera?: Viewport;
 };
-type AgentNode = Node<{ agent: Agent; tag: Label; open: boolean; team: number; folded: boolean }, 'agent'>;
-type ExternalNode = Node<{ session: SavedSession }, 'external'>;
-type Item = AgentNode | PlannedNode | ExternalNode;
-function External({ data: { session: s } }: NodeProps<ExternalNode>) {
+const CLOSED = { width: 300, height: 122 },
+  OPEN = { width: 430, height: 540 },
+  GAP = 46;
+
+type CardData = {
+  agent?: Agent;
+  session?: SavedSession;
+  tag: Label;
+  open: boolean;
+  team: number;
+  folded: boolean;
+  /** The exact action it waits for your answer on. */
+  ask?: string;
+};
+type SessionNode = Node<CardData, 'session'>;
+type Item = SessionNode | PlannedNode;
+
+const Desk = createContext<Props>(null!);
+type Hands = {
+  toggle(id: string): void;
+  fold(id: string): void;
+  resize(id: string, width: number, height: number): void;
+  open(id: string): void;
+  continued(from: string, id: string): void;
+};
+const Hands = createContext<Hands>(null!);
+
+function AgentChat({ agent: a, tag }: { agent: Agent; tag: Label }) {
+  const { state, live, typing } = useContext(Desk);
   return (
-    <div className="session external" title={s.title}>
-      <div className="session-title">
-        <Mark provider={s.provider} />
-        <div className="grow">
-          <strong>{s.title}</strong>
-          <small>
-            {s.origin} · {s.active ? 'Active' : 'Saved'}
-          </small>
-          <small>{new Date(s.updated).toLocaleString()}</small>
-        </div>
-        <Link2 size={16} />
-      </div>
-    </div>
+    <Inspector
+      embedded
+      agent={a}
+      label={tag}
+      approvals={state.approvals.filter((p) => p.agentId === a.id)}
+      changes={[]}
+      live={live}
+      typing={typing[a.id] ?? ''}
+    />
   );
 }
-const Desk = createContext<
-  Props & { toggle(id: string, field: 'expanded' | 'folded'): void; resize(id: string, width: number, height: number): void }
->(null!);
-function Card({ data: { agent: a, tag, open, team, folded }, selected }: NodeProps<AgentNode>) {
-  const { state, live, typing, toggle, focus, resize } = useContext(Desk);
-  const small = useViewport().zoom < 0.52;
+function OutsideChat({ id, session }: { id: string; session: SavedSession }) {
+  const { library } = useContext(Desk);
+  const { continued } = useContext(Hands);
+  return <SavedChat s={session} l={library} onContinue={(agent) => continued(id, agent)} />;
+}
+
+/** One card for every session, whether Orvyn started it or not. Closed it says what is going on; open it is the chat. */
+const Card = memo(function Card({ id, selected, data }: NodeProps<SessionNode>) {
+  const { agent: a, session: s, tag, open, team, folded, ask } = data;
+  const { toggle, fold, resize, open: full } = useContext(Hands);
+  const provider = (a ?? s)!.provider,
+    name = a?.name ?? NAMES[provider];
   return (
-    <div className={'session column ' + (open ? 'expanded ' : '') + (small ? 'tiny' : '')} data-tone={tag.tone}>
-      <div className="session-title" title={a.task}>
-        <Mark provider={a.provider} />
-        <div className="grow">
-          <strong>
-            <i className="dot" title={tag.text} />
-            {a.name}
-          </strong>
-          <small>{open ? NAMES[a.provider] + ' · ' + a.role : a.task}</small>
-          {!open && !small && (
-            <small>
-              {tag.text} · {a.role + ' · ' + a.activity}
-            </small>
+    <>
+      <div className="session column" data-tone={tag.tone} data-open={open}>
+        <header className="session-title">
+          <Mark provider={provider} />
+          <strong>{name}</strong>
+          <small>{a?.role ?? s!.origin}</small>
+          <span className="grow" />
+          <span className="status" data-tone={tag.tone}>
+            {tag.text}
+          </span>
+          {open && (
+            <button className="quiet nodrag" aria-label={`Open ${name} as a page`} title="Open as a page" onClick={() => full(id)}>
+              <Maximize2 />
+            </button>
           )}
-        </div>
-        <button className="quiet nodrag" aria-label={'Focus ' + a.name} title="Focus chat" onClick={() => focus(a.id)}>
-          <Maximize2 size={15} />
-        </button>
-        <button
-          className="quiet nodrag"
-          aria-label={(open ? 'Collapse ' : 'Expand ') + a.name}
-          aria-expanded={open}
-          onClick={() => toggle(a.id, 'expanded')}
-        >
-          {open ? <ChevronUp /> : <ChevronDown />}
-        </button>
+          <button
+            className="quiet nodrag chevron"
+            aria-label={`${open ? 'Close' : 'Open'} the chat with ${name}`}
+            aria-expanded={open}
+            onClick={() => toggle(id)}
+          >
+            <ChevronDown />
+          </button>
+        </header>
+        <p className="session-task">{a?.task ?? s!.title}</p>
+        {!open && (
+          <p className={'session-line' + (ask ? ' code' : '')} data-working={tag.tone === 'working'}>
+            {ask ?? a?.activity ?? s!.cwd}
+          </p>
+        )}
+        {open && (
+          <div className="session-chat column grow nodrag nowheel nopan">
+            {a ? <AgentChat agent={a} tag={tag} /> : <OutsideChat id={id} session={s!} />}
+          </div>
+        )}
       </div>
-      {team > 0 && !small && (
-        <button className="card-team nodrag" onClick={() => toggle(a.id, 'folded')}>
-          {folded ? 'Show' : 'Hide'} team · {team}
+      {team > 0 && (
+        <button
+          className="team nodrag"
+          aria-expanded={!folded}
+          aria-label={`${folded ? 'Show' : 'Hide'} the ${team} agents of ${name}`}
+          title={folded ? 'Show its agents' : 'Hide its agents'}
+          onClick={() => fold(id)}
+        >
+          {folded ? `+${team}` : '−'}
         </button>
       )}
-      {open && !small && (
-        <div className="column grow nodrag nowheel nopan">
-          <Inspector
-            embedded
-            agent={a}
-            label={tag}
-            approvals={state.approvals.filter((p) => p.agentId === a.id)}
-            changes={[]}
-            live={live}
-            typing={typing[a.id] ?? ''}
-          />
-        </div>
-      )}
-      {open && !small && selected && (
-        <NodeResizeControl
-          minWidth={340}
-          minHeight={360}
-          position="bottom-right"
-          onResizeEnd={(_, p) => resize(a.id, p.width, p.height)}
-        />
+      {open && selected && (
+        <NodeResizeControl minWidth={340} minHeight={360} position="bottom-right" onResizeEnd={(_, p) => resize(id, p.width, p.height)} />
       )}
       <Anchors />
-    </div>
+    </>
   );
-}
-const nodeTypes = { external: External, agent: Card, planned: PlannedCard };
+});
+const nodeTypes = { session: Card, planned: PlannedCard };
+
+const COUNTS = [
+  ['needs', 'need you', 'needs you'],
+  ['bad', 'stopped', 'stopped'],
+  ['working', 'working', 'working'],
+  ['idle', 'waiting', 'waiting'],
+  ['done', 'done', 'done'],
+] as const;
+
 export function Canvas(props: Props) {
   const key = 'orvyn:' + props.state.project!.path;
   const [tabs, setTabs] = useSaved<Tab[]>(key + ':tabs', []);
@@ -165,36 +186,30 @@ export function Canvas(props: Props) {
     return () => window.removeEventListener('keydown', escape);
   }, [draft]);
   return (
-    <div className="column grow">
-      <div className="tabs">
-        <div className="tabstrip">
-          {[{ id: '', name: 'All Agents' }, ...tabs].map((t) => (
-            <button className="tab" key={t.id} aria-pressed={t.id === (tab?.id ?? '')} onClick={() => select(t.id)}>
-              {t.id ? <Network /> : <LayoutGrid />}
-              {t.name}
-            </button>
-          ))}
-        </div>
-        {tab && (
-          <button className="quiet" title="Edit view" onClick={() => edit(tab)}>
-            <Pencil />
-          </button>
-        )}
-        <button className="quiet" title="New view" onClick={() => edit({ id: crypto.randomUUID(), name: '', ids: [] })}>
-          <Plus />
-        </button>
-        <span className="grow" />
-        <button className="quiet" onClick={() => props.browse()}>
-          <Link2 />
-          Local sessions {props.library.loading ? '…' : props.library.all.length}
-        </button>
-        <button className="primary" onClick={() => props.add(false)}>
-          <Plus />
-          Add agent
-        </button>
-      </div>
+    <div className="stage">
       <ReactFlowProvider key={tab?.id ?? 'all'}>
-        <Board {...props} storage={key + ':' + (tab?.id ?? 'all')} tab={tab} />
+        <Board {...props} storage={key + ':' + (tab?.id ?? 'all')} tab={tab}>
+          <div className="views" role="group" aria-label="Views">
+            {[{ id: '', name: 'All agents' }, ...tabs].map((t) => (
+              <button className="quiet" key={t.id} aria-pressed={t.id === (tab?.id ?? '')} onClick={() => select(t.id)}>
+                {t.name}
+              </button>
+            ))}
+            {tab && (
+              <button className="quiet" title="Edit view" aria-label="Edit view" onClick={() => edit(tab)}>
+                <Pencil />
+              </button>
+            )}
+            <button
+              className="quiet"
+              title="New view"
+              aria-label="New view"
+              onClick={() => edit({ id: crypto.randomUUID(), name: '', ids: [] })}
+            >
+              <Plus />
+            </button>
+          </div>
+        </Board>
       </ReactFlowProvider>
       {draft && (
         <div className="shade">
@@ -251,9 +266,17 @@ export function Canvas(props: Props) {
     </div>
   );
 }
-function Board(props: Props & { storage: string; tab?: Tab }) {
-  const { state, tab, needs, prefs, focus, plan, add, inbox, git, warn } = props;
+
+function Board(props: Props & { storage: string; tab?: Tab; children: React.ReactNode }) {
+  const { state, tab, prefs, focus, plan, add, git, warn, library } = props;
+  const { agents, plans, links, approvals, changes } = state;
   const [layout, set] = useSaved<Layout>(props.storage, { positions: {}, sizes: {}, expanded: [], folded: [] });
+  const [selected, pick] = useState('');
+  const flow = useReactFlow<Item>();
+  const [far, setFar] = useState((layout.camera?.zoom ?? 1) < 0.52);
+  const desk = useRef<HTMLElement>(null);
+
+  // Lights up the line that a message or a verdict just travelled along.
   const [delivery, signal] = useState<LogEvent>();
   const latest = props.live.at(-1);
   const last = useRef(latest?.id ?? 0);
@@ -265,272 +288,404 @@ function Board(props: Props & { storage: string; tab?: Tab }) {
     last.current = latest.id;
     if (event) signal(event);
   }, [latest]);
-  const [selected, pick] = useState('');
-  const [overview, show] = useSaved(props.storage + ':overview', true);
-  const flow = useReactFlow<Item>();
-  const desk = useRef<HTMLElement>(null);
-  const { agents, plans, links, approvals } = state;
-  const hidden = new Set(layout.folded.flatMap((id) => [...teamOf(id, plans, links)]));
-  const visible = agents.filter((a) => !hidden.has(a.id) && (!tab || tab.ids.includes(a.id)));
-  function size(id: string) {
-    const a = agents.find((a) => a.id === id)!;
-    const origin = layout.positions[id] ?? a;
-    const close = visible.some((b) => {
-      const pos = layout.positions[b.id] ?? b;
-      return pos.x > origin.x && pos.x - origin.x < 440 && Math.abs(pos.y - origin.y) < 500;
-    });
-    return layout.sizes[id] ?? { width: close ? 350 : 420, height: 515 };
-  }
-  const nodes: Item[] = visible.map((agent): AgentNode => {
-    const { id, x, y } = agent,
-      open = layout.expanded.includes(id),
-      tag = label(agent, approvals);
-    return {
-      id,
-      type: 'agent',
-      selected: id === selected,
-      position: layout.positions[id] ?? { x, y },
-      data: { agent, tag, open, team: tab ? 0 : teamOf(id, plans, links).size, folded: layout.folded.includes(id) },
-      style: open ? size(id) : { width: 300 },
-      ariaLabel: agent.name + ', ' + tag.text + ', ' + agent.task,
-    };
+
+  const visible = agents.filter((a) => {
+    const hidden = layout.folded.some((id) => teamOf(id, plans, links).has(a.id));
+    return !hidden && (!tab || tab.ids.includes(a.id));
   });
-  if (!tab) nodes.push(...plannedNodes(plans).filter((n) => !hidden.has(n.id)));
-  if (!tab) {
-    const start = nodes.length ? Math.max(...nodes.map((n) => n.position.y + Number(n.style?.height ?? 120))) + 65 : 0;
-    const saved = [
-      ...props.library.cards,
-      ...props.library.all
-        .filter((s) => props.library.preference(s) === undefined)
-        .slice(0, Math.max(0, 6 - props.library.cards.length)),
-    ];
-    saved.forEach((session, i) => {
+  const sizeOf = (id: string) =>
+    layout.expanded.includes(id)
+      ? (layout.sizes[id] ?? { ...OPEN, width: Math.min(OPEN.width, (desk.current?.clientWidth ?? 1000) - 24) })
+      : CLOSED;
+
+  /** What should be on the canvas. Where it is belongs to React Flow, see below. */
+  const wanted = useMemo(() => {
+    const hidden = new Set(layout.folded.flatMap((id) => [...teamOf(id, plans, links)]));
+    const common = (id: string) => ({ id, type: 'session' as const, selected: id === selected, style: sizeOf(id) });
+    const items: Item[] = visible.map((agent): SessionNode => {
+      const tag = label(agent, approvals);
+      return {
+        ...common(agent.id),
+        position: layout.positions[agent.id] ?? { x: agent.x, y: agent.y },
+        ariaLabel: `${agent.name}, ${tag.text}, ${agent.task}`,
+        data: {
+          agent,
+          session: undefined,
+          tag,
+          open: layout.expanded.includes(agent.id),
+          team: tab ? 0 : teamOf(agent.id, plans, links).size,
+          folded: layout.folded.includes(agent.id),
+          ask: approvals.find((p) => p.agentId === agent.id)?.action,
+        },
+      };
+    });
+    if (tab) return items;
+    items.push(...plannedNodes(plans).filter((n) => !hidden.has(n.id)));
+    const start = items.length ? Math.max(...items.map((n) => n.position.y)) + 200 : 0;
+    const outside = library.all.filter((s) => library.preference(s) === undefined);
+    [...library.cards, ...outside.slice(0, Math.max(0, 6 - library.cards.length))].forEach((session, i) => {
       const id = 'external:' + keyOf(session);
-      nodes.push({
-        id,
-        type: 'external',
-        position: layout.positions[id] ?? { x: (i % 3) * 365, y: start + Math.floor(i / 3) * 145 },
-        style: { width: 310 },
-        data: { session },
+      items.push({
+        ...common(id),
+        position: layout.positions[id] ?? { x: (i % 3) * 380, y: start + Math.floor(i / 3) * 170 },
         ariaLabel: session.title,
+        data: {
+          agent: undefined,
+          session,
+          tag: session.active ? { text: 'Working', tone: 'working' } : { text: ago(session.updated), tone: 'done' },
+          open: layout.expanded.includes(id),
+          team: 0,
+          folded: false,
+          ask: undefined,
+        },
       });
     });
-  }
-  // Room for the overview at the top, the approvals bar at the bottom and the zoom buttons on the left.
-  const rows = overview ? new Set(visible.map((a) => label(a, approvals).tone)).size : 0;
-  const fit = { maxZoom: 1, padding: { top: `${76 + rows * 30}px`, bottom: '100px', left: '70px', right: '40px' } } as const;
-  const fitted = useRef(!!layout.camera);
+    return items;
+  }, [state, library, layout.expanded, layout.sizes, layout.folded, selected, tab]);
+
+  // React Flow keeps its own copy, because it stores each card's measured size there. Handing it fresh objects on every
+  // move threw that size away, and a card without a size is hidden: dragging one made all of them disappear.
+  const [nodes, setNodes, changeNodes] = useNodesState<Item>(wanted);
   useEffect(() => {
-    if (fitted.current || props.library.loading || !nodes.length) return;
-    const timer = window.setTimeout(() => {
-      fitted.current = true;
-      void flow.fitView(fit);
-    }, 80);
-    return () => clearTimeout(timer);
-  }, [props.library.loading, nodes.length]);
-  const ids = new Set(nodes.map((n) => n.id));
-  const edges = [...teamEdges(plans), ...edgesFrom(links, agents, MarkerType.ArrowClosed)].filter(
-    (e) => ids.has(e.source) && ids.has(e.target),
-  );
-  const displayed = edges
-    .map((edge) => {
-      const from = delivery?.type === 'user' ? delivery.data.fromId : delivery?.agentId;
-      const to = delivery?.type === 'user' ? delivery.agentId : delivery?.data.toId;
-      const transfer =
-        delivery &&
-        edge.type === (delivery.type === 'user' ? 'message' : 'review') &&
-        ((edge.source === from && edge.target === to) || (edge.source === to && edge.target === from));
-      return transfer
-        ? {
-            ...edge,
-            data: { event: delivery.id, reverse: edge.target === from, provider: agents.find((a) => a.id === from)?.provider },
-          }
-        : edge;
-    })
-    .filter((edge) => edges.length < 70 || edge.data || edge.source === selected || edge.target === selected || edge.type === 'team');
-  function reveal(id: string) {
-    const bounds = desk.current?.getBoundingClientRect();
-    const n = flow.getNode(id);
-    if (!bounds || !n) return;
-    const {
-      position: { x, y },
-    } = n;
-    const { width, height } = size(id);
-    const camera = flow.getViewport();
-    const zoom = Math.min(Math.max(camera.zoom, 0.82), 1.6, (bounds.height - 155) / height, (bounds.width - 44) / width);
-    const left = Math.min(Math.max(camera.x + x * zoom, 20), bounds.width - width * zoom - 20);
-    const top = Math.min(Math.max(camera.y + y * zoom, 22), bounds.height - height * zoom - 128);
-    flow.setViewport({ x: left - x * zoom, y: top - y * zoom, zoom });
+    setNodes((old) => merge(old, wanted));
+  }, [wanted]);
+
+  const frame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  /** Moves cards to where they belong now. Always takes all places, so a new move can take over from one in progress. */
+  function glide(positions: Record<string, Place>) {
+    cancelAnimationFrame(frame.current);
+    const from = new Map(flow.getNodes().map((n) => [n.id, n.position]));
+    const began = performance.now(),
+      time = moves() ? 420 : 0;
+    const step = () => {
+      const t = time ? Math.min(1, (performance.now() - began) / time) : 1,
+        k = 1 - (1 - t) ** 4;
+      setNodes((all) =>
+        all.map((n) => {
+          const to = positions[n.id],
+            at = from.get(n.id);
+          if (!to || !at || n.dragging || (to.x === n.position.x && to.y === n.position.y)) return n;
+          return { ...n, position: { x: at.x + (to.x - at.x) * k, y: at.y + (to.y - at.y) * k } };
+        }),
+      );
+      if (t < 1) frame.current = requestAnimationFrame(step);
+    };
+    step();
   }
-  const toggle = (id: string, field: 'expanded' | 'folded') => {
+  const placeOf = (id: string, l: Layout) => l.positions[id] ?? flow.getNode(id)?.position ?? { x: 0, y: 0 };
+
+  /** Where you were looking before the first card opened, until you move the view yourself. */
+  const back = useRef<Viewport>(undefined);
+  /** Opens a card into its chat where it is, and makes room by moving what is below or beside it. */
+  function toggle(id: string) {
     pick(id);
-    if (field === 'expanded' && !layout.expanded.includes(id)) reveal(id);
-    set((l) => ({ ...l, [field]: l[field].includes(id) ? l[field].filter((i) => i !== id) : [...l[field], id] }));
-  };
-  const resize = (id: string, width: number, height: number) => set((l) => ({ ...l, sizes: { ...l.sizes, [id]: { width, height } } }));
+    const positions: Record<string, Place> = Object.fromEntries(nodes.map((n) => [n.id, placeOf(n.id, layout)]));
+    const pushed = { ...layout.pushed };
+    const opening = !layout.expanded.includes(id);
+    if (opening) {
+      const size = layout.sizes[id] ?? { ...OPEN, width: Math.min(OPEN.width, desk.current!.clientWidth - 24) };
+      const me = positions[id];
+      const others = nodes.filter((n) => n.id !== id && n.type === 'session').map((n) => ({ id: n.id, ...positions[n.id], ...sizeOf(n.id) }));
+      const below = others.filter((o) => o.y >= me.y + CLOSED.height - 12 && o.x < me.x + size.width + 12 && o.x + o.width > me.x);
+      const beside = others.filter(
+        (o) => !below.includes(o) && o.x >= me.x + CLOSED.width - 12 && o.y < me.y + size.height && o.y + o.height > me.y,
+      );
+      const down = below.length ? Math.max(0, me.y + size.height + GAP - Math.min(...below.map((o) => o.y))) : 0;
+      const right = beside.length ? Math.max(0, me.x + size.width + GAP - Math.min(...beside.map((o) => o.x))) : 0;
+      pushed[id] = Object.fromEntries([
+        ...below.map((o) => [o.id, { x: 0, y: down }]),
+        ...beside.map((o) => [o.id, { x: right, y: 0 }]),
+      ]);
+      back.current ??= flow.getViewport();
+      reveal(me, size);
+    } else if (back.current && layout.expanded.length === 1) {
+      void flow.setViewport(back.current, { duration: moves() ? 420 : 0 });
+      back.current = undefined;
+    }
+    const sign = opening ? 1 : -1;
+    for (const [other, by] of Object.entries(pushed[id] ?? {}))
+      if (positions[other]) positions[other] = { x: positions[other].x + by.x * sign, y: positions[other].y + by.y * sign };
+    if (!opening) delete pushed[id];
+    set((l) => ({
+      ...l,
+      pushed,
+      positions: { ...l.positions, ...positions },
+      expanded: opening ? [...l.expanded, id] : l.expanded.filter((x) => x !== id),
+    }));
+    glide(positions);
+  }
+  function reveal({ x, y }: Place, { width, height }: { width: number; height: number }) {
+    const bounds = desk.current!.getBoundingClientRect();
+    const camera = flow.getViewport();
+    const zoom = Math.min(Math.max(camera.zoom, 0.85), (bounds.height - 150) / height, (bounds.width - 24) / width);
+    const left = Math.min(Math.max(camera.x + x * camera.zoom, 12), bounds.width - width * zoom - 12);
+    const top = Math.min(Math.max(camera.y + y * camera.zoom, 74), bounds.height - height * zoom - 74);
+    void flow.setViewport({ x: left - x * zoom, y: top - y * zoom, zoom }, { duration: moves() ? 420 : 0 });
+  }
+  const fit = { maxZoom: 1, padding: { top: '84px', bottom: '84px', left: '32px', right: '32px' } } as const;
+  const fitAll = () => void flow.fitView({ ...fit, duration: moves() ? 420 : 0 });
+  /** Every team becomes a tree, with a reviewer under whose work it reviews. The trees then fill rows, biggest first. */
   function tidy() {
-    const positions = { ...layout.positions };
+    const cards = nodes.filter((n) => n.type === 'session' || edges.some((e) => e.target === n.id));
+    const teams = new Map(cards.map((n) => [n.id, [n.id]]));
+    for (const { source, target } of edges) {
+      const [a, b] = [teams.get(source), teams.get(target)];
+      if (!a || !b || a === b) continue;
+      a.push(...b);
+      for (const id of b) teams.set(id, a);
+    }
+    const blocks = [...new Set(teams.values())].map((ids) => {
+      const g = new dagre.graphlib.Graph().setGraph({ rankdir: 'TB', nodesep: 56, ranksep: 84 }).setDefaultEdgeLabel(() => ({}));
+      for (const id of ids) g.setNode(id, { ...sizeOf(id) });
+      const join = (from: string, to: string) => {
+        if (g.hasNode(from) && g.hasNode(to) && !g.hasEdge(to, from)) g.setEdge(from, to);
+      };
+      for (const e of teamEdges(plans)) join(e.source, e.target);
+      for (const l of links) if (l.kind === 'review') join(l.to, l.from);
+      // A chat only decides where a card goes when nothing else does, so teammates who talk stay side by side.
+      for (const l of links) if (l.kind === 'message' && !(g.nodeEdges(l.from)?.length && g.nodeEdges(l.to)?.length)) join(l.to, l.from);
+      dagre.layout(g);
+      return { g, width: g.graph().width!, height: g.graph().height! };
+    });
+    blocks.sort((a, b) => b.height - a.height || b.width - a.width);
+    const area = blocks.reduce((sum, b) => sum + (b.width + 56) * (b.height + 84), 0);
+    const wide = Math.max(CLOSED.width * 4 + 170, Math.sqrt(area * 1.7), ...blocks.map((b) => b.width));
+    const positions: Record<string, Place> = {};
     let x = 0,
       y = 0,
-      h = 0;
-    const columns = Math.ceil(Math.sqrt(visible.length * (layout.expanded.length ? 1.8 : 1)));
-    visible.forEach((a, i) => {
-      if (i % columns === 0) {
-        x = 0;
-        y += h + 52;
-        h = 0;
+      tallest = 0;
+    for (const { g, width, height } of blocks) {
+      if (x && x + width > wide) [x, y, tallest] = [0, y + tallest + 84, 0];
+      for (const id of g.nodes()) {
+        const n = g.node(id);
+        positions[id] = { x: x + n.x - n.width / 2, y: y + n.y - n.height / 2 };
       }
-      positions[a.id] = { x, y };
-      const open = layout.expanded.includes(a.id);
-      x += (open ? (layout.sizes[a.id]?.width ?? 420) : 300) + 65;
-      h = Math.max(h, open ? (layout.sizes[a.id]?.height ?? 515) : 124);
-    });
-    set({ ...layout, positions });
-    requestAnimationFrame(() => flow.fitView(fit));
+      x += width + 56;
+      tallest = Math.max(tallest, height);
+    }
+    set((l) => ({ ...l, tidied: true, pushed: {}, positions: { ...l.positions, ...positions } }));
+    glide(positions);
+    setTimeout(fitAll, moves() ? 440 : 0);
   }
+
+  const fitted = useRef(!!layout.camera && !!layout.tidied);
+  useEffect(() => {
+    if (fitted.current || library.loading || !nodes.length) return;
+    const timer = window.setTimeout(() => {
+      fitted.current = true;
+      if (layout.tidied) void flow.fitView(fit);
+      else tidy();
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [library.loading, nodes.length]);
+
+  const now = useRef<Hands>(null!);
+  now.current = {
+    toggle,
+    fold: (id) =>
+      set((l) => ({ ...l, folded: l.folded.includes(id) ? l.folded.filter((x) => x !== id) : [...l.folded, id] })),
+    resize: (id, width, height) => set((l) => ({ ...l, sizes: { ...l.sizes, [id]: { width, height } } })),
+    open: (id) => focus(id.replace(/^external:/, '')),
+    /** The agent takes over the place and the open chat of the session it continues. */
+    continued: (from, id) => {
+      const place = placeOf(from, layout);
+      set((l) => ({ ...l, positions: { ...l.positions, [id]: place }, expanded: [...l.expanded.filter((x) => x !== from), id] }));
+      pick(id);
+      post(`agents/${id}/position`, place).catch((e: Error) => warn(e.message));
+    },
+  };
+  const hands = useMemo<Hands>(
+    () => ({
+      toggle: (id) => now.current.toggle(id),
+      fold: (id) => now.current.fold(id),
+      resize: (...a) => now.current.resize(...a),
+      open: (id) => now.current.open(id),
+      continued: (...a) => now.current.continued(...a),
+    }),
+    [],
+  );
+
+  const all = useMemo(() => {
+    const working = new Set(agents.filter((a) => a.status === 'running').map((a) => a.id));
+    return [...teamEdges(plans), ...edgesFrom(links, agents, changes)].map((e) => ({
+      ...e,
+      data: { ...e.data, live: working.has(e.source) || working.has(e.target) },
+    }));
+  }, [agents, plans, links, changes]);
+  const shown = new Set(nodes.map((n) => n.id));
+  const possible = all.filter((e) => shown.has(e.source) && shown.has(e.target));
+  const off = layout.off ?? [];
+  const from = delivery?.type === 'user' ? delivery.data.fromId : delivery?.agentId;
+  const to = delivery?.type === 'user' ? delivery.agentId : delivery?.data.toId;
+  const edges = possible
+    .filter((e) => !off.includes(e.type as Line))
+    .map((e) => {
+      const carries =
+        delivery &&
+        e.type === (delivery.type === 'user' ? 'message' : 'review') &&
+        ((e.source === from && e.target === to) || (e.source === to && e.target === from));
+      return carries ? { ...e, data: { ...e.data, event: delivery.id, reverse: e.target === from } } : e;
+    })
+    .filter((e) => possible.length < 70 || e.source === selected || e.target === selected || e.type === 'team');
+
   const keyDown = (e: KeyboardEvent) => {
-    if ((e.target as HTMLElement).closest('button,input,textarea,select,summary')) return;
+    if ((e.target as HTMLElement).closest('button,input,textarea,select,summary,[tabindex="0"]:not(.react-flow__node)')) return;
     const here = nodes.find((n) => n.id === (e.target as HTMLElement).closest<HTMLElement>('.react-flow__node')?.dataset.id);
     if (!here) return;
-    if (e.key === 'Enter')
-      return here.type === 'external'
-        ? props.browse(keyOf(here.data.session))
-        : here.type === 'planned'
-          ? plan(here.data.plan.id)
-          : focus(here.id);
+    if (e.key === 'Enter') return here.type === 'planned' ? plan(here.data.plan.id) : toggle(here.id);
     if (!e.key.startsWith('Arrow')) return;
     e.preventDefault();
     const next = nearest(nodes, here, e.key);
     if (next) desk.current?.querySelector<HTMLElement>('[data-id="' + CSS.escape(next) + '"]')?.focus();
   };
   return (
-    <Desk.Provider value={{ ...props, toggle, resize }}>
-      <main className="desk" ref={desk} onKeyDown={keyDown}>
-        <ReactFlow<Item>
-          nodes={nodes}
-          edges={displayed}
-          nodeTypes={nodeTypes}
-          edgeTypes={edgeTypes}
-          minZoom={0.12}
-          maxZoom={1.6}
-          nodesConnectable={false}
-          deleteKeyCode={null}
-          disableKeyboardA11y
-          defaultViewport={layout.camera}
-          fitView={!layout.camera}
-          fitViewOptions={fit}
-          onMoveEnd={(event, camera) => {
-            if (event) fitted.current = true;
-            set((l) => ({ ...l, camera }));
-          }}
-          onNodeClick={(e, n) => {
-            pick(n.id);
-            if (n.type === 'external') props.browse(keyOf(n.data.session));
-            else if (n.type === 'planned') plan(n.data.plan.id);
-            else if (flow.getZoom() < 0.52) reveal(n.id);
-            else if (!(e.target as HTMLElement).closest('.nodrag')) toggle(n.id, 'expanded');
-          }}
-          onPaneClick={() => pick('')}
-          onNodeDragStart={(_, n) => pick(n.id)}
-          onNodesChange={(changes) => {
-            for (const c of changes) {
-              if (c.type === 'position' && c.position) {
-                const pos = c.position;
-                set((l) => ({ ...l, positions: { ...l.positions, [c.id]: pos } }));
-              }
-              if (c.type === 'dimensions' && c.resizing && c.dimensions) resize(c.id, c.dimensions.width, c.dimensions.height);
-            }
-          }}
-          onNodeDragStop={(_, n) => {
-            if (!tab && n.type === 'agent') post('agents/' + n.id + '/position', n.position).catch((e) => warn(e.message));
+    <Desk.Provider value={props}>
+      <Hands.Provider value={hands}>
+        <main
+          className="desk"
+          ref={desk}
+          data-far={far}
+          onKeyDown={keyDown}
+          onPointerMove={(e) => {
+            const r = desk.current!.getBoundingClientRect();
+            desk.current!.style.setProperty('--mx', e.clientX - r.x + 'px');
+            desk.current!.style.setProperty('--my', e.clientY - r.y + 'px');
           }}
         >
-          {prefs.dots && <Background gap={18} size={1} color="#45445d" />}
-          <Controls showInteractive={false} fitViewOptions={fit} />
-          {prefs.map && !!nodes.length && (
-            <MiniMap pannable zoomable position="bottom-left" nodeColor="#8d7abf" maskColor="#10121dcc" nodeBorderRadius={5} />
-          )}
-        </ReactFlow>
-        {!!visible.length && (
-          <>
-            <div className="overview surface">
-              <button className="quiet" aria-expanded={overview} onClick={() => show(!overview)}>
-                <strong>Agents Overview</strong>
-                <small>{visible.length} total</small>
-                {overview ? <ChevronUp /> : <ChevronDown />}
+          <ReactFlow<Item>
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            onNodesChange={changeNodes}
+            minZoom={0.12}
+            maxZoom={1.6}
+            nodesConnectable={false}
+            deleteKeyCode={null}
+            disableKeyboardA11y
+            defaultViewport={layout.camera}
+            fitView={!layout.camera}
+            fitViewOptions={fit}
+            onMove={(_, camera) => setFar(camera.zoom < 0.52)}
+            onMoveEnd={(event, camera) => {
+              if (event) {
+                fitted.current = true;
+                back.current = undefined;
+              }
+              set((l) => ({ ...l, camera }));
+            }}
+            onNodeClick={(e, n) => {
+              if (n.type === 'planned') plan(n.data.plan.id);
+              else if (!(e.target as HTMLElement).closest('.nodrag')) toggle(n.id);
+            }}
+            onEdgeClick={(_, e) => {
+              if (e.type === 'team') return plan(e.data!.plan as number);
+              const change = e.type === 'review' ? reviewed(e.source, e.target, links, changes) : undefined;
+              if (change) git(change.id);
+              else if (!layout.expanded.includes(e.target)) toggle(e.target);
+            }}
+            onPaneClick={() => pick('')}
+            onNodeDragStart={(_, n) => pick(n.id)}
+            onNodeDragStop={(_, n) => {
+              set((l) => ({
+                ...l,
+                positions: { ...l.positions, [n.id]: n.position },
+                // You chose this place, so closing a neighbor no longer moves it.
+                pushed: Object.fromEntries(
+                  Object.entries(l.pushed ?? {}).map(([by, moved]) => [by, Object.fromEntries(Object.entries(moved).filter(([id]) => id !== n.id))]),
+                ),
+              }));
+              if (!tab && n.type === 'session' && n.data.agent)
+                post('agents/' + n.id + '/position', n.position).catch((e: Error) => warn(e.message));
+            }}
+          >
+            {prefs.dots && <Background id="grid" gap={22} size={1.4} />}
+            {prefs.dots && <Background id="lit" className="lit" gap={22} size={2} />}
+            <Controls showInteractive={false} showFitView={false} position="bottom-left">
+              <button className="react-flow__controls-button" title="Show everything" aria-label="Show everything" onClick={fitAll}>
+                <Maximize2 />
               </button>
-              {overview && (
-                <>
-                  {(
-                    [
-                      ['Working', Activity, 'working'],
-                      ['Idle', Pause, 'idle'],
-                      ['Done', CheckCheck, 'done'],
-                      ['Issues', AlertTriangle, 'bad'],
-                      ['Needs you', Inbox, 'needs'],
-                    ] as const
-                  ).map(([title, Icon, tone]) => {
-                    const group = visible.filter((a) => label(a, approvals).tone === tone);
-                    return (
-                      group.length > 0 && (
-                        <button
-                          className="quiet"
-                          key={tone}
-                          onClick={() => {
-                            const a = group[(group.findIndex((a) => a.id === selected) + 1) % group.length];
-                            pick(a.id);
-                            flow.fitView({ nodes: [{ id: a.id }], maxZoom: 1 });
-                          }}
-                        >
-                          <Icon />
-                          {title}
-                          <span className="grow" />
-                          {group.length}
-                        </button>
-                      )
-                    );
-                  })}
-                </>
+              <button className="react-flow__controls-button" title="Tidy up" aria-label="Tidy up" onClick={tidy}>
+                <LayoutGrid />
+              </button>
+            </Controls>
+            {prefs.map && nodes.length > 3 && (
+              <MiniMap
+                pannable
+                zoomable
+                position="bottom-right"
+                nodeBorderRadius={14}
+                nodeClassName={(n) => (n.type === 'session' ? (n.data as CardData).tag.tone : '')}
+              />
+            )}
+          </ReactFlow>
+          <div className="over">
+            {props.children}
+            <div className="counts">
+              {COUNTS.map(([tone, many, one]) => {
+                const group = visible.filter((a) => label(a, approvals).tone === tone);
+                return (
+                  group.length > 0 && (
+                    <button
+                      className="quiet status"
+                      data-tone={tone}
+                      key={tone}
+                      onClick={() => {
+                        const a = group[(group.findIndex((a) => a.id === selected) + 1) % group.length];
+                        pick(a.id);
+                        void flow.fitView({ nodes: [{ id: a.id }], maxZoom: 1, duration: moves() ? 420 : 0 });
+                      }}
+                    >
+                      {group.length} {group.length === 1 ? one : many}
+                    </button>
+                  )
+                );
+              })}
+            </div>
+          </div>
+          {possible.length > 0 && (
+            <div className="legend" role="group" aria-label="Lines">
+              {(['message', 'review', 'team'] as const)
+                .map((k) => (
+                  <button
+                    className="quiet"
+                    key={k}
+                    data-kind={k}
+                    aria-pressed={!off.includes(k)}
+                    title={off.includes(k) ? 'Show these lines' : 'Hide these lines'}
+                    onClick={() => set((l) => ({ ...l, off: off.includes(k) ? off.filter((x) => x !== k) : [...off, k] }))}
+                  >
+                    {LINES[k].name}
+                  </button>
+                ))}
+            </div>
+          )}
+          {!nodes.length && (
+            <div className="empty">
+              <Ring size={92} busy />
+              <h2>{tab ? 'No agents in this view' : 'Put an agent to work'}</h2>
+              <p className="muted">
+                {tab
+                  ? 'Edit the view to choose agents for it.'
+                  : 'Each one gets its own copy of the code. A manager can split a bigger goal between several.'}
+              </p>
+              {!tab && (
+                <div className="row">
+                  <button className="primary" onClick={() => add(false)}>
+                    <Plus />
+                    New agent
+                  </button>
+                  <button onClick={() => add(true)}>
+                    <Waypoints />
+                    Plan with a manager
+                  </button>
+                </div>
               )}
             </div>
-            <button className="tidy" title="Arrange visible agents in a grid" onClick={tidy}>
-              <Grip />
-              Tidy
-            </button>
-          </>
-        )}
-        {!nodes.length && (
-          <div className="empty">
-            <div className="start-icon">
-              <Network size={34} />
-            </div>
-            <h2>{tab ? 'No agents in this view' : 'Start a session'}</h2>
-            <p className="muted">
-              {tab
-                ? 'Use Edit view to include existing agents.'
-                : 'Each agent works in its own Git worktree. Start with a task or let a manager propose a plan.'}
-            </p>
-            {!tab && (
-              <div className="row">
-                <button className="primary" onClick={() => add(true)}>
-                  Plan with a manager
-                </button>
-                <button onClick={() => add(false)}>Add one agent</button>
-              </div>
-            )}
-          </div>
-        )}
-        <div className="dock surface">
-          <button className="quiet" onClick={inbox}>
-            <Inbox />
-            Approvals <small>{needs} pending</small>
-          </button>
-          <button className="quiet" onClick={git}>
-            <GitBranch />
-            Integration queue <small>{state.changes.filter((c) => !['landed', 'canceled'].includes(c.state)).length}</small>
-          </button>
-        </div>
-      </main>
+          )}
+        </main>
+      </Hands.Provider>
     </Desk.Provider>
   );
 }

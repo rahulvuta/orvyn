@@ -1,5 +1,15 @@
-import { BaseEdge, Handle, Position, useInternalNode, type Edge, type EdgeProps, type MarkerType } from '@xyflow/react';
-import type { Agent, Link } from '../shared/types.ts';
+import { useState } from 'react';
+import { EdgeLabelRenderer, Handle, MarkerType, Position, useInternalNode, type Edge, type EdgeProps } from '@xyflow/react';
+import type { Agent, Change, Link } from '../shared/types.ts';
+import { changeLabel } from './merge.tsx';
+
+/** Color means relationship, everywhere in Orvyn. The values match --chat, --review and --subagent in style.css. */
+export const LINES = {
+  message: { name: 'Chat', color: '#5aa2ff' },
+  review: { name: 'Review', color: '#ff9a4d' },
+  team: { name: 'Subagent', color: '#4fd08a' },
+} as const;
+export type Line = keyof typeof LINES;
 
 /** React Flow only draws links between nodes that have handles. Nobody can drag these. */
 export const Anchors = () => (
@@ -9,14 +19,24 @@ export const Anchors = () => (
   </>
 );
 
+export const arrow = (kind: Line) => ({ type: MarkerType.ArrowClosed, width: 15, height: 15, color: LINES[kind].color });
+
+/** The newest change that one of the two handed in and the other reviewed. */
+export const reviewed = (a: string, b: string, links: Link[], changes: Change[]) =>
+  changes.findLast(
+    (c) =>
+      c.review !== 'none' &&
+      links.some((l) => l.kind === 'review' && l.to === c.agentId && [a, b].includes(l.from) && [a, b].includes(l.to)),
+  );
+
 /** One line per pair and kind, with an arrow at each end that something was sent to. */
-export function edgesFrom(links: Link[], agents: Agent[], type: MarkerType): Edge[] {
-  const marker = { type, width: 18, height: 18, color: '#ac97ed' };
+export function edgesFrom(links: Link[], agents: Agent[], changes: Change[]): Edge[] {
   const found = new Map<string, Edge>();
   const name = (id: string) => agents.find((a) => a.id === id)?.name;
   for (const { from, to, kind } of links) {
     const [a, b] = [from, to].sort();
     const id = `${kind}:${a}:${b}`;
+    const change = kind === 'review' ? reviewed(a, b, links, changes) : undefined;
     const edge = found.get(id) ?? {
       id,
       source: a,
@@ -24,54 +44,69 @@ export function edgesFrom(links: Link[], agents: Agent[], type: MarkerType): Edg
       type: kind,
       focusable: false,
       selectable: false,
+      data: { label: change ? `Review of #${change.id}: ${changeLabel(change).text}` : LINES[kind].name },
       ariaLabel: `${kind === 'review' ? 'Review' : 'Messages'} between ${name(a)} and ${name(b)}`,
     };
-    if (kind === 'message') edge[to === b ? 'markerEnd' : 'markerStart'] = marker;
+    edge[to === b ? 'markerEnd' : 'markerStart'] = arrow(kind);
     found.set(id, edge);
   }
   return [...found.values()];
 }
 
-/** Curves connect real relationships. Drawn from card edge to card edge, side by side when a pair has both. */
-function LinkLine({ id, source, target, type, data, markerStart, markerEnd }: EdgeProps) {
+/** A wire from the side of one card to the facing side of the other. A pair with chat and review gets two, side by side. */
+function Wire({ id, source, target, type, data, markerStart, markerEnd }: EdgeProps) {
+  const [over, hover] = useState(false);
   const a = useInternalNode(source),
     b = useInternalNode(target);
   if (!a?.measured.width || !b?.measured.width) return null;
-  const box = (n: typeof a) => ({
-    x: n.internals.positionAbsolute.x + n.measured.width! / 2,
-    y: n.internals.positionAbsolute.y + n.measured.height! / 2,
-    w: n.measured.width! / 2 + 4,
-    h: n.measured.height! / 2 + 4,
-  });
+  const kind = type as Line;
+  const box = (n: typeof a) => {
+    const w = n.measured.width! / 2,
+      h = n.measured.height! / 2;
+    return { x: n.internals.positionAbsolute.x + w, y: n.internals.positionAbsolute.y + h, w: w + 5, h: h + 5 };
+  };
   const [p, q] = [box(a), box(b)];
   const dx = q.x - p.x,
-    dy = q.y - p.y,
-    length = Math.hypot(dx, dy) || 1;
-  const cut = (n: typeof p) => Math.min(dx ? n.w / Math.abs(dx) : Infinity, dy ? n.h / Math.abs(dy) : Infinity);
-  const side = type === 'message' ? -14 : type === 'review' ? 14 : 0,
-    ox = (-dy / length) * side,
-    oy = (dx / length) * side;
-  const [s, e] = [cut(p), 1 - cut(q)];
-  const [x1, y1, x2, y2] = [p.x + dx * s + ox, p.y + dy * s + oy, p.x + dx * e + ox, p.y + dy * e + oy];
-  const flat = Math.abs(dx) > Math.abs(dy);
-  const mx = (x1 + x2) / 2,
-    my = (y1 + y2) / 2;
-  const path = ['M', x1, y1, 'C', flat ? mx : x1, flat ? y1 : my, flat ? mx : x2, flat ? y2 : my, x2, y2].join(' ');
+    dy = q.y - p.y;
+  const upright = Math.abs(dy) - p.h - q.h > Math.abs(dx) - p.w - q.w;
+  const side = kind === 'message' ? -18 : kind === 'review' ? 18 : 0;
+  const [sx, sy] = [Math.sign(dx) || 1, Math.sign(dy) || 1];
+  const [x1, y1, x2, y2] = upright
+    ? [p.x + side, p.y + sy * p.h, q.x + side, q.y - sy * q.h]
+    : [p.x + sx * p.w, p.y + side, q.x - sx * q.w, q.y + side];
+  const bend = Math.max(26, (upright ? Math.abs(y2 - y1) : Math.abs(x2 - x1)) / 2);
+  const path = upright
+    ? `M${x1},${y1} C${x1},${y1 + sy * bend} ${x2},${y2 - sy * bend} ${x2},${y2}`
+    : `M${x1},${y1} C${x1 + sx * bend},${y1} ${x2 - sx * bend},${y2} ${x2},${y2}`;
   return (
-    <>
-      <title>{type === 'team' ? 'Delegation' : type === 'review' ? 'Review' : 'Messages'}</title>
-      <BaseEdge id={id} path={path} className={'link-' + type} markerStart={markerStart} markerEnd={markerEnd} />
+    <g className="wire" data-kind={kind} data-over={over} onMouseEnter={() => hover(true)} onMouseLeave={() => hover(false)}>
+      <path className="wire-glow" d={path} />
+      <path className="wire-core" d={path} pathLength={1} markerStart={markerStart} markerEnd={markerEnd} />
+      {!!data?.live && <path className="wire-flow" d={path} />}
+      {!markerStart && <circle className="wire-port" cx={x1} cy={y1} r={3.5} />}
+      {!markerEnd && <circle className="wire-port" cx={x2} cy={y2} r={3.5} />}
+      <path id={id} className="react-flow__edge-interaction" d={path} fill="none" strokeOpacity={0} strokeWidth={26} />
       {data?.event != null && (
         <circle
           key={String(data.event)}
-          r="5"
-          className="delivery"
-          fill={data.provider === 'claude' ? '#ff9767' : '#9cafff'}
-          style={{ offsetPath: 'path("' + path + '")', animationDirection: data.reverse ? 'reverse' : 'normal' }}
+          r="6"
+          className="wire-packet"
+          style={{ offsetPath: `path("${path}")`, animationDirection: data.reverse ? 'reverse' : 'normal' }}
         />
       )}
-    </>
+      {over && (
+        <EdgeLabelRenderer>
+          <div
+            className="wire-label"
+            data-kind={kind}
+            style={{ transform: `translate(-50%, -50%) translate(${(x1 + x2) / 2}px, ${(y1 + y2) / 2}px)` }}
+          >
+            {String(data?.label ?? LINES[kind].name)}
+          </div>
+        </EdgeLabelRenderer>
+      )}
+    </g>
   );
 }
 
-export const edgeTypes = { message: LinkLine, review: LinkLine, team: LinkLine };
+export const edgeTypes = { message: Wire, review: Wire, team: Wire };

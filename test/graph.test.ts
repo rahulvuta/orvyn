@@ -290,6 +290,10 @@ test('the view starts with folders, opens on demand and stays readable', async (
   assert.deepEqual(ids({ open: ['src/', 'src/a.ts'] }), ['lib/deep/er/', 'src/a.ts#a', 'src/many/']);
   const all = s.graph.view({ open: ['src/', 'src/many/'] });
   assert.deepEqual([all.nodes.length, all.total], [80, 202]);
+  const files = s.graph.view({ open: ['src/a.ts'], files: true });
+  assert.deepEqual([files.nodes.length, files.total], [202, 202]);
+  assert(files.nodes.some((n) => n.id === 'src/many/f3.ts') && files.nodes.some((n) => n.id === 'src/a.ts#a') && !files.nodes.some((n) => n.id === 'src/a.ts'));
+  assert.equal(files.edges.length, 201, 'every file is linked to what it imports');
   const near = s.graph.view({ open: [], focus: 'src/many/f3.ts#f3' });
   assert.deepEqual(near.nodes.map((n) => `${n.kind} ${n.name}`), ['function f3', 'function a', 'unresolved x.go']);
   assert.equal(s.graph.view({ open: [], focus: 'a' }).nodes.length, 80);

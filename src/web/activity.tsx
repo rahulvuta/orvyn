@@ -53,7 +53,6 @@ export function ActivityPanel({ approvalsOnly,agents, latest, onAgent, onChange 
   const tasks = page?.tasks.filter((t) => !filter.agent || t.agentId === filter.agent) ?? [];
   return (
     <section className="scroll">
-      <h2>Activity</h2>
       <input type="search" aria-label="Search the activity" placeholder="Search" value={filter.search} onChange={(e) => set({ search: e.target.value })} spellCheck={false} />
       <div className="filters">
         <label>Agent<select value={filter.agent} onChange={(e) => set({ agent: e.target.value, task: '' })}><option value="">All</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}, {a.role}</option>)}</select></label>

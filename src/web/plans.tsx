@@ -4,12 +4,12 @@ import { overlaps, problems, type Plan, type PlanSpec, type PlanTask, type TaskS
 import type { Agent, Link, Provider, Role } from '../shared/types.ts';
 import type { Label } from './App.tsx';
 import { get, post } from './api.ts';
-import { Anchors } from './links.tsx';
+import { Anchors, arrow } from './links.tsx';
 import { NAMES, useAction } from './panels.tsx';
 
 export const isOpen = (p: Plan) => ['proposed', 'returned', 'running', 'paused'].includes(p.state);
 
-function planLabel(p: Plan): Label {
+export function planLabel(p: Plan): Label {
   switch (p.state) {
     case 'proposed': return { text: 'Needs approval', tone: 'needs' };
     case 'returned': return { text: 'Sent back', tone: 'idle' };
@@ -41,10 +41,10 @@ export function plannedNodes(plans: Plan[]): PlannedNode[] {
 export function PlannedCard({ data: { plan, task: t } }: NodeProps<PlannedNode>) {
   const tag = TASK[t.state];
   return (
-    <div className="card planned" data-tone={tag.tone}>
-      <div className="card-top"><strong>{t.role}</strong><span className="muted">{t.provider ? NAMES[t.provider] : 'either provider'}</span><span className="status" data-tone={tag.tone}>{tag.text}</span></div>
-      <p className="card-task">{t.title}</p>
-      <p className="card-activity">{t.detail || (t.dependsOn.length ? `After: ${after(t, plan.tasks)}` : plan.state === 'running' ? 'Starting' : 'Starts when you approve')}</p>
+    <div className="session planned" data-tone={tag.tone}>
+      <div className="session-title"><strong>{t.role}</strong><small>{t.provider ? NAMES[t.provider] : 'Either provider'}</small><span className="grow" /><span className="status" data-tone={tag.tone}>{tag.text}</span></div>
+      <p className="session-task">{t.title}</p>
+      <p className="session-line">{t.detail || (t.dependsOn.length ? `After: ${after(t, plan.tasks)}` : plan.state === 'running' ? 'Starting' : 'Starts when you approve')}</p>
       <Anchors />
     </div>
   );
@@ -56,7 +56,7 @@ export function teamEdges(plans: Plan[]): Edge[] {
   for (const p of plans) for (const t of p.tasks) {
     if (!p.agentId || (!t.agentId && !planned(p).includes(t))) continue;
     const target = nodeId(p, t), id = `team:${p.agentId}:${target}`;
-    found.set(id, { id, source: p.agentId, target, type: 'team', focusable: false, selectable: false });
+    found.set(id, { id, source: p.agentId, target, type: 'team', focusable: false, selectable: false, markerEnd: arrow('team'), data: { plan: p.id, label: `Subagent: ${t.title}` } });
   }
   return [...found.values()];
 }
@@ -73,22 +73,22 @@ export function teamOf(id: string, plans: Plan[], links: Link[]): Set<string> {
 
 // --- the panel ---
 
-export function PlanList({ plans, agents, onOpen,onCopy, onAsk }: { plans: Plan[]; agents: Agent[]; onOpen(id: number | null): void; onCopy(id:number):void;onAsk(): void }) {
+/** Every plan as one tile: what it is for and how far it is. */
+export function PlanStrip({ plans, agents, onOpen }: { plans: Plan[]; agents: Agent[]; onOpen(id: number): void }) {
+  if (!plans.length) return null;
   return (
-    <section className="scroll">
-      <h2>Plans</h2>
-      <p>A plan splits one goal into tasks for several agents. Nothing starts until you approve it.</p>
-      <div className="row"><button className="primary" onClick={onAsk}>Plan with a manager</button><button onClick={() => onOpen(null)}>Write one yourself</button></div>
-      <ul className="roles">
-        {plans.toReversed().map((p) => { const tag = planLabel(p); return (
-          <li key={p.id}>
-            <p><strong>{p.goal}</strong> <span className="status" data-tone={tag.tone}>{tag.text}</span></p>
-            <p className="muted">{p.tasks.filter((t) => t.state === 'done').length} of {p.tasks.length} tasks done, by {agents.find((a) => a.id === p.agentId)?.name ?? 'you'}</p>
-            <div className="row"><button aria-label={`Open the plan: ${p.goal}`} onClick={() => onOpen(p.id)}>Open</button><button onClick={()=>onCopy(p.id)}>Use as template</button></div>
-          </li>
-        ); })}
-      </ul>
-    </section>
+    <div className="plans" role="list" aria-label="Plans">
+      {plans.toReversed().map((p) => {
+        const tag = planLabel(p), done = p.tasks.filter((t) => t.state === 'done').length;
+        return (
+          <button role="listitem" className="plan" key={p.id} data-tone={tag.tone} onClick={() => onOpen(p.id)}>
+            <strong>{p.goal}</strong>
+            <span className="track" aria-hidden="true"><i style={{ width: `${(done / Math.max(1, p.tasks.length)) * 100}%` }} /></span>
+            <span className="row"><small className="grow">{done} of {p.tasks.length} done, by {agents.find((a) => a.id === p.agentId)?.name ?? 'you'}</small><span className="status" data-tone={tag.tone}>{tag.text}</span></span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -105,11 +105,11 @@ export function PlanCards({ plans, agents, onOpen }: { plans: Plan[]; agents: Ag
 }
 export const needsYou = (p: Plan) => p.state === 'proposed' || p.state === 'paused' || (p.state === 'running' && p.tasks.some((t) => t.state === 'blocked'));
 
-export function PlanPanel({ template,plan, agents, onAgent, onSaved }: {template?:Plan; plan: Plan | null; agents: Agent[]; onAgent(id: string): void; onSaved(id: number): void }) {
-  return !plan || plan.state === 'proposed' || plan.state === 'returned' ? <Editor template={template} plan={plan} agents={agents} onSaved={onSaved} /> : <Running plan={plan} agents={agents} onAgent={onAgent} />;
+export function PlanPanel({ template, plan, agents, onAgent, onSaved, onCopy }: { onCopy(id: number): void; template?: Plan; plan: Plan | null; agents: Agent[]; onAgent(id: string): void; onSaved(id: number): void }) {
+  return !plan || plan.state === 'proposed' || plan.state === 'returned' ? <Editor template={template} plan={plan} agents={agents} onSaved={onSaved} /> : <Running plan={plan} agents={agents} onAgent={onAgent} onCopy={onCopy} />;
 }
 
-function Running({ plan, agents, onAgent }: { plan: Plan; agents: Agent[]; onAgent(id: string): void }) {
+function Running({ plan, agents, onAgent, onCopy }: { onCopy(id: number): void; plan: Plan; agents: Agent[]; onAgent(id: string): void }) {
   const { busy, run, error } = useAction();
   const act = (path: string, body = {}) => run(() => post(`plans/${plan.id}/${path}`, body));
   const tag = planLabel(plan);
@@ -142,7 +142,7 @@ function Running({ plan, agents, onAgent }: { plan: Plan; agents: Agent[]; onAge
           );
         })}
       </ul>
-      {(plan.state === 'running' || plan.state === 'paused') && <div className="row"><button className="danger" disabled={busy} onClick={() => { if (confirm(`Cancel this plan? The agents of ${left} unfinished ${left === 1 ? 'task' : 'tasks'} are stopped for good. Finished work is kept.`)) void act('cancel'); }}>Cancel plan</button></div>}
+      <div className="row"><button onClick={() => onCopy(plan.id)}>Use as template</button>{(plan.state === 'running' || plan.state === 'paused') && <button className="danger" disabled={busy} onClick={() => { if (confirm(`Cancel this plan? The agents of ${left} unfinished ${left === 1 ? 'task' : 'tasks'} are stopped for good. Finished work is kept.`)) void act('cancel'); }}>Cancel plan</button>}</div>
     </section>
   );
 }

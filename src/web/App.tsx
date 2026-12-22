@@ -1,31 +1,25 @@
-import { LibraryView, useLibrary, keyOf } from './sessions.tsx';
-import { Link2 } from 'lucide-react';
-import { useState, useRef, useEffect } from 'react';
+import { Sessions, useLibrary, keyOf } from './sessions.tsx';
+import { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { flushSync } from 'react-dom';
 import {
-  LayoutGrid,
-  MessageCircle,
-  Layers,
-  Network,
-  GitBranch,
+  Waypoints,
+  MessagesSquare,
+  Share2,
+  GitMerge,
   Inbox,
-  ChartColumn,
+  Gauge,
   Plug,
   Settings as Gear,
   Search,
-  Bell,
-  Folder,
   ChevronDown,
   Bot,
   History,
-  Columns3,
-  MessagesSquare,
+  SquareKanban,
   Plus,
-  X,
   ArrowLeft,
-  ShieldCheck,
 } from 'lucide-react';
 import { Canvas } from './canvas.tsx';
-import { Logo, Mark, Settings, defaults, useSaved } from './ui.tsx';
+import { Logo, moves, Ring, Settings, defaults, useSaved } from './ui.tsx';
 import { Tasks } from './tasks.tsx';
 import { changeLabel } from './merge.tsx';
 import type { Agent, Approval } from '../shared/types.ts';
@@ -37,7 +31,7 @@ import type { Marks } from './impact.tsx';
 import { ChangePanel, LandCard, MergeLine } from './merge.tsx';
 
 import type { News } from './news.ts';
-import { needsYou, PlanCards, PlanList, PlanPanel } from './plans.tsx';
+import { needsYou, PlanCards, PlanPanel } from './plans.tsx';
 import { Alerts, notify } from './notify.tsx';
 import { ApprovalCard, Inspector, NewAgent, OpenProject } from './panels.tsx';
 import { ReviewCard } from './review.tsx';
@@ -70,23 +64,30 @@ export function label(a: Agent, approvals: Approval[]): Label {
 }
 
 const menu = [
-  ['canvas', 'Canvas', LayoutGrid],
-  ['agent', 'Conversations', MessageCircle],
-  ['sessions', 'Linked sessions', Link2],
-  ['plans', 'Project manager', Layers],
-  ['tasks', 'Tasks', Columns3],
-  ['graph', 'Knowledge graph', Network],
-  ['git', 'Integration queue', GitBranch],
-  ['reviews', 'Cross-agent reviews', MessagesSquare],
-  ['inbox', 'Approval inbox', Inbox],
+  ['canvas', 'Canvas', Waypoints],
+  ['sessions', 'Sessions', MessagesSquare],
+  ['tasks', 'Tasks', SquareKanban],
+  ['graph', 'Knowledge graph', Share2],
+  ['git', 'Changes', GitMerge],
+  ['inbox', 'Approvals', Inbox],
   ['roles', 'Agent library', Bot],
-  ['mcp', 'MCP hub', Plug],
-  ['usage', 'Usage', ChartColumn],
+  ['mcp', 'Integrations', Plug],
+  ['usage', 'Usage', Gauge],
   ['activity', 'Activity', History],
   ['settings', 'Settings', Gear],
 ] as const;
 type Page = (typeof menu)[number][0] | 'project' | 'github' | 'plan' | 'new';
+/** Which menu entry a page belongs to. */
+const section = (page: Page): Page =>
+  page === 'project' ? 'settings' : page === 'github' ? 'git' : page === 'plan' ? 'tasks' : page === 'new' ? 'sessions' : page;
 type Route = { show: Page; id?: number | string; role?: string };
+const place = (page: Page) => menu.findIndex(([key]) => key === page);
+/** Slides from one page to the next, in the direction you moved along the menu. Without motion, or in an older browser, it just changes. */
+function turn(down: boolean, update: () => void) {
+  if (!moves() || !document.startViewTransition) return update();
+  document.documentElement.dataset.turn = down ? 'down' : 'up';
+  document.startViewTransition(() => flushSync(update));
+}
 /** A shortcut must not leave a page that holds text you have not sent or saved. */
 const writing = () =>
   !!document.querySelector('.modal') ||
@@ -102,20 +103,41 @@ export function App() {
   const [marks, setMarks] = useState<Marks | null>(null);
   const [template, copy] = useState<number>();
   const [filter, filterBy] = useState('All');
+  // The marker in the menu slides to the page you are on.
+  const rail = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = rail.current;
+    if (!el) return;
+    const move = () => {
+      const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = el.querySelector<HTMLElement>('[aria-current]')!;
+      const here = el.querySelector<HTMLElement>('.here')!;
+      Object.assign(here.style, { width: offsetWidth + 'px', height: offsetHeight + 'px', translate: `${offsetLeft}px ${offsetTop}px` });
+    };
+    move();
+    const size = new ResizeObserver(move);
+    size.observe(el);
+    return () => size.disconnect();
+  });
   const openItem = useRef((_: News) => {});
   const { state, live, typing, problem, reload } = useOrvyn((n) => notify(n, () => openItem.current(n)));
   const library = useLibrary(state?.project?.path ?? '');
   const go = (show: Page, id?: number | string, role?: string) => {
-    setSearch(null);
-    copy(undefined);
     // Keep the selected conversation or proposal stable when new work arrives.
-    if (id === undefined && show === 'agent') id = state?.agents.at(-1)?.id;
+    if (id === undefined && show === 'sessions') id = state?.agents.at(-1)?.id;
     if (id === undefined && show === 'git') id = state?.changes.at(-1)?.id;
-    if (id === undefined && show === 'reviews') id = state?.changes.findLast((c) => c.review !== 'none')?.id;
-    setRoute({ show, id, role });
-    filterBy('All');
+    const update = () => {
+      setSearch(null);
+      copy(undefined);
+      setRoute({ show, id, role });
+      filterBy('All');
+    };
+    if (show === route.show) return update();
+    // The card you open grows into its page.
+    const card = show === 'sessions' && document.querySelector<HTMLElement>(`[data-id$="${CSS.escape(String(id))}"] .session`);
+    if (card) card.style.setProperty('view-transition-name', 'chat');
+    turn(place(section(show)) >= place(section(route.show)), update);
   };
-  const focus = (id: string) => go('agent', id);
+  const focus = (id: string) => go('sessions', id);
   const git = (id?: number) => go('git', id);
   const plan = (id: number | null) => go('plan', id ?? undefined);
   const add = (manager = false) => go('new', undefined, manager ? 'project-manager' : undefined);
@@ -153,7 +175,7 @@ export function App() {
     window.addEventListener('orvyn:open-folder', open);
     return () => window.removeEventListener('orvyn:open-folder', open);
   });
-  if (!state) return <main className="blank">{problem || 'Loading Orvyn…'}</main>;
+  if (!state) return <main className="blank">{problem || <Ring size={64} busy />}</main>;
   const { project, agents, plans, approvals, changes } = state;
   if (!project)
     return (
@@ -192,20 +214,19 @@ export function App() {
   );
   const paused = agents.filter((a) => a.status === 'waiting' && a.activity.startsWith('Interrupted after')); // by Orvyn's step limit, not by the user
   const needs = approvals.length + ready.length + stuck.length + blocked.length + paused.length + asking.length;
-  const active =
-    show === 'project' ? 'settings' : show === 'github' ? 'git' : show === 'plan' ? 'plans' : show === 'new' ? 'agent' : show;
-  const [, title, Icon] = menu.find((m) => m[0] === active)!;
-  const a = id === undefined ? agents.at(-1) : agents.find((a) => a.id === id);
+  const active = section(show);
+  const title = { new: 'New agent', plan: 'Plan', github: 'GitHub', project: 'Repository' }[show as string] ?? menu[place(active)][1];
   const p = plans.find((p) => p.id === id);
-  const choices = changes.toReversed().filter((c) => show !== 'reviews' || c.review !== 'none');
+  const choices = changes.toReversed();
   const c = id === undefined ? choices[0] : choices.find((c) => c.id === id);
   const commands: [string, () => void][] = [
     ...menu.map(([key, name]): [string, () => void] => [name, () => go(key)]),
-    ['Add agent', () => add()],
+    ['New agent', () => add()],
+    ['Plan with a manager', () => add(true)],
     ['Open repository', () => go('project')],
     ['GitHub', () => go('github')],
-    ...library.all.map((s): [string, () => void] => [s.origin + ' · ' + s.title, () => go('sessions', keyOf(s))]),
-    ...agents.map((a): [string, () => void] => [a.name + ' · ' + a.task, () => focus(a.id)]),
+    ...library.all.map((s): [string, () => void] => [s.title, () => go('sessions', keyOf(s))]),
+    ...agents.map((a): [string, () => void] => [a.name + ': ' + a.task, () => focus(a.id)]),
     ...plans.flatMap((p) => [p.goal, ...p.tasks.map((t) => t.title)].map((s): [string, () => void] => [s, () => plan(p.id)])),
     ...changes.map((c): [string, () => void] => ['#' + c.id + ' ' + c.summary, () => git(c.id)]),
   ];
@@ -263,9 +284,9 @@ export function App() {
       body: (
         <article className="tile">
           <strong>
-            {item.name} · {item.status}
+            {item.name} {item.status === 'blocked' ? 'is blocked' : 'is paused'}
           </strong>
-          {item.activity}
+          <p className="muted">{item.activity}</p>
           <button onClick={() => focus(item.id)}>Open conversation</button>
         </article>
       ),
@@ -273,28 +294,30 @@ export function App() {
   ].filter((r) => filter === 'All' || r.group === filter);
   const request = pending.find((r) => r.key === id) ?? pending[0];
   const actor = agents.find((a) => a.id === request?.agent);
+  const working = agents.some((a) => a.status === 'running');
   return (
     <div className="app" data-motion={prefs.motion} data-compact={prefs.compact}>
       <header className="bar">
         <button className="quiet" aria-label="Orvyn canvas" onClick={home}>
-          <Logo />
+          <Logo busy={working} />
         </button>
-        <button title={project.path} className="project" onClick={() => go('project')}>
-          <Folder />
+        <button title={project.path} className="quiet project" onClick={() => go('project')}>
           <span>{project.name}</span>
           <ChevronDown />
         </button>
         <button className="search" aria-label="Search" onClick={() => setSearch('')}>
           <Search />
-          <kbd>⌘ K</kbd>
-          <span>Command or search agents, tasks, changes…</span>
+          <span>Search or jump to</span>
+          <kbd>⌘K</kbd>
         </button>
-        <button className="quiet bell" aria-label={'Approvals, ' + needs + ' pending'} onClick={() => go('inbox')}>
-          <Bell />
-          {!!needs && <b>{needs}</b>}
-        </button>
-        <button className="quiet" title="Settings" onClick={() => go('settings')}>
-          <Gear />
+        {needs > 0 && show !== 'inbox' && (
+          <button className="needs" onClick={() => go('inbox')}>
+            {needs} {needs === 1 ? 'needs' : 'need'} you
+          </button>
+        )}
+        <button className="primary" onClick={() => add()} aria-label="New agent">
+          <Plus />
+          <span>New agent</span>
         </button>
       </header>
       {(problem || notice) && (
@@ -304,139 +327,100 @@ export function App() {
         </div>
       )}
       <div className="split">
-        <nav>
-          {menu.slice(0, -1).map(([page, name, Symbol]) => (
-            <button
-              key={page}
-              title={name}
-              aria-label={name}
-              aria-current={page === active ? 'page' : undefined}
-              onClick={() => go(page)}
-            >
-              <Symbol />
-            </button>
-          ))}
+        <nav aria-label="Pages">
+          <div className="rail" ref={rail}>
+            <i className="here" />
+            {menu.map(([page, name, Symbol]) => (
+              <button key={page} aria-label={name} aria-current={page === active ? 'page' : undefined} onClick={() => go(page)}>
+                <Symbol />
+                <span>{name}</span>
+                {page === 'inbox' && needs > 0 && <b>{needs}</b>}
+              </button>
+            ))}
+          </div>
         </nav>
         {show === 'canvas' ? (
           <Canvas
-            library={library}
-            browse={(id) => go('sessions', id)}
             key={project.path}
-            {...{ state, live, typing, needs, prefs, focus, plan, add, git }}
+            {...{ library, state, live, typing, prefs, focus, plan, add, git }}
             warn={setNotice}
-            inbox={() => go('inbox')}
           />
         ) : show === 'graph' ? (
-          <GraphView marks={marks} covered={false} onClear={() => setMarks(null)} onSelect={() => {}} />
+          <GraphView marks={marks} onClear={() => setMarks(null)} />
         ) : (
-          <main className="page column grow">
+          <main className="page column grow stage">
             <div className="page-title row">
-              <Icon />
-              <h1>{show === 'new' ? 'New session' : title}</h1>
-              {show === 'inbox' && <small>{needs} pending</small>}
+              {show === 'plan' && (
+                <button className="quiet" aria-label="All tasks" title="All tasks" onClick={() => go('tasks')}>
+                  <ArrowLeft />
+                </button>
+              )}
+              <h1>{title}</h1>
               <span className="grow" />
               {active === 'git' && (
-                <button onClick={() => go(show === 'github' ? 'git' : 'github')}>{show === 'github' ? 'Queue' : 'GitHub'}</button>
+                <button onClick={() => go(show === 'github' ? 'git' : 'github')}>{show === 'github' ? 'Changes' : 'GitHub'}</button>
               )}
-              {show === 'agent' && (
-                <button className="primary" onClick={() => add()}>
-                  <Plus />
-                  Add agent
-                </button>
+              {show === 'tasks' && (
+                <>
+                  <button onClick={() => plan(null)}>Write a plan</button>
+                  <button onClick={() => add(true)}>Plan with a manager</button>
+                </>
               )}
-              {show === 'plan' && (
-                <button onClick={() => go('plans')}>
-                  <ArrowLeft />
-                  All plans
-                </button>
-              )}
-              <button className="quiet" onClick={home} title="Back to canvas">
-                <X />
-              </button>
             </div>
             <div className="workspace" key={show}>
               {(show === 'settings' || show === 'project') && (
                 <Settings {...{ project, done, prefs, update }} repository={show === 'project'} />
               )}
               {show === 'sessions' && (
-                <LibraryView
+                <Sessions
                   library={library}
+                  agents={agents}
                   id={typeof id === 'string' ? id : undefined}
-                  select={(key) => go('sessions', key)}
-                  focus={focus}
+                  tagOf={(a) => label(a, approvals)}
+                  select={focus}
+                  chat={chat}
+                  add={() => add()}
+                  about={(a) => (
+                    <>
+                      <h3>Task</h3>
+                      <p>{a.task}</p>
+                      <h3>Folder</h3>
+                      <p className="code">{a.worktree ?? 'Not made yet'}</p>
+                      <h3>Now</h3>
+                      <p>{a.activity}</p>
+                      {plans
+                        .filter((p) => p.agentId === a.id || p.tasks.some((t) => t.agentId === a.id))
+                        .map((p) => (
+                          <button className="pick" key={p.id} onClick={() => plan(p.id)}>
+                            <span>
+                              <small>Plan</small>
+                              {p.goal}
+                            </span>
+                          </button>
+                        ))}
+                      {changes
+                        .filter((c) => c.agentId === a.id)
+                        .map((c) => (
+                          <button className="pick" key={c.id} onClick={() => git(c.id)}>
+                            <span>
+                              <small>Change #{c.id}</small>
+                              {c.summary}
+                            </span>
+                          </button>
+                        ))}
+                    </>
+                  )}
                 />
               )}
-              {show === 'tasks' && <Tasks {...{ state, focus, plan }} />}
-              {show === 'agent' && (
-                <>
-                  <section className="surface scroll side">
-                    <h2>Sessions</h2>
-                    {agents.toReversed().map((x) => (
-                      <button className="pick" key={x.id} aria-pressed={x === a} onClick={() => focus(x.id)}>
-                        <Mark provider={x.provider} />
-                        <span>
-                          {x.name}
-                          <small>{label(x, approvals).text}</small>
-                        </span>
-                      </button>
-                    ))}
-                  </section>
-                  {a ? (
-                    <>
-                      <section className="surface column grow">{chat(a)}</section>
-                      <section className="surface scroll context">
-                        <h2>Task</h2>
-                        <p>{a.task}</p>
-                        <h3>Worktree</h3>
-                        <p className="code">{a.worktree ?? 'Unavailable'}</p>
-                        <h3>Activity</h3>
-                        <p>{a.activity}</p>
-                        {plans
-                          .filter((p) => p.agentId === a.id || p.tasks.some((t) => t.agentId === a.id))
-                          .map((p) => (
-                            <button className="pick" key={p.id} onClick={() => plan(p.id)}>
-                              Plan · {p.goal}
-                            </button>
-                          ))}
-                        {changes
-                          .filter((c) => c.agentId === a.id)
-                          .map((c) => (
-                            <button className="pick" key={c.id} onClick={() => git(c.id)}>
-                              #{c.id} {c.summary}
-                            </button>
-                          ))}
-                      </section>
-                    </>
-                  ) : (
-                    <div className="placeholder grow">
-                      {id ? 'Waiting for this session…' : 'No sessions yet.'}
-                      <button onClick={() => add()}>Start a session</button>
-                    </div>
-                  )}
-                </>
-              )}
+              {show === 'tasks' && <Tasks {...{ state, focus, plan, add }} />}
               {show === 'new' && (
                 <div className="surface column narrow">
                   <NewAgent role={route.role} onDone={focus} />
                 </div>
               )}
-              {show === 'plans' && (
-                <div className="surface column grow">
-                  <PlanList
-                    plans={plans}
-                    agents={agents}
-                    onOpen={plan}
-                    onCopy={(id) => {
-                      plan(null);
-                      copy(id);
-                    }}
-                    onAsk={() => add(true)}
-                  />
-                </div>
-              )}
               {show === 'plan' && (
                 <>
-                  {lead && <section className="surface column manager">{chat(lead)}</section>}
+                  {lead && <section className="surface column manager chat">{chat(lead)}</section>}
                   <section className="surface column grow">
                     {id !== undefined && !p ? (
                       <div className="placeholder">Waiting for the plan…</div>
@@ -448,6 +432,10 @@ export function App() {
                         agents={agents}
                         onAgent={focus}
                         onSaved={plan}
+                        onCopy={(id) => {
+                          plan(null);
+                          copy(id);
+                        }}
                       />
                     )}
                   </section>
@@ -455,7 +443,7 @@ export function App() {
               )}
               {show === 'inbox' && (
                 <>
-                  <section className="surface scroll side">
+                  <section className="scroll side">
                     <select aria-label="Filter requests" value={filter} onChange={(e) => filterBy(e.target.value)}>
                       {['All', 'Permissions', 'Plans', 'Git', 'Agents'].map((g) => (
                         <option key={g}>{g}</option>
@@ -472,15 +460,17 @@ export function App() {
                   </section>
                   <section className="surface scroll grow">
                     {request ? (
-                      <div key={request.key}>{request.body}</div>
+                      <div className="request" key={request.key}>
+                        {request.body}
+                      </div>
                     ) : (
                       <div className="placeholder">
-                        <ShieldCheck />
+                        <Ring size={56} />
                         Nothing is waiting for you.
                       </div>
                     )}
                   </section>
-                  <section className="surface scroll context">
+                  <section className="scroll context">
                     {actor && (
                       <>
                         <h2>{actor.name}</h2>
@@ -494,15 +484,19 @@ export function App() {
                   </section>
                 </>
               )}
-              {(show === 'git' || show === 'reviews') && (
+              {show === 'git' && (
                 <>
-                  <section className="surface side scroll">
-                    <h2>Change proposals</h2>
+                  <section className="side scroll">
                     {choices.map((x) => (
-                      <button className="pick" key={x.id} aria-pressed={x === c} onClick={() => go(show, x.id)}>
-                        <span>
-                          #{x.id} {x.summary}
-                          <small>{changeLabel(x).text}</small>
+                      <button className="pick" key={x.id} aria-pressed={x === c} onClick={() => git(x.id)}>
+                        <span className="grow">
+                          <strong>{x.summary}</strong>
+                          <small>
+                            #{x.id} by {agents.find((a) => a.id === x.agentId)?.name}
+                          </small>
+                        </span>
+                        <span className="status" data-tone={changeLabel(x).tone}>
+                          {changeLabel(x).text}
                         </span>
                       </button>
                     ))}
@@ -522,14 +516,9 @@ export function App() {
                       />
                     ) : (
                       <div className="placeholder">
-                        {id
-                          ? 'This proposal is no longer in the queue.'
-                          : show === 'git'
-                            ? 'No changes submitted yet.'
-                            : 'No reviews yet.'}
-                        <button onClick={() => go(show === 'git' ? 'agent' : 'roles')}>
-                          {show === 'git' ? 'Open sessions' : 'Configure reviewer'}
-                        </button>
+                        <Ring size={56} />
+                        {id ? 'This change is no longer here.' : 'Nothing has been handed in yet.'}
+                        <button onClick={() => go('sessions')}>Open sessions</button>
                       </div>
                     )}
                   </section>
@@ -579,7 +568,7 @@ export function App() {
             <input
               autoFocus
               type="search"
-              placeholder="Search workspace"
+              placeholder="Search pages, sessions, tasks and changes"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => {

@@ -4,6 +4,8 @@ import type { Provider, ProviderInfo, Role } from '../shared/types.ts';
 import { get, post } from './api.ts';
 import { OutsidePanel, Reach } from './outside.tsx';
 import { NAMES, useAction } from './panels.tsx';
+import { Mark } from './ui.tsx';
+import { Eye, PencilLine, Plus, Wrench } from 'lucide-react';
 
 type ToolInfo = { name: string; description: string; writes: boolean };
 type Draft = Omit<Role, 'id' | 'version'> & { id?: string };
@@ -66,10 +68,9 @@ export function RolesPanel({ hub, onHub, start }: { hub: boolean; onHub(): void;
     setDraft({ ...r, id: undefined, name });
   };
   return (
-    <section className="scroll surface grow">
-      <h2>Roles</h2>
-      <label>
-        When a change is submitted
+    <section className="scroll grow library">
+      <label className="policy">
+        <span>When an agent hands in a change</span>
         <select
           value={reviewer ?? ''}
           disabled={busy}
@@ -81,29 +82,37 @@ export function RolesPanel({ hub, onHub, start }: { hub: boolean; onHub(): void;
             });
           }}
         >
-          <option value="">No review</option>
+          <option value="">no review</option>
           {canReview.map((r) => (
             <option key={r.id} value={r.id}>
-              Review by {r.name}
+              it is reviewed by {r.name}
             </option>
           ))}
         </select>
-        <small>An agent from the other provider reviews it. It is always read-only.</small>
+        <small>The reviewer comes from the other provider and can only read.</small>
       </label>
       {error}
-      <ul className="roles grid">
+      <ul className="role-grid">
         {roles.map((r) => (
-          <li key={r.id}>
-            <p>
-              <strong>{r.name}</strong>{' '}
-              <span className="muted">
-                version {r.version}, {r.access === 'read' ? 'read-only' : 'may edit files'}
-                {r.provider && `, ${NAMES[r.provider]}`}
-              </span>
-            </p>
+          <li key={r.id} className="role">
+            <h2>{r.name}</h2>
             <p className="role-text">{r.instructions}</p>
+            <p className="role-facts">
+              <span>{r.access === 'read' ? <Eye /> : <PencilLine />}</span>
+              {r.access === 'read' ? 'Reads only' : 'Edits files'}
+              <span>
+                <Wrench />
+              </span>
+              {r.tools.length + r.servers.length} {r.tools.length + r.servers.length === 1 ? 'tool' : 'tools'}
+              <span className="grow" />
+              {(r.provider ? [r.provider] : (['claude', 'codex'] as const)).map((p) => (
+                <Mark key={p} provider={p} />
+              ))}
+            </p>
             <div className="row">
-              <button onClick={() => start(r.id)}>Use role</button>
+              <button className="primary" onClick={() => start(r.id)}>
+                Start
+              </button>
               <button aria-label={`Edit ${r.name}`} onClick={() => setDraft(r)}>
                 Edit
               </button>
@@ -113,13 +122,14 @@ export function RolesPanel({ hub, onHub, start }: { hub: boolean; onHub(): void;
             </div>
           </li>
         ))}
+        <li>
+          <button className="role new" onClick={() => setDraft(BLANK)}>
+            <Plus />
+            <strong>Make your own</strong>
+            <small>Give it instructions, tools and limits, then start it as often as you like.</small>
+          </button>
+        </li>
       </ul>
-      <div className="row">
-        <button className="primary" onClick={() => setDraft(BLANK)}>
-          New role
-        </button>
-        <button onClick={() => onHub()}>Outside tools</button>
-      </div>
     </section>
   );
 }
@@ -150,7 +160,7 @@ function Editor({ draft, tools, servers, onClose }: { draft: Draft; tools: ToolI
   return (
     <>
       <form className="scroll surface grow" onSubmit={submit}>
-        <h2>{d.id ? `Edit ${draft.name}` : 'New role'}</h2>
+        <h2>{d.id ? `Edit ${draft.name}` : 'New agent type'}</h2>
         <label>
           Name
           <input value={d.name} onChange={(e) => set({ name: e.target.value })} maxLength={60} autoFocus />
@@ -250,7 +260,7 @@ function Editor({ draft, tools, servers, onClose }: { draft: Draft; tools: ToolI
           </button>
         </div>
       </form>
-      <aside className="scroll surface context">
+      <aside className="scroll context">
         <h2>Agent preview</h2>
         <article className="tile">
           <strong>{d.name || 'New role'}</strong>
