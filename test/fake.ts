@@ -7,6 +7,7 @@ export function fakeAdapter(provider: Provider) {
   const adapter: Adapter = {
     provider,
     check: async () => ({ provider, version: 'fake', models: [{ id: 'm', label: 'M' }], problem: null }),
+    limits: async () => ({ source: 'fake', at: 1000, limits: provider === 'codex' ? [{ name: '5 hours', used: 12, resetsAt: 2000 }] : [], problem: provider === 'claude' ? 'No limits here.' : null }),
     open: async (o) => {
       const s = { o, sent: [] as string[], interrupts: 0, closed: false };
       opened.push(s);

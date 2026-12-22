@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { query, type Options, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import type { ProviderInfo } from '../../shared/types.ts';
+import { query, type Options, type Query, type SDKControlGetUsageResponse, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { Limit, Limits, ProviderInfo } from '../../shared/types.ts';
 import { launch, usable } from '../outside.ts';
 import { writesInside } from '../worktrees.ts';
 import { cheap, INSTRUCTIONS, offered, type Adapter, type OpenOptions, type Session } from './adapter.ts';
@@ -33,6 +33,23 @@ const describe = (name: string, input: Record<string, any>) =>
 const resultText = (content: unknown): string =>
   typeof content === 'string' ? content : Array.isArray(content) ? content.map((c) => c.text ?? '').join('\n') : '';
 
+/** Asks Claude Code something about itself. No message is sent, so no model runs. */
+async function ask<T>(path: string, read: (q: Query) => Promise<T>): Promise<T> {
+  let finish = () => {};
+  const open = new Promise<void>((ok) => { finish = ok; });
+  const q = query({ prompt: (async function* (): AsyncGenerator<SDKUserMessage> { await open; })(), options: { ...isolated, pathToClaudeCodeExecutable: path } });
+  try { return await read(q); } finally { finish(); q.close(); }
+}
+
+export function claudeLimits(limits: SDKControlGetUsageResponse['rate_limits']): Limit[] {
+  if (!limits) return [];
+  const windows = [
+    ['5 hours', limits.five_hour], ['7 days', limits.seven_day], ['7 days, Opus', limits.seven_day_opus], ['7 days, Sonnet', limits.seven_day_sonnet],
+    ...(limits.model_scoped ?? []).map((w) => [`7 days, ${w.display_name}`, w] as const),
+  ] as const;
+  return windows.flatMap(([name, w]) => w ? [{ name, used: w.utilization ?? null, resetsAt: w.resets_at ? Date.parse(w.resets_at) : null }] : []);
+}
+
 export const claude: Adapter = {
   provider: 'claude',
 
@@ -43,12 +60,20 @@ export const claude: Adapter = {
       info.version = (await run(path, ['--version'])).stdout.trim();
       const status = await run(path, ['auth', 'status']).then((r) => JSON.parse(r.stdout), () => ({ loggedIn: false })); // signed out exits non-zero
       if (!status.loggedIn && !process.env.ANTHROPIC_API_KEY) return { ...info, problem: 'Claude Code is signed out. Run `claude auth login`.' };
-      let finish = () => {};
-      const open = new Promise<void>((ok) => { finish = ok; });
-      const q = query({ prompt: (async function* (): AsyncGenerator<SDKUserMessage> { await open; })(), options: { ...isolated, pathToClaudeCodeExecutable: path } });
-      try { info.models = offered('claude', (await q.supportedModels()).map((m) => ({ id: m.value, label: m.displayName }))); } finally { finish(); q.close(); }
+      info.models = offered('claude', (await ask(path, (q) => q.supportedModels())).map((m) => ({ id: m.value, label: m.displayName })));
     } catch (e) { info.problem = (e as Error).message; }
     return info;
+  },
+
+  async limits(): Promise<Limits> {
+    let limits: Limit[] = [], problem: string | null = null;
+    try {
+      // shortcut: the SDK marks this call experimental and will rename it, switch when it is stable. If it is gone, the panel says so.
+      const r = await ask(await findClaude(), (q) => q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }));
+      limits = claudeLimits(r.rate_limits);
+      if (!limits.length) problem = r.rate_limits_available ? 'Claude Code could not read its limits just now.' : 'Claude Code reports no plan limits for this sign-in.';
+    } catch (e) { problem = `Claude Code gave no limits: ${(e as Error).message}`; }
+    return { source: 'Claude Agent SDK, experimental', at: Date.now(), limits, problem };
   },
 
   async open(o: OpenOptions): Promise<Session> {

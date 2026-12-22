@@ -19,6 +19,7 @@ import { Queue } from '../src/server/queue.ts';
 import { claude } from '../src/server/adapters/claude.ts';
 import { codex } from '../src/server/adapters/codex.ts';
 import { createTeam } from '../src/server/team.ts';
+import { usageRoutes } from '../src/server/usage.ts';
 import { tempRepo } from '../spikes/shared.ts';
 import { fakeAdapter } from './fake.ts';
 
@@ -57,7 +58,7 @@ export async function setup(o: { patience?: number; reviews?: boolean; check?: s
     return { engine, team, queue, graph, impacts };
   };
   const { engine, team, queue, graph, impacts } = start();
-  const server = createServer({ engine, adapters, key: 'k', port: () => port, web: join(home, 'none'), team, routes: team.routes });
+  const server = createServer({ engine, adapters, key: 'k', port: () => port, web: join(home, 'none'), team, routes: [...team.routes, usageRoutes({ engine, db, adapters })] });
   servers.push(server);
   await new Promise<void>((ok) => server.listen(port, '127.0.0.1', ok));
   if (!o.reviews) await team.reviews.routes('POST', ['reviewer'], { role: null });
