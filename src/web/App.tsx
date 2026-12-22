@@ -54,7 +54,7 @@ function Workspace() {
 
   // Bring every card into view when one is added or the panel changes the space, never while someone is only watching.
   const count = agents.length;
-  useEffect(() => { if (count) setTimeout(() => flow.fitView({ maxZoom: 1, padding: 0.15, duration: 200 }), 200); }, [count, state?.project?.path, panel === null]);
+  useEffect(() => { if (count) setTimeout(() => flow.fitView({ maxZoom: 1, padding: '24px', duration: 200 }), 200); }, [count, state?.project?.path, panel === null]);
 
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {

@@ -95,7 +95,7 @@ function Entry({ e }: { e: LogEvent }) {
     case 'approval': return d.state === 'pending' ? null : <p className="entry muted">{{ allowed: 'You allowed', declined: 'You declined', expired: 'Expired without an answer' }[d.state as string]}: <span className="code">{d.action}</span></p>;
     case 'tool': return (
       <details className="entry tool" data-state={d.state}>
-        <summary><span className="code">{d.summary}</span> <span className="muted">{{ started: 'running', ok: 'done', failed: 'failed' }[d.state as string]}</span></summary>
+        <summary><span className="code">{d.summary}</span> <span className="muted">{{ started: 'running', ok: 'done', failed: 'failed', cut: 'did not finish' }[d.state as string]}</span></summary>
         <pre>{d.output || 'No output.'}</pre>
       </details>
     );
@@ -107,7 +107,9 @@ function Entry({ e }: { e: LogEvent }) {
 function collapse(events: LogEvent[]) {
   const ends = new Map(events.filter((e) => e.type === 'tool' && e.data.state !== 'started').map((e) => [e.data.id, e]));
   const starts = new Set(events.filter((e) => e.type === 'tool' && e.data.state === 'started').map((e) => e.data.id));
-  return events.flatMap((e) => e.type !== 'tool' ? [e] : e.data.state === 'started' ? [ends.get(e.data.id) ?? e] : starts.has(e.data.id) ? [] : [e]);
+  const turnEnd = events.findLast((e) => e.type === 'status' && (!['queued', 'running', 'waiting'].includes(e.data.to) || e.data.detail?.startsWith('Interrupted')))?.id ?? 0;
+  const open = (e: LogEvent): LogEvent => e.id < turnEnd ? { ...e, data: { ...e.data, state: 'cut' } } : e;
+  return events.flatMap((e) => e.type !== 'tool' ? [e] : e.data.state === 'started' ? [ends.get(e.data.id) ?? open(e)] : starts.has(e.data.id) ? [] : [e]);
 }
 
 const count = (n: number) => n.toLocaleString('en-US');
