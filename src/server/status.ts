@@ -5,7 +5,9 @@ const next: Record<Status, Status[]> = {
   running: ['waiting', 'completed', 'failed', 'canceled', 'disconnected'],
   // Waiting again: an interrupt turns an open request into waiting for your next message.
   waiting: ['queued', 'running', 'waiting', 'completed', 'failed', 'canceled', 'disconnected'],
-  completed: ['queued', 'canceled'],
+  // An idle agent can turn out to be waiting for an answer, or to have stopped short.
+  completed: ['queued', 'canceled', 'waiting', 'blocked'],
+  blocked: ['queued', 'canceled', 'completed'],
   failed: ['queued', 'canceled'],
   disconnected: ['queued', 'canceled'],
   canceled: [],

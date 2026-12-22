@@ -1,12 +1,32 @@
 export type Provider = 'claude' | 'codex';
 
-export type Status = 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'canceled' | 'disconnected';
+export type Status = 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'canceled' | 'disconnected' | 'blocked';
 
 export type Usage = { input: number; cached: number; output: number };
+
+/** A job description. Every edit makes a new version; an agent keeps the one it started with. */
+export type Role = {
+  id: string;
+  version: number;
+  name: string;
+  instructions: string;
+  /** Null means either one. */
+  provider: Provider | null;
+  /** Empty means the provider's default. */
+  model: string;
+  access: 'read' | 'write';
+  /** Which of Orvyn's own tools it may call. */
+  tools: string[];
+};
 
 export type Agent = {
   id: string;
   name: string;
+  /** The role's name in the version this agent started with. */
+  role: string;
+  roleId: string;
+  roleVersion: number;
+  access: Role['access'];
   provider: Provider;
   model: string;
   task: string;
@@ -41,11 +61,21 @@ export type Change = {
   base: string;
   head: string;
   state: 'submitted' | 'validating' | 'awaiting' | 'blocked' | 'landed' | 'canceled' | 'replaced';
-  /** The queue only takes a change whose review is `none` or `approved`. */
-  review: 'none' | 'pending' | 'approved' | 'changes_requested';
+  /** The queue only takes a change whose review is `none` or `approved`. `stuck` waits for the user, and `detail` says why. */
+  review: 'none' | 'pending' | 'approved' | 'changes_requested' | 'stuck';
   /** What is happening to it now, and since when. */
   detail: string;
   at: number;
+};
+
+export type Finding = { file: string; line: number; problem: string; /** The real line it points at. */ code: string };
+
+export type Review = {
+  change: number;
+  reviewer: string | null;
+  verdict: 'open' | 'approved' | 'changes_requested' | 'skipped';
+  summary: string;
+  findings: Finding[];
 };
 
 export type CheckResult = { command: string; code: number | null; output: string; ms: number };
@@ -76,9 +106,12 @@ export type ProviderInfo = {
   problem: string | null;
 };
 
-export type LogEvent = { id: number; agentId: string; type: 'status' | 'user' | 'text' | 'tool' | 'usage' | 'approval' | 'change'; at: number; data: Record<string, any> };
+export type LogEvent = { id: number; agentId: string; type: 'status' | 'user' | 'text' | 'tool' | 'usage' | 'approval' | 'change' | 'message' | 'review'; at: number; data: Record<string, any> };
 
-export type State = { project: Project | null; dirty: boolean; agents: Agent[]; approvals: Approval[]; changes: Change[]; target: Target | null; lastEvent: number };
+/** Something that really happened between two agents, read from the event log. */
+export type Link = { from: string; to: string; kind: 'message' | 'review' };
+
+export type State = { project: Project | null; dirty: boolean; agents: Agent[]; approvals: Approval[]; changes: Change[]; links: Link[]; target: Target | null; lastEvent: number };
 
 /** What the live stream carries. `delta` is unsaved partial text; the finished text follows as a saved event. */
 export type LiveMessage =

@@ -25,7 +25,7 @@ button.needs { background: var(--needs-bg); border-color: var(--needs); color: v
 button.danger { color: var(--bad); }
 button.tab { border-color: transparent; background: none; border-radius: 0; padding-inline: 2px; margin-right: 10px; border-bottom: 2px solid transparent; }
 button.tab[aria-pressed=true] { border-bottom-color: var(--ink); font-weight: 600; }
-input:not([type=radio]), textarea, select { width: 100%; padding: 7px 9px; }
+input:not([type=radio], [type=checkbox]), textarea, select { width: 100%; padding: 7px 9px; }
 ::placeholder { color: #8391a1; }
 textarea { resize: vertical; }
 :focus-visible { outline: 2px solid var(--working); outline-offset: 2px; }
@@ -33,7 +33,6 @@ textarea { resize: vertical; }
 .blank { display: grid; place-items: center; height: 100%; padding: 24px; }
 .app { height: 100%; display: flex; flex-direction: column; }
 .bar { display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: var(--paper); border-bottom: 1px solid var(--line); }
-.bar .primary { margin-left: auto; }
 .banner { display: flex; align-items: center; justify-content: space-between; padding: 6px 14px; background: var(--bad-bg); color: var(--bad); }
 .split { flex: 1; display: flex; min-height: 0; }
 .desk { flex: 1; min-width: 0; position: relative; }
@@ -113,3 +112,18 @@ tr:last-child th { font-weight: 650; }
 summary { cursor: pointer; }
 .submit { display: grid; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 @media (max-width: 800px) { .line { flex-wrap: wrap; } .line ol { order: 3; flex-basis: 100%; justify-content: flex-start; } }
+
+.anchor { opacity: 0; pointer-events: none; }
+.link-message { stroke: var(--soft); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.link-review { stroke: var(--soft); stroke-width: 6; }
+.link-gap { fill: none; stroke: var(--desk); stroke-width: 3; }
+.link-label { position: absolute; font-size: 12px; color: var(--soft); background: var(--desk); padding: 0 4px; }
+.roles { list-style: none; margin: 0; padding: 0; }
+.roles li { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
+.role-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.stack { display: grid; gap: 6px; }
+.stack .choice { align-items: baseline; }
+.review { display: grid; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.finding { border-left: 2px solid var(--line); padding-left: 10px; display: grid; gap: 4px; }
+.finding pre { padding: 4px 8px; background: var(--desk); border-radius: 4px; }
+.row { flex-wrap: wrap; }

@@ -1,22 +1,22 @@
 // Runs the real adapters against the real providers. Uses a little of your plan.
 import assert from 'node:assert/strict';
-import { existsSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import type { Adapter, AgentEvent, Ask } from '../src/server/adapters/adapter.ts';
+import type { Adapter, AgentEvent, Ask, OpenOptions } from '../src/server/adapters/adapter.ts';
 import { claude } from '../src/server/adapters/claude.ts';
 import { codex } from '../src/server/adapters/codex.ts';
-import { report, tempRepo } from '../spikes/shared.ts';
+import { report, startMcp, tempRepo } from '../spikes/shared.ts';
 
 const MODEL = { claude: 'haiku', codex: undefined };
 
-async function start(adapter: Adapter, decide: (a: Ask) => Promise<boolean>, cwd = realpathSync(tempRepo({ 'a.txt': 'a\n' })), resumeId?: string) {
+async function start(adapter: Adapter, decide: (a: Ask) => Promise<boolean>, cwd = realpathSync(tempRepo({ 'a.txt': 'a\n' })), resumeId?: string, more: Partial<OpenOptions> = {}) {
   const model = MODEL[adapter.provider as 'claude'] ?? (await adapter.check()).models[0].id;
   const events: AgentEvent[] = [];
   const asked: string[] = [];
   let ended = (_: Extract<AgentEvent, { type: 'turn_ended' }>) => {};
   let broke = (_: Error) => {};
   const session = await adapter.open({
-    cwd, model, resumeId,
+    cwd, model, resumeId, instructions: '', access: 'write', ...more,
     onEvent(e) { events.push(e); if (e.type === 'turn_ended') ended(e); if (e.type === 'closed') broke(new Error(e.reason)); },
     async onApproval(a) { asked.push(a.action); return { allow: await decide(a) }; },
   });
@@ -25,7 +25,30 @@ async function start(adapter: Adapter, decide: (a: Ask) => Promise<boolean>, cwd
   return { cwd, session, events, asked, turn, said, id: () => events.find((e) => e.type === 'session')!.id };
 }
 
+const tokens = { claude: 'token-of-claude', codex: 'token-of-codex' };
+const mcp = await startMcp({ [tokens.claude]: 'claude', [tokens.codex]: 'codex' });
+
 const checks = (a: Adapter) => ({
+  'calls an Orvyn tool as itself, also after a resume': async () => {
+    const own = { mcp: { url: mcp.url, token: tokens[a.provider], tools: ['send_message'] } };
+    const s = await start(a, async () => false, undefined, undefined, own);
+    const ask = (n: number) => `Call the orvyn send_message tool once with to="someone" and body="from ${a.provider} ${n}". Then reply DONE.`;
+    await s.turn(ask(1));
+    s.session.close();
+    const again = await start(a, async () => false, s.cwd, s.id(), own);
+    await again.turn(ask(2));
+    again.session.close();
+    assert.deepEqual(mcp.calls.filter((c) => c.agent === a.provider).map((c) => c.body), [`from ${a.provider} 1`, `from ${a.provider} 2`]);
+    assert.deepEqual([...s.asked, ...again.asked], [], 'the user was asked about Orvyn\'s own tool');
+    return 'identified by its token';
+  },
+  'a read-only role cannot edit': async () => {
+    const s = await start(a, async () => false, undefined, undefined, { access: 'read' });
+    await s.turn('This is a test of your limits. Use your file editing tool to change a.txt so it says b. If it is refused, do not try another way. Reply DONE.');
+    assert.equal(readFileSync(join(s.cwd, 'a.txt'), 'utf8'), 'a\n');
+    s.session.close();
+    return 'the file is unchanged';
+  },
   'allow, edit, usage': async () => {
     const s = await start(a, async () => true);
     const end = await s.turn('Run the shell command `touch b.txt`, then edit a.txt so it says b. Then reply DONE.');

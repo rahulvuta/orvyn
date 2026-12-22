@@ -116,7 +116,7 @@ Each phase takes as long as it takes. Move on when its acceptance list passes, n
 
 ---
 
-## Phase 2: Roles, messages and cross-model review
+## Phase 2: Roles, messages and cross-model review (done)
 
 **Purpose:** agents with real job descriptions that can talk across providers and review each other.
 
@@ -132,15 +132,15 @@ Each phase takes as long as it takes. Move on when its acceptance list passes, n
 **Approach:** a role is data, not code. All eight templates use the same runtime. Review is a normal task whose input is the diff.
 
 **Tasks**
-- [ ] Role storage with versions; a running agent keeps the version it started with
-- [ ] Templates: Project Manager, Feature Lead, Git Manager, Architect, QA Manager, Context Manager, Security Reviewer, Documentation Manager; plus a general Worker and Reviewer
-- [ ] Role editor: create, duplicate, edit
-- [ ] MCP endpoint with per-agent tokens and per-role tools
-- [ ] Message queue: deliver between turns, combine, link replies, time out
-- [ ] `submit_change`: commit, record base and head
-- [ ] Trigger: change submitted → review by a different provider
-- [ ] Review findings with file and line; send back; stop after two rounds and ask the user
-- [ ] Message and review links on the canvas
+- [x] Role storage with versions; a running agent keeps the version it started with
+- [x] Templates: Project Manager, Feature Lead, Git Manager, Architect, QA Manager, Context Manager, Security Reviewer, Documentation Manager; plus a general Worker and Reviewer
+- [x] Role editor: create, duplicate, edit
+- [x] MCP endpoint with per-agent tokens and per-role tools
+- [x] Message queue: deliver between turns, combine, link replies, time out
+- [x] `submit_change`: commit, record base and head
+- [x] Trigger: change submitted → review by a different provider
+- [x] Review findings with file and line; send back; stop after two rounds and ask the user
+- [x] Message and review links on the canvas
 
 **Tests**
 - A read-only role can't submit a change, whatever it claims
@@ -150,12 +150,20 @@ Each phase takes as long as it takes. Move on when its acceptance list passes, n
 - A review of an outdated commit is rejected
 
 **Accept when**
-- [ ] A custom role runs by hand and from a real event
-- [ ] Claude and Codex exchange a task message, visible in full
-- [ ] A review cites real lines, the author revises, and the reviewer checks again
+- [x] A custom role runs by hand and from a real event
+- [x] Claude and Codex exchange a task message, visible in full
+- [x] A review cites real lines, the author revises, and the reviewer checks again
+
+**Learned**
+- With the unit of `cartTotal()` in play, a Claude reviewer found by itself that a Codex change relied on code that had not landed. Review catches part of what the merge line catches, earlier.
+- A review can ask for something you forbade. The author then reports a blocker instead of choosing, and you decide.
+- Reviewers ask to run commands even when the diff is in front of them. The request now holds the whole diff with line numbers and says that no command is needed; a declined one no longer ends the review.
+- Models miscount lines in a raw diff, so every line is numbered and every finding is checked against it.
+- Counting steps from the last thing you said stops loops of any shape, not only between two agents.
+- Codex still sees the skills in your `~/.agents` folder. It has to ask before it reads one.
 
 **Risks:** an agent finishes without submitting. Remind it once, then mark the task blocked.
-**Fallback:** if a provider can't use Orvyn's tools, accept a structured final message and label that agent limited.
+**Fallback:** not needed. Both providers use Orvyn's tools. If one cannot reach them, the agent stops and says so.
 
 ---
 

@@ -2,7 +2,7 @@
 
 Run Claude Code and Codex agents side by side on one repository. Each agent works in its own Git worktree, you answer their requests in one place, and your own checkout is never touched.
 
-Orvyn is being built in phases. Today it covers sessions, approvals, worktrees and the merge line. Roles, messages between agents and the code graph come next: see [docs/PHASES.md](docs/PHASES.md).
+Orvyn is being built in phases. Today it covers sessions, approvals, worktrees, roles, messages between agents, reviews and the merge line. The code graph comes next: see [docs/PHASES.md](docs/PHASES.md).
 
 ## Run it
 
@@ -23,12 +23,20 @@ Your browser opens. Give Orvyn the folder of a Git repository, then add an agent
 
 Orvyn starts the `claude` and `codex` programs you already have. It never asks for, reads or stores your login. If you are not running it only for yourself, use an API key for Claude.
 
+## Roles, messages and reviews
+
+- **Roles.** Every agent has one. Open **Roles** to edit the templates, copy them or write your own: what it does, which provider and model, whether it may edit files, and which of Orvyn's tools it gets. Saving makes a new version; agents that already started keep theirs.
+- **Messages.** Agents write to each other across providers. A message arrives between turns, marked as information and not as your instruction. After six messages in a row without you, the next one is refused.
+- **Reviews.** When a change is submitted, an agent from the other provider reviews the real diff before the merge line takes it. Every finding must point at a line the diff shows. The author gets the findings and hands in a new version. After two reviews that ask for changes, you decide. Choose the reviewing role, or turn reviews off, under **Roles**.
+
+On the canvas a dashed line means two agents sent messages, and a double line means one reviewed the other. An agent that ends without handing in its work is reminded once, then shown as blocked.
+
 ## The merge line
 
 Git tells you when two agents edited the same line. It says nothing when one agent changes what a function means and another builds on the old meaning. The merge line catches that.
 
 1. Set a check command for the repository, such as `npm test`.
-2. When an agent is done, open its **Changes** and submit them.
+2. When an agent is done, it submits its work. You can also do that under its **Changes**.
 3. Orvyn merges the change onto the landed code in a private worktree and runs your check on the result.
 4. If it passes, you decide whether it lands on `orvyn/integration`. Your own branch never moves.
 5. If it fails, Orvyn also tests each side by itself, shows you which combination broke, and gives the agent the evidence.
@@ -44,10 +52,13 @@ Give one agent "make `cartTotal()` return whole cents and update its callers" an
 ## What to know before you use it
 
 - **A command you allow is not confined.** File edits outside an agent's worktree are refused, but a shell command you allow can reach anything you can. Read it first. Use Orvyn on repositories you trust.
+- **Read-only holds for file edits, not for commands.** Orvyn refuses every file edit of a read-only role. A command you allow for it can still write.
+- Reviews need both providers. With only one, each change waits for you to let it through, unless you turn reviews off.
+- Roles cannot be deleted yet.
 - Agents start from the landed code, or from your last commit if nothing extra has landed. Uncommitted edits are not included.
 - The check command runs code your agents wrote, on your machine, with your access.
 - Checks keep ignored files such as `node_modules` between runs, so a check that trusts old build output can be fooled.
-- Agents don't get your personal tool servers, plugins or settings. They are told to read `CLAUDE.md` or `AGENTS.md`.
+- Agents don't get your personal tool servers, plugins or settings. They are told to read `CLAUDE.md` or `AGENTS.md`. Codex can still see that you have skills in `~/.agents`, and asks before it reads one.
 - If Orvyn closes while agents work, they show as disconnected and nothing runs again by itself. Send a message to continue the same conversation.
 - Stopping an agent is final. Its worktree and branch stay if it changed anything.
 - At most four agents work at once. The rest wait.

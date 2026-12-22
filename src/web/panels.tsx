@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import type { Agent, Approval, Change, LogEvent, Project, Provider, ProviderInfo, State } from '../shared/types.ts';
+import type { Agent, Approval, Change, LogEvent, Project, Provider, ProviderInfo, Role, State } from '../shared/types.ts';
 import type { Label } from './App.tsx';
 import { get, post } from './api.ts';
 
@@ -34,7 +34,7 @@ export function OpenProject({ project, onDone }: { project: Project | null; onDo
   );
 }
 
-const NAMES: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex' };
+export const NAMES: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex' };
 
 export function NewAgent({ onDone }: { onDone(id: string): void }) {
   const [providers, setProviders] = useState<ProviderInfo[] | null>(null);
@@ -42,21 +42,33 @@ export function NewAgent({ onDone }: { onDone(id: string): void }) {
   const [provider, setProvider] = useState<Provider>('claude');
   const [model, setModel] = useState('');
   const [task, setTask] = useState('');
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [roleId, setRoleId] = useState('worker');
   const { busy, run, error } = useAction();
   const checking = useAction();
   const check = () => checking.run(async () => {
-    const [found, now] = await Promise.all([get<ProviderInfo[]>('providers'), get<State>('state')]);
+    const [found, now, r] = await Promise.all([get<ProviderInfo[]>('providers'), get<State>('state'), get<{ roles: Role[] }>('roles')]);
+    setRoles(r.roles);
     setProviders(found); setState(now);
     if (found.find((p) => p.provider === provider)?.problem) setProvider(found.find((p) => !p.problem)?.provider ?? provider);
   });
   useEffect(() => { void check(); }, []);
+  const role = roles.find((r) => r.id === roleId);
+  const choose = (id: string) => {
+    const next = roles.find((r) => r.id === id);
+    setRoleId(id);
+    if (next?.provider) setProvider(next.provider);
+    setModel(next?.model ?? '');
+  };
   const info = providers?.find((p) => p.provider === provider);
   const chosen = info?.models.find((m) => m.id === model)?.id ?? info?.models[0]?.id ?? '';
-  const submit = (e: FormEvent) => { e.preventDefault(); void run(async () => onDone((await post<{ id: string }>('agents', { provider, model: chosen, task })).id)); };
+  const submit = (e: FormEvent) => { e.preventDefault(); void run(async () => onDone((await post<{ id: string }>('agents', { provider, model: chosen, task, role: roleId })).id)); };
   return (
     <form className="scroll" onSubmit={submit}>
       <h2>Add agent</h2>
       <label>Task<textarea value={task} onChange={(e) => setTask(e.target.value)} rows={6} autoFocus placeholder="Say what should be different when it is done." /></label>
+      <label>Role<select value={roleId} onChange={(e) => choose(e.target.value)}>{roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
+        {role && <small>{role.access === 'read' ? 'Read-only: its file edits are refused. A command you allow can still change files.' : 'May edit files in its own worktree.'}</small>}</label>
       <fieldset><legend>Provider</legend>
         {(['claude', 'codex'] as const).map((p) => <label key={p} className="choice"><input type="radio" name="provider" checked={provider === p} onChange={() => setProvider(p)} />{NAMES[p]}</label>)}
       </fieldset>
@@ -75,15 +87,15 @@ export function NewAgent({ onDone }: { onDone(id: string): void }) {
 
 const KIND = { command: 'wants to run', files: 'wants to change', tool: 'wants to use' };
 
-export function ApprovalCard({ approval: p, name }: { approval: Approval; name?: string }) {
+export function ApprovalCard({ approval: p, agent }: { approval: Approval; agent?: Agent }) {
   const { busy, run, error } = useAction();
   const decide = (allow: boolean) => run(() => post(`approvals/${p.id}`, { allow }));
   return (
     <article className="approval">
-      <p><strong>{name}</strong> {KIND[p.kind]}</p>
+      <p><strong>{agent?.name}</strong> {KIND[p.kind]}</p>
       <pre>{p.action}</pre>
       {p.reason && <p>Its reason: {p.reason}</p>}
-      <p className="muted">In <span className="code">{p.cwd}</span>{p.kind === 'command' && <>, but if you allow it, it can reach anything on your Mac that you can.</>}</p>
+      <p className="muted">In <span className="code">{p.cwd}</span>{p.kind === 'command' && <>, but if you allow it, it can reach anything on your Mac that you can.{agent?.access === 'read' && ' Its role is read-only, but that does not hold for a command you allow.'}</>}</p>
       {error}
       <div className="row"><button disabled={busy} onClick={() => decide(false)}>Decline</button><button className="needs" disabled={busy} onClick={() => decide(true)}>Allow once</button></div>
     </article>
@@ -93,7 +105,9 @@ export function ApprovalCard({ approval: p, name }: { approval: Approval; name?:
 function Entry({ e }: { e: LogEvent }) {
   const d = e.data;
   switch (e.type) {
-    case 'user': return <div className="entry you"><span className="muted">{d.from ?? 'You'}</span><p>{d.text}</p></div>;
+    case 'user': return <div className="entry you"><span className="muted">{d.from ?? 'You'}{d.fromId && `, ${d.kind} ${d.id}${d.replyTo ? `, answering ${d.replyTo}` : ''}`}</span><p>{d.text}</p></div>;
+    case 'message': return <div className="entry you"><span className="muted">To {d.to}, {d.kind} {d.id}{d.replyTo && `, answering ${d.replyTo}`}</span><p>{d.text}</p></div>;
+    case 'review': return d.verdict ? <div className="entry you"><span className="muted">{d.verdict === 'approved' ? 'Approved' : 'Asked for changes in'} #{d.change} by {d.to}</span><p>{d.text}</p></div> : <p className="entry muted">Reviewing #{d.change} by {d.to}</p>;
     case 'text': return <p className="entry said">{d.text}</p>;
     // Starting, continuing and asking are already visible as what happens next.
     case 'status': return d.detail && d.detail !== 'Needs your approval' && !(d.from && ['queued', 'running'].includes(d.to)) ? <p className="entry muted">{d.detail}</p> : null;
@@ -104,7 +118,7 @@ function Entry({ e }: { e: LogEvent }) {
         <pre>{d.output || 'No output.'}</pre>
       </details>
     );
-    case 'change': return d.state && d.state !== 'validating' ? <p className="entry muted">Change #{d.id} {d.state}{d.detail && `: ${d.detail}`}</p> : null;
+    case 'change': return !d.state && d.review ? <p className="entry muted">Change #{d.id}: {d.detail}</p> : d.state && d.state !== 'validating' ? <p className="entry muted">Change #{d.id} {d.state}{d.detail && `: ${d.detail}`}</p> : null;
     default: return null;
   }
 }
@@ -140,7 +154,7 @@ export function Inspector({ agent, label, approvals, changes, live, typing }: { 
     <>
       <section className="head">
         <h2>{agent.name} <span className="status" data-tone={label.tone}>{label.text}</span></h2>
-        <p className="muted">{agent.model} on <span className="code">{agent.branch}</span></p>
+        <p className="muted">{agent.role} version {agent.roleVersion}{agent.access === 'read' && ', read-only'}. {agent.model} on <span className="code">{agent.branch}</span></p>
         <p className="muted">{agent.usage ? `${count(agent.usage.input)} tokens in (${count(agent.usage.cached)} from cache), ${count(agent.usage.output)} out` : 'No token usage reported yet'}</p>
         <div className="row">
           <button aria-pressed={tab === 'activity'} className="tab" onClick={() => setTab('activity')}>Activity</button>
@@ -155,7 +169,7 @@ export function Inspector({ agent, label, approvals, changes, live, typing }: { 
           {loading.error}
           {collapse(events).map((e) => <Entry key={e.id} e={e} />)}
           {typing && <p className="entry said">{typing}</p>}
-          {approvals.map((p) => <ApprovalCard key={p.id} approval={p} name={agent.name} />)}
+          {approvals.map((p) => <ApprovalCard key={p.id} approval={p} agent={agent} />)}
         </div>
       )}
       {error}
@@ -181,7 +195,8 @@ function Changes({ agent, busy, submitted }: { agent: Agent; busy: boolean; subm
     <div className="scroll">
       {loading.error}
       {diff === '' && <p className="muted">No changes yet.</p>}
-      {diff && <form className="submit" onSubmit={submit}>
+      {diff && agent.access === 'read' && <p className="muted">A read-only role cannot submit changes. A command you allowed must have written these.</p>}
+      {diff && agent.access === 'write' && <form className="submit" onSubmit={submit}>
         <label>What this change does<input value={summary} onChange={(e) => setSummary(e.target.value)} /></label>
         {submitting.error}
         <div className="row"><button className="primary" disabled={busy || submitting.busy || !summary.trim()}>{submitted ? 'Submit again' : 'Submit to merge line'}</button>

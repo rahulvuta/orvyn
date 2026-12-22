@@ -11,8 +11,8 @@ type Msg = any;
 const REPLY_LIMIT = 30_000;
 
 /** One `codex app-server` process, speaking JSON-RPC over stdio. */
-async function connect(on: { notice(m: Msg): void; ask(m: Msg): Promise<Msg>; exit(reason: string): void }) {
-  const child = spawn('codex', ['app-server', '--disable', 'plugins', '--disable', 'apps'], { stdio: ['pipe', 'pipe', 'ignore'] });
+async function connect(on: { notice(m: Msg): void; ask(m: Msg): Promise<Msg>; exit(reason: string): void }, token = '') {
+  const child = spawn('codex', ['app-server', '--disable', 'plugins', '--disable', 'apps'], { stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, ORVYN_AGENT_TOKEN: token } });
   const pending = new Map<number, { ok(v: Msg): void; fail(e: Error): void }>();
   let nextId = 0;
   let ended = false;
@@ -95,7 +95,12 @@ export const codex: Adapter = {
       notice({ method, params }) {
         if (params?.threadId !== undefined && params.threadId !== threadId) return;
         // Fail closed: personal tool servers must never reach an agent.
-        if (method === 'mcpServer/startupStatus/updated') { if (params.status === 'ready') { c.close(); o.onEvent({ type: 'closed', reason: `Stopped: Codex loaded the tool server ${params.name}, which Orvyn did not allow.` }); } }
+        if (method === 'mcpServer/startupStatus/updated') { 
+          const ours = o.mcp && params.name === 'orvyn';
+          const reason = !ours && params.status === 'ready' ? `Stopped: Codex loaded the tool server ${params.name}, which Orvyn did not allow.`
+            : ours && params.status === 'failed' ? "Stopped: Codex could not reach Orvyn's tools." : '';
+          if (reason) { c.close(); o.onEvent({ type: 'closed', reason }); }
+        }
         else if (method === 'turn/started') turnId = params.turn.id;
         else if (method === 'item/agentMessage/delta') o.onEvent({ type: 'delta', text: params.delta });
         else if (method === 'thread/tokenUsage/updated') {
@@ -129,20 +134,25 @@ export const codex: Adapter = {
           // Same rule as Claude: edits inside the worktree are the job, edits outside never happen.
           const changes = edits.get(params.itemId) ?? [];
           const paths = changes.flatMap((e) => [e.path, e.kind.move_path].filter(Boolean));
-          return { decision: !params.grantRoot && paths.length > 0 && paths.every((p) => writesInside(o.cwd, p)) ? 'accept' : 'decline' };
+          return { decision: o.access === 'write' && !params.grantRoot && paths.length > 0 && paths.every((p) => writesInside(o.cwd, p)) ? 'accept' : 'decline' };
         }
         if (method === 'item/permissions/requestApproval') return { permissions: {}, scope: 'turn' };
-        if (method === 'mcpServer/elicitation/request') return { action: 'decline', content: null, _meta: null };
+        if (method === 'mcpServer/elicitation/request') {
+          // Codex asks before every tool call. Only Orvyn's own server is trusted: it checks the role itself.
+          const ours = o.mcp && params.serverName === 'orvyn';
+          return { action: ours ? 'accept' : 'decline', content: ours ? {} : null, _meta: null };
+        }
         throw new Error('Orvyn does not support this request.');
       },
-    });
+    }, o.mcp?.token);
 
     try {
       // Codex does not keep these with the thread, so both start and resume must send them.
       const { config: current } = await c.request('config/read', { includeLayers: false });
       const config: Msg = {};
       for (const name of Object.keys(current.mcp_servers ?? {})) config[`mcp_servers.${name}.enabled`] = false;
-      const settings = { cwd: o.cwd, model: o.model, approvalPolicy: 'untrusted', approvalsReviewer: 'user', sandbox: 'workspace-write', developerInstructions: INSTRUCTIONS, config };
+      if (o.mcp) { delete config['mcp_servers.orvyn.enabled']; config['mcp_servers.orvyn'] = { url: o.mcp.url, bearer_token_env_var: 'ORVYN_AGENT_TOKEN' }; }
+      const settings = { cwd: o.cwd, model: o.model, approvalPolicy: 'untrusted', approvalsReviewer: 'user', sandbox: o.access === 'read' ? 'read-only' : 'workspace-write', developerInstructions: `${INSTRUCTIONS}\n\n${o.instructions}`, config };
       const { thread } = await c.request(o.resumeId ? 'thread/resume' : 'thread/start', o.resumeId ? { threadId: o.resumeId, ...settings } : settings);
       threadId = thread.id;
       o.onEvent({ type: 'session', id: threadId });

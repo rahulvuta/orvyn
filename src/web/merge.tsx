@@ -3,10 +3,11 @@ import type { Agent, Change, CheckResult, State, Validation } from '../shared/ty
 import type { Label } from './App.tsx';
 import { get, post } from './api.ts';
 import { Diff, useAction } from './panels.tsx';
+import { ReviewActions, Reviews } from './review.tsx';
 
 export function changeLabel(c: Change): Label {
   switch (c.state) {
-    case 'submitted': return c.review === 'pending' ? { text: 'In review', tone: 'working' } : c.review === 'changes_requested' ? { text: 'Changes requested', tone: 'bad' } : { text: 'In line', tone: 'idle' };
+    case 'submitted': return c.review === 'pending' ? { text: 'In review', tone: 'working' } : c.review === 'stuck' ? { text: 'Review needs you', tone: 'needs' } : c.review === 'changes_requested' ? { text: 'Changes requested', tone: 'bad' } : { text: 'In line', tone: 'idle' };
     case 'validating': return { text: 'Testing', tone: 'working' };
     case 'awaiting': return { text: 'Ready to land', tone: 'needs' };
     case 'blocked': return { text: 'Blocked', tone: 'bad' };
@@ -57,14 +58,14 @@ export function LandCard({ change: c, onOpen }: { change: Change; onOpen(): void
     <article className="approval">
       <p><strong>#{c.id}</strong> is ready to land</p>
       <p>{c.summary}</p>
-      <p className="muted">{c.detail}. Landing moves <span className="code">orvyn/integration</span>, not your own branch.</p>
+      <p className="muted">{c.review === 'approved' ? 'An agent from the other provider approved it.' : 'No agent approved it.'} {c.detail}. Landing moves <span className="code">orvyn/integration</span>, not your own branch.</p>
       {error}
       <div className="row"><button onClick={onOpen}>See the change</button><button className="needs" disabled={busy} onClick={() => run(() => post(`changes/${c.id}/land`))}>Land it</button></div>
     </article>
   );
 }
 
-export function ChangePanel({ change: c, agent }: { change: Change; agent?: Agent }) {
+export function ChangePanel({ change: c, agent, agents }: { change: Change; agent?: Agent; agents: Agent[] }) {
   const [found, setFound] = useState<{ validation: Validation | null; diff: string } | null>(null);
   const loading = useAction();
   const { busy, run, error } = useAction();
@@ -85,10 +86,12 @@ export function ChangePanel({ change: c, agent }: { change: Change; agent?: Agen
           {c.state === 'blocked' && v && !v.sentAt && agent?.status !== 'canceled' && <button className="primary" disabled={busy} onClick={() => act('send')}>Send to {agent?.name}</button>}
           {['submitted', 'validating', 'awaiting', 'blocked'].includes(c.state) && <button disabled={busy} onClick={() => act('cancel')}>Cancel change</button>}
         </div>
+        <ReviewActions change={c} author={agent?.name} />
         {error}
       </section>
       <div className="scroll">
         {loading.error}
+        <Reviews change={c} agents={agents} />
         {v?.sentAt && c.state === 'blocked' && <p className="muted">{agent?.name} has this evidence and the landed code. Submit its work again when it is done.</p>}
         {v && v.conflicts.length > 0 && <div><h3>Git could not merge</h3>{v.conflicts.map((f) => <p key={f} className="code">{f}</p>)}</div>}
         {v?.together && <table><tbody>{rows.filter(([, r]) => r).map(([name, r]) => { const t = result(r); return <tr key={name}><th scope="row">{name}</th><td><span className="status" data-tone={t.tone}>{t.text}</span></td></tr>; })}</tbody></table>}

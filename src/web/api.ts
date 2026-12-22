@@ -45,6 +45,7 @@ export function useOrvyn() {
         setState((old) => old && {
           ...old, agents: upsert(old.agents, agent),
           approvals: approval ? upsert<Approval>(old.approvals, approval).filter((a) => a.state === 'pending') : old.approvals,
+          links: (event.type === 'message' || event.type === 'review') && !old.links.some((l) => l.from === agent.id && l.to === event.data.toId && l.kind === event.type) ? [...old.links, { from: agent.id, to: event.data.toId, kind: event.type }] : old.links,
           changes: change ? upsert(old.changes, change).filter((c) => c.state !== 'replaced') : old.changes,
         });
       };
