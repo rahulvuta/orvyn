@@ -41,6 +41,8 @@ export function openDb(file: string) {
       type TEXT NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS events_by_agent ON events(agent, id);
+    CREATE INDEX IF NOT EXISTS events_by_type ON events(type, id);
+    CREATE INDEX IF NOT EXISTS events_by_tool ON events(agent, data ->> 'id') WHERE type = 'tool';
   `);
   // Data made by an earlier version of Orvyn.
   const add = (table: string, column: string, type: string) => {

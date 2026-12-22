@@ -163,3 +163,7 @@ button[aria-pressed=true]:not(.tab) { border-color: var(--ink); font-weight: 600
 .box[data-mark=affected] { border: 2px solid var(--working); background: var(--working-bg); }
 .mark { font-size: 11px; font-weight: 600; margin-right: 6px; }
 .box[data-mark=changed] .mark { color: var(--needs); } .box[data-mark=affected] .mark { color: var(--working); }
+.filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .filters label { min-width: 0; } .filters label:last-child { grid-column: 1 / -1; }
+.activity { list-style: none; margin: 0; padding: 0; }
+.activity li { border-top: 1px solid var(--line); padding: 3px 0; }
+.activity time { font-size: 12px; }
