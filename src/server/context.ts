@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { byName, type AgentPack, type GraphNode, type Pack, type PackItem } from '../shared/graph.ts';
 import { redact, UserError, type Engine } from './engine.ts';
 import { wordsOf, type Graph } from './graph.ts';
+import { FOLDER, readFolder } from './folder.ts';
 import type { Route } from './http.ts';
 
 const BUDGET = 4000;
@@ -73,7 +74,8 @@ export async function getContext({ graph, db }: Db, o: { task: string; scope?: s
       around.set(l.node.id, a);
     }
     const notes = db.prepare('SELECT * FROM notes WHERE project = ? ORDER BY id DESC LIMIT 100').all(project) as Note[];
-    return { revision, scoped, matches, around: [...around.values()].sort((a, b) => a.rank - b.rank || b.reasons.length - a.reasons.length || (a.node.id < b.node.id ? -1 : 1)).slice(0, MAX_AROUND), notes };
+    const folder = readFolder(project), written = folder.notes.map((n) => ({ ...n, about: paths.find((p) => `${n.title}\n${n.body}`.includes(p)) }));
+    return { revision, scoped, matches, around: [...around.values()].sort((a, b) => a.rank - b.rank || b.reasons.length - a.reasons.length || (a.node.id < b.node.id ? -1 : 1)).slice(0, MAX_AROUND), notes, written };
   });
   const { revision, scoped, matches, around } = found;
 
@@ -98,6 +100,10 @@ export async function getContext({ graph, db }: Db, o: { task: string; scope?: s
     if (text) candidates.push({ kind: 'rule', name: file, file, line: 1, endLine: bodies.get(file)!.length, reason: 'Project rules', forms: [text, `${text.slice(0, 1200)}\n(cut here, read the file)`] });
   }
   const files = new Set(candidates.map((c) => c.file));
+  for (const n of found.written) {
+    const about = n.about && files.has(n.about) ? n.about : '', seen = wordsIn(`${n.title} ${n.body}`);
+    if (about || terms.some((t) => seen.has(t))) candidates.push({ kind: 'note', name: n.title, file: about, line: 0, endLine: 0, reason: `${about ? `About ${about}` : 'Matches the task'}. The user wrote it in ${FOLDER}/notes.md`, forms: [n.body, n.body.slice(0, 1200)] });
+  }
   for (const n of found.notes) {
     const refs = JSON.parse(n.refs) as string[];
     const about = refs.map((r) => r.split('#')[0]).find((f) => files.has(f));
@@ -147,7 +153,7 @@ export function giveContext({ engine, graph, db }: Db & { engine: Engine }) {
       else if (status.state !== 'ready') given.problem = status.detail || 'There is no code graph yet.';
       else if (status.revision !== agent.base) given.problem = 'It starts from a different version than the landed code, which is what the graph describes.';
       else {
-        const pack = await getContext({ graph, db }, { task: agent.task });
+        const pack = await getContext({ graph, db }, { task: agent.task, budget: readFolder(engine.project()!.path).contextTokens ?? undefined });
         if (pack.items.length) given.pack = pack; else given.problem = 'Nothing in the code matched its task.';
       }
     } catch (e) { given.problem = (e as Error).message; }

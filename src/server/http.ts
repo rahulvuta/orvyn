@@ -8,6 +8,7 @@ import { extname, join } from 'node:path';
 import type { LiveMessage, Provider, ProviderInfo } from '../shared/types.ts';
 import type { Adapter } from './adapters/adapter.ts';
 import { UserError, type Engine } from './engine.ts';
+import type { Guests } from './guests.ts';
 import type { Team } from './team.ts';
 
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
@@ -36,7 +37,7 @@ export type Route = (method: string, path: string[], body: Record<string, any>) 
  * Only this machine's browser, holding this launch's key, may talk to the service.
  * The key arrives once in the opening link and is kept in a cookie scripts cannot read.
  */
-export function createServer(o: { engine: Engine; adapters: Record<Provider, Adapter>; key: string; port: () => number; web: string; routes?: Route[]; team?: Team }) {
+export function createServer(o: { engine: Engine; adapters: Record<Provider, Adapter>; key: string; port: () => number; web: string; routes?: Route[]; team?: Team; guests?: Guests }) {
   const { engine } = o;
   const lookup = sessionLibrary(engine);
   const files = new Map<string, Buffer>();
@@ -150,6 +151,8 @@ export function createServer(o: { engine: Engine; adapters: Record<Provider, Ada
         // For agents, not browsers: they prove who they are with a token, and never send an Origin.
         if (origin) return json(403, { error: 'Requests from websites are refused.' });
         if (req.method !== 'POST') return json(405, { error: 'Use POST.' });
+        const guest = o.guests?.caller(req.headers.authorization);
+        if (guest) return await o.guests!.handle(guest, req, res, await readJson(req));
         const caller = o.team.mcp.caller(req.headers.authorization);
         if (!caller) return json(401, { error: 'This token is not valid.' });
         return await o.team.mcp.handle(caller, req, res, await readJson(req));

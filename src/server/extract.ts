@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { posix } from 'node:path';
 import { Project, ts } from 'ts-morph';
+import { isIgnored, type Folder } from './folder.ts';
 import type { EdgeKind, GraphEdge, GraphNode, NodeKind, Wire } from '../shared/graph.ts';
 import { isPython, readPython } from './python.ts';
 import { join, wiring, type InlineRoute } from './wires.ts';
@@ -16,7 +17,7 @@ export type Parsed = Map<string, ts.SourceFile>;
 /** The code of one commit. The compiler reads only the files it is asked about and what those import. */
 export type Loaded = { source(path: string): ts.SourceFile | undefined; program(paths: Iterable<string>, options?: ts.CompilerOptions, extra?: ts.SourceFile): ts.Program };
 export type Progress = { done: number; total: number; file: string };
-type Input = { repo: string; commit: string; known: Record<string, Known> | null; parsed?: Parsed };
+type Input = { repo: string; commit: string; known: Record<string, Known> | null; parsed?: Parsed; folder?: Folder };
 
 const CODE = /\.[cm]?[jt]sx?$/;
 const SKIP = /(^|\/)(node_modules|bower_components|generated|__generated__|\.[^/]+)\/|(^|\/)\.env|[.-](generated|gen|min|bundle)\.[cm]?[jt]sx?$/i;
@@ -97,8 +98,9 @@ const importsOf = (sf: ts.SourceFile) => ((sf as { imports?: readonly ts.StringL
  * Finds what the code declares and how it connects. The TypeScript compiler decides every link;
  * what it cannot follow is kept as unresolved. Given what is `known`, only affected files are read again.
  */
-export function extract({ repo, commit, known, parsed = new Map() }: Input, onProgress: (p: Progress) => void = () => {}): Extraction {
+export function extract({ repo, commit, known, parsed = new Map(), folder }: Input, onProgress: (p: Progress) => void = () => {}): Extraction {
   const { tree, texts } = readCommit(repo, commit);
+  if (folder?.ignore.length) for (const p of texts.keys()) if (isIgnored(folder, p)) texts.delete(p);
   const code = [...texts.keys()].filter((p) => CODE.test(p) && !GENERATED.test(texts.get(p)!.slice(0, 600))).sort();
   const indexed = new Set(code);
   const resolve = resolver(tree, texts, indexed);

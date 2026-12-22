@@ -69,24 +69,27 @@ export class Mcp {
     return authorization.startsWith('Bearer ') ? this.tokens.get(hash(authorization.slice(7))) : undefined;
   }
 
-  /** Each request gets its own server holding only the caller's tools, so the role is checked on every call. */
-  async handle(agentId: string, req: IncomingMessage, res: ServerResponse, body: unknown) {
-    const server = new McpServer({ name: 'orvyn', version: '0.0.0' });
-    for (const name of this.allowed(this.engine.agent(agentId))) {
-      const { description, input, run } = this.tools[name];
-      server.registerTool(name, { description, inputSchema: input }, async (args) => {
-        try {
-          if (!this.engine.working(agentId)) throw new UserError('Your turn is over. Tools only work during a turn.');
-          return { content: [{ type: 'text', text: await run(this.engine.agent(agentId), args) }] };
-        } catch (e) {
-          if (!(e instanceof UserError)) console.error(e);
-          return { isError: true, content: [{ type: 'text', text: e instanceof UserError ? e.message : 'Something broke inside Orvyn. Report it as a blocker.' }] };
-        }
-      });
-    }
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-    res.on('close', () => { void transport.close(); void server.close(); });
-    await server.connect(transport);
-    await transport.handleRequest(req, res, body);
+  /** The role is checked on every call, as each request gets only the caller's tools. */
+  handle(agentId: string, req: IncomingMessage, res: ServerResponse, body: unknown) {
+    const tools = Object.fromEntries(this.allowed(this.engine.agent(agentId)).map((t) => [t, this.tools[t]]));
+    return serve(tools, (t, args) => {
+      if (!this.engine.working(agentId)) throw new UserError('Your turn is over. Tools only work during a turn.');
+      return t.run(this.engine.agent(agentId), args);
+    }, req, res, body);
   }
+}
+
+/** Answers one request with a server of its own that holds only these tools. */
+export async function serve(tools: Record<string, Tool>, run: (t: Tool, args: object) => Promise<string> | string, req: IncomingMessage, res: ServerResponse, body: unknown) {
+  const server = new McpServer({ name: 'orvyn', version: '0.0.0' });
+  for (const [name, t] of Object.entries(tools)) server.registerTool(name, { description: t.description, inputSchema: t.input }, async (args) => {
+    try { return { content: [{ type: 'text', text: await run(t, args) }] }; } catch (e) {
+      if (!(e instanceof UserError)) console.error(e);
+      return { isError: true, content: [{ type: 'text', text: e instanceof UserError ? e.message : 'Something broke inside Orvyn. Report it as a blocker.' }] };
+    }
+  });
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+  res.on('close', () => { void transport.close(); void server.close(); });
+  await server.connect(transport);
+  await transport.handleRequest(req, res, body);
 }

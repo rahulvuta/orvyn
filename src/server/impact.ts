@@ -1,6 +1,7 @@
 import { byName, shortName, type EdgeKind, type GraphEdge, type GraphNode, type Wire } from '../shared/graph.ts';
 import type { Affected, Break, Impact, SymbolChange, Use } from '../shared/impact.ts';
 import { extract, gitText, type FileFacts, type Parsed } from './extract.ts';
+import { handMade, isRemoved, readFolder } from './folder.ts';
 import { openGraph, storedFacts } from './graph.ts';
 import { assigned, statements } from './python.ts';
 import { newErrors, type Code } from './typecheck.ts';
@@ -88,15 +89,19 @@ function dependents(changes: SymbolChange[], codes: Pick<Code, 'facts' | 'wired'
 
 /** Reads commits of one repository, each as what differs from the stored graph, if there is one in the file `graph`. */
 function reader(repo: string, graph?: string) {
-  const parsed: Parsed = new Map(), read = new Map<string, Code>();
+  const parsed: Parsed = new Map(), read = new Map<string, Code>(), folder = readFolder(repo);
   let known: Record<string, FileFacts> | null = null;
   if (graph) { const db = openGraph(graph); try { known = storedFacts(db, repo); } finally { db.close(); } }
   return (commit: string): Code => {
     if (!read.has(commit)) {
-      const { changed, removed, wired, code } = extract({ repo, commit, known, parsed });
+      const { changed, removed, wired, code } = extract({ repo, commit, known, parsed, folder });
       const gone = new Set(removed), facts = { ...known, ...changed };
       known ??= facts;
-      read.set(commit, { commit, wired, code, facts: new Map(Object.entries(facts).filter(([p]) => !gone.has(p)).sort(([a], [b]) => (a < b ? -1 : 1))) });
+      const all: Facts = new Map(Object.entries(facts).filter(([p]) => !gone.has(p)).sort(([a], [b]) => (a < b ? -1 : 1)));
+      const kept = <T extends GraphEdge>(edges: T[]) => (folder.remove.length ? edges.filter((e) => !isRemoved(folder, e.from, e.to)) : edges);
+      if (folder.remove.length) for (const [p, f] of all) all.set(p, { ...f, edges: kept(f.edges) });
+      const node = (id: string) => all.get(id.split('#')[0])?.nodes.find((n) => n.id === id);
+      read.set(commit, { commit, code, facts: all, wired: [...kept(wired), ...handMade(folder, node)] });
     }
     return read.get(commit)!;
   };

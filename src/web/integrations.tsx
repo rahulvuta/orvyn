@@ -1,10 +1,11 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { Bell, GitBranch, Plus, Server as ServerIcon } from 'lucide-react';
+import { Bell, GitBranch, Plus, Server as ServerIcon, SquareTerminal } from 'lucide-react';
 import type { ListedServer } from '../shared/outside.ts';
 import type { Project, Provider, ProviderInfo, Role } from '../shared/types.ts';
 import { get } from './api.ts';
 import { Brand, HUES } from './brand.tsx';
 import { GitHubView, useGitHub } from './github.tsx';
+import { GuestSessions } from './guests.tsx';
 import { Alerts, permission } from './notify.tsx';
 import { Add, Server } from './outside.tsx';
 import { NAMES, useAction } from './panels.tsx';
@@ -65,6 +66,7 @@ export function Integrations({
   const [servers, setServers] = useState<ListedServer[] | null>(null);
   const [roles, setRoles] = useState<Role[]>([]);
   const [alerts, setAlerts] = useState(permission);
+  const [guests, setGuests] = useState<boolean | null>(null);
   const github = useGitHub();
   const detect = useAction();
   const tools = useAction();
@@ -114,6 +116,14 @@ export function Integrations({
               about: 'Google’s coding agent',
               tone: 'idle',
               status: 'Not supported yet',
+            })}
+            {card('guests', {
+              hue: '#ff9d5c',
+              logo: <SquareTerminal />,
+              name: 'Your own sessions',
+              about: 'The code graph in the terminal and the desktop apps',
+              tone: guests ? 'done' : 'idle',
+              status: guests ? 'Connected' : guests === null ? 'Set up' : 'Not connected',
             })}
           </div>
         </section>
@@ -213,6 +223,12 @@ export function Integrations({
           <>
             <Heading hue="#4d8dff" logo={<Brand name="gemini" />} title="Gemini CLI" about="Not supported yet" />
             <p>Orvyn can run Claude Code and Codex. It cannot start, approve or follow a Gemini agent.</p>
+          </>
+        )}
+        {selected === 'guests' && (
+          <>
+            <Heading hue="#ff9d5c" logo={<SquareTerminal />} title="Your own sessions" about="Claude Code and Codex outside Orvyn" />
+            <GuestSessions onChange={setGuests} />
           </>
         )}
         {selected === 'github' && (

@@ -140,6 +140,18 @@ There you can add an MCP server by hand, test it, and grant it to roles. Orvyn n
 
 A server runs with your full access, even for a read-only role. Orvyn asks you before each tool call, but Codex can read a server's resources without asking. Keys stay in your environment: Orvyn stores only their names.
 
+## Your own sessions, and corrections to the graph
+
+**Integrations > Your own sessions** lets the Claude Code and Codex sessions you start yourself ask the graph of the open project. It lists every step with the exact text it would add to `CLAUDE.md` and `AGENTS.md` and the exact command it would run, and does only what you tick. These sessions can only read: they find code, see what depends on it and get context for a task. The access token stays in Orvyn's data folder, and **Disconnect** ends it at once. Orvyn must be running with that project open, otherwise the session is told to go on without it.
+
+A project can hold a folder named `.orvyn`, which you can commit to share:
+
+- `settings.json`: files and folders the graph leaves out, and how much context an agent gets.
+- `links.json`: links you add to the graph or remove from it, for what it cannot see or gets wrong. They override it.
+- `notes.md`: what every agent should know. An agent gets a note when it fits its task.
+
+Orvyn reads the folder as it is on your disk, and picks up a change the next time the graph is asked. The graph itself is not in it, because it changes with every commit.
+
 ## What to know before you use it
 
 - **A command you allow is not confined.** File edits outside an agent's worktree are refused, but a shell command you allow can reach anything you can. Read it first. Use Orvyn on repositories you trust.

@@ -13,6 +13,7 @@ import { openDb } from '../src/server/db.ts';
 import { Engine } from '../src/server/engine.ts';
 import { Graph } from '../src/server/graph.ts';
 import { graphTools } from '../src/server/graph-tools.ts';
+import { Guests } from '../src/server/guests.ts';
 import { createServer } from '../src/server/http.ts';
 import { Impacts } from '../src/server/impacts.ts';
 import { Queue } from '../src/server/queue.ts';
@@ -34,7 +35,7 @@ after(() => { for (const s of servers) { s.closeAllConnections(); s.close(); } }
 export const newShop = () => { const path = join(realpathSync(mkdtempSync(join(tmpdir(), 'orvyn-shop-'))), 'shop'); execFileSync(join(import.meta.dirname, '../demo/new-shop.sh'), [path]); return path; };
 
 /** The whole service with scripted providers. Tools are called over HTTP, as a real agent does. */
-export async function setup(o: { patience?: number; reviews?: boolean; check?: string; shop?: boolean; impact?: boolean; /** The real adapters, which find the programs in test/bin if those come first on PATH. */ adapters?: boolean } = {}) {
+export async function setup(o: { patience?: number; reviews?: boolean; check?: string; shop?: boolean; impact?: boolean; /** The real adapters, which find the programs in test/bin if those come first on PATH. */ adapters?: boolean; /** Stands in for running claude and codex when connecting outside sessions. */ cli?: (command: string, args: string[]) => Promise<string> } = {}) {
   const repo = o.shop ? newShop() : realpathSync(tempRepo({ 'a.ts': 'one\ntwo\nthree\n', 'gone.ts': 'old\n' }));
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'orvyn-home-')));
   const db = openDb(join(home, 'orvyn.db'));
@@ -58,7 +59,8 @@ export async function setup(o: { patience?: number; reviews?: boolean; check?: s
     return { engine, team, queue, graph, impacts };
   };
   const { engine, team, queue, graph, impacts } = start();
-  const server = createServer({ engine, adapters, key: 'k', port: () => port, web: join(home, 'none'), team, routes: [...team.routes, usageRoutes({ engine, db, adapters })] });
+  const guests = new Guests({ engine, db, home, url, tools: graphTools({ graph, db }), run: o.cli ?? (async () => { throw Object.assign(new Error('not installed'), { code: 'ENOENT' }); }) });
+  const server = createServer({ engine, adapters, key: 'k', port: () => port, web: join(home, 'none'), team, guests, routes: [...team.routes, guests.routes, usageRoutes({ engine, db, adapters })] });
   servers.push(server);
   await new Promise<void>((ok) => server.listen(port, '127.0.0.1', ok));
   if (!o.reviews) await team.reviews.routes('POST', ['reviewer'], { role: null });
@@ -90,5 +92,5 @@ export async function setup(o: { patience?: number; reviews?: boolean; check?: s
   const write = (id: string, body: string, file = 'a.ts') => writeFileSync(join(engine.agent(id).worktree!, file), body);
   const change = async () => (await engine.state()).changes.at(-1)!;
   const reviewerOf = async () => { await until('a reviewer', () => engine.agents().some((a) => a.role === 'Reviewer')); const id = engine.agents().find((a) => a.role === 'Reviewer')!.id; await heard(id, 1); return id; };
-  return { repo, db, engine, team, queue, graph, impacts, start, url, port: () => port, fakes, add, call, connect, token, write, finish, sent, heard, status, session, change, reviewerOf };
+  return { repo, home, server, guests, db, engine, team, queue, graph, impacts, start, url, port: () => port, fakes, add, call, connect, token, write, finish, sent, heard, status, session, change, reviewerOf };
 }

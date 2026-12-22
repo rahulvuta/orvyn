@@ -4,6 +4,7 @@ import type { FileUsers, EdgeKind, Found, GraphNode, GraphStatus, Link, NodeDeta
 import type { Impact } from '../shared/impact.ts';
 import { UserError, type Engine } from './engine.ts';
 import type { FileFacts, Progress } from './extract.ts';
+import { markOf, readFolder } from './folder.ts';
 import type { Route } from './http.ts';
 import { git, target } from './worktrees.ts';
 
@@ -25,7 +26,7 @@ export function storedFacts(db: DatabaseSync, project: string): Record<string, F
     const facts: Record<string, FileFacts> = {};
     for (const f of all('SELECT * FROM graph_files WHERE project = ? ORDER BY path')) facts[f.path] = { hash: f.hash, deps: f.deps, global: !!f.global, wires: JSON.parse(f.wires), nodes: [], edges: [] };
     for (const n of all('SELECT * FROM graph_nodes WHERE project = ? ORDER BY n')) facts[n.file].nodes.push(toNode(n));
-    for (const e of all("SELECT * FROM graph_edges WHERE project = ? AND kind NOT IN ('requests', 'listens') ORDER BY rowid")) facts[e.file].edges.push({ from: e.from_id, to: e.to_id, toFile: e.to_file, kind: e.kind, text: e.text, file: e.file, line: e.line });
+    for (const e of [...all("SELECT * FROM graph_edges WHERE project = ? AND kind NOT IN ('requests', 'listens', 'by-hand') ORDER BY rowid"), ...all("SELECT * FROM graph_removed WHERE project = ? AND kind NOT IN ('requests', 'listens')")]) facts[e.file].edges.push({ from: e.from_id, to: e.to_id, toFile: e.to_file, kind: e.kind, text: e.text, file: e.file, line: e.line });
     return facts;
   } finally { db.exec('COMMIT'); }
 }
@@ -48,10 +49,12 @@ export function openGraph(file: string) {
     CREATE INDEX IF NOT EXISTS graph_edges_to ON graph_edges(project, to_id);
     CREATE INDEX IF NOT EXISTS graph_edges_file ON graph_edges(project, file);
     CREATE INDEX IF NOT EXISTS graph_edges_to_file ON graph_edges(project, to_file);
+    CREATE TABLE IF NOT EXISTS graph_removed (project TEXT NOT NULL, from_id TEXT NOT NULL, to_id TEXT, to_file TEXT, kind TEXT NOT NULL, text TEXT NOT NULL, file TEXT NOT NULL, line INTEGER NOT NULL);
     CREATE VIRTUAL TABLE IF NOT EXISTS graph_search USING fts5(name, path, signature, doc, tokenize = 'porter unicode61');
   `);
   // Made by an earlier version of Orvyn.
   if (!db.prepare("SELECT 1 FROM pragma_table_info('graph_files') WHERE name = 'wires'").get()) db.exec("ALTER TABLE graph_files ADD COLUMN wires TEXT NOT NULL DEFAULT '[]'");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('graph_state') WHERE name = 'folder'").get()) db.exec("ALTER TABLE graph_state ADD COLUMN folder TEXT NOT NULL DEFAULT ''");
   return db;
 }
 
@@ -108,11 +111,11 @@ export class Graph {
       try {
         const { commit } = await target(repo);
         if (this.closed) return;
-        const { revision } = this.load(repo);
-        if (full || revision !== commit) await this.index(repo, commit, full);
+        const { revision, folder } = this.load(repo);
+        if (full || revision !== commit || folder !== markOf(readFolder(repo))) { await this.index(repo, commit, full); this.overview = null; }
         if (this.closed || this.again) continue;
         const s = this.load(repo);
-        this.now = { ...s, state: s.files ? 'ready' : 'unsupported', detail: s.files ? '' : 'This repository has no code the graph can read.' };
+        this.now = { revision: s.revision, files: s.files, unresolved: s.unresolved, state: s.files ? 'ready' : 'unsupported', detail: s.files ? '' : 'This repository has no code the graph can read.' };
       } catch (e) {
         if (!this.closed) this.now = { ...this.load(repo), state: 'failed', detail: (e as Error).message };
       }
@@ -120,8 +123,8 @@ export class Graph {
   }
 
   private load(repo: string) {
-    const s = this.db.prepare('SELECT revision, files, unresolved FROM graph_state WHERE project = ?').get(repo) as Row | undefined;
-    return { revision: (s?.revision ?? null) as string | null, files: (s?.files ?? 0) as number, unresolved: (s?.unresolved ?? 0) as number };
+    const s = this.db.prepare('SELECT revision, files, unresolved, folder FROM graph_state WHERE project = ?').get(repo) as Row | undefined;
+    return { revision: (s?.revision ?? null) as string | null, files: (s?.files ?? 0) as number, unresolved: (s?.unresolved ?? 0) as number, folder: (s?.folder ?? '') as string };
   }
 
   private index(repo: string, commit: string, full: boolean) {

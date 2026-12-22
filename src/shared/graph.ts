@@ -1,16 +1,17 @@
 export type NodeKind = 'file' | 'function' | 'class' | 'interface' | 'type' | 'constant' | 'test';
 
 /** `calls` includes `new` and JSX. `uses` reads a value or passes a function on. `tests` is what a test reaches directly.
- * `requests` leads from code that calls a route to the code that answers it, `listens` from code that handles an event to the code that sends it. Both are matched by name, not by the compiler. */
-export type EdgeKind = 'imports' | 'calls' | 'uses' | 'uses-type' | 'extends' | 'implements' | 'tests' | 'requests' | 'listens';
+ * `requests` leads from code that calls a route to the code that answers it, `listens` from code that handles an event to the code that sends it. Both are matched by name, not by the compiler.
+ * `by-hand` is one the user added in `.orvyn/links.json`. */
+export type EdgeKind = 'imports' | 'calls' | 'uses' | 'uses-type' | 'extends' | 'implements' | 'tests' | 'requests' | 'listens' | 'by-hand';
 
 /** One end of a link that only a shared name makes. `name` is `GET /users/:param` for a route or a request, and the event's name for the others. */
 export type Wire = { role: 'route' | 'request' | 'emit' | 'listen'; name: string; /** The node it is in. */ from: string; line: number;
   /** What tells two of the same name apart. For an event, what it is sent or heard on. For a route, where it is written and then each place that mounts it. */
   on?: string[] };
 
-/** Said wherever such a link is listed, since it is likely but not proven. */
-export const byName = (kind: EdgeKind | undefined) => (kind === 'requests' ? ' (by route name)' : kind === 'listens' ? ' (by event name)' : '');
+/** Said wherever such a link is listed, since the compiler did not find it. */
+export const byName = (kind: EdgeKind | undefined) => (kind === 'requests' ? ' (by route name)' : kind === 'listens' ? ' (by event name)' : kind === 'by-hand' ? ' (added by the user)' : '');
 
 /** `total` for the method `Cart.total`. A route such as `GET /v1.0/x` has no shorter name. */
 export const shortName = (name: string) => (/[\s/]/.test(name) ? name : name.split('.').at(-1)!);

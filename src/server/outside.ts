@@ -9,7 +9,7 @@ import { redact, UserError } from './engine.ts';
 import type { Route } from './http.ts';
 
 /** Ours, and those Claude Code keeps for its own servers. */
-const TAKEN = ['orvyn', 'ide', 'workspace', 'computer-use', 'claude-in-chrome', 'claude-preview', 'claude-browser'];
+const TAKEN = ['orvyn', 'orvyn-graph', 'ide', 'workspace', 'computer-use', 'claude-in-chrome', 'claude-preview', 'claude-browser'];
 const SECRET = /(key|token|secret|password)=./i;
 const LOCAL = ['127.0.0.1', 'localhost', '[::1]'];
 

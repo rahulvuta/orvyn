@@ -433,7 +433,7 @@ svg.inline { width: 14px; height: 14px; vertical-align: -2px; }
 .integration.add { background: none; box-shadow: none; outline: 1.5px dashed var(--edge); outline-offset: -1.5px; } .integration.add:hover:not(:disabled) { background: var(--panel); }
 .workspace > .detail { flex: 0 0 clamp(300px, 30vw, 420px); animation: slide .28s var(--out); }
 .heading { display: flex; align-items: center; gap: 13px; padding-bottom: 4px; }
-.detail .row.actions { margin-top: 6px; } .embedded > * { padding: 0; overflow: visible; }
+.detail .row.actions { margin-top: 6px; } .steps { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; } .steps li { padding: 9px 0; border-top: 1px solid #ffffff12; } .steps li > :is(label, p:first-child) { display: flex; align-items: flex-start; gap: 10px; } .steps li > p:first-child svg { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--subagent); } .steps small { flex: none; margin-left: auto; } .steps input { flex: none; margin-top: 3px; } .steps details, .steps li > p.muted { margin: 6px 0 0 26px; } .steps summary { cursor: pointer; color: var(--soft); font-size: 13px; padding: 4px 0; } .steps .output { white-space: pre-wrap; overflow-wrap: anywhere; } .embedded > * { padding: 0; overflow: visible; }
 
 /* --- usage --- */
 .usage-page { display: grid; grid-template-columns: minmax(0, 1fr) 270px; align-content: start; align-items: start; gap: 14px; padding: 0 2px 2px; }
