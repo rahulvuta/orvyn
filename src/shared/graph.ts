@@ -4,8 +4,13 @@ export type NodeKind = 'file' | 'function' | 'class' | 'interface' | 'type' | 'c
  * `requests` leads from code that calls a route to the code that answers it, `listens` from code that handles an event to the code that sends it. Both are matched by name, not by the compiler. */
 export type EdgeKind = 'imports' | 'calls' | 'uses' | 'uses-type' | 'extends' | 'implements' | 'tests' | 'requests' | 'listens';
 
-/** One end of a link that only a shared name makes. `name` is `GET /users/:id` for a route or a request, and the event's name for the others. */
-export type Wire = { role: 'route' | 'request' | 'emit' | 'listen'; name: string; /** The node it is in. */ from: string; line: number };
+/** One end of a link that only a shared name makes. `name` is `GET /users/:param` for a route or a request, and the event's name for the others. */
+export type Wire = { role: 'route' | 'request' | 'emit' | 'listen'; name: string; /** The node it is in. */ from: string; line: number;
+  /** What tells two of the same name apart. For an event, what it is sent or heard on. For a route, where it is written and then each place that mounts it. */
+  on?: string[] };
+
+/** Said wherever such a link is listed, since it is likely but not proven. */
+export const byName = (kind: EdgeKind | undefined) => (kind === 'requests' ? ' (by route name)' : kind === 'listens' ? ' (by event name)' : '');
 
 export type GraphNode = {
   /** `path` for a file, `path#name` for what it declares. Methods are functions named `Class.method`. */
@@ -22,7 +27,7 @@ export type GraphNode = {
 
 export type GraphEdge = {
   from: string;
-  /** Null when the compiler could not tell where it leads. `text` then holds the code as written. */
+  /** Null when the compiler could not tell where it leads. `text` then holds the code as written, and the shared name for `requests` and `listens`. */
   to: string | null;
   toFile: string | null;
   kind: EdgeKind;

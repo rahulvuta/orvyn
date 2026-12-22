@@ -1,9 +1,9 @@
-import type { GraphEdge, GraphNode } from '../shared/graph.ts';
+import { byName, type EdgeKind, type GraphEdge, type GraphNode } from '../shared/graph.ts';
 import type { Affected, Impact, SymbolChange } from '../shared/impact.ts';
 import { extract, gitText, type FileFacts, type Known } from './extract.ts';
 
 type Facts = Map<string, FileFacts>;
-type Code = { commit: string; facts: Facts };
+type Code = { commit: string; facts: Facts; wired: GraphEdge[] };
 
 export const STEPS = 3;
 const MAX_LISTED = 200;
@@ -51,23 +51,26 @@ function compare(repo: string, old: Code, now: Code): SymbolChange[] {
 }
 
 /** Everything that depends on these symbols, nearest first. */
-function dependents(changes: SymbolChange[], codes: Facts[], edited: Set<string>): Affected[] {
+function dependents(changes: SymbolChange[], codes: Code[], edited: Set<string>): Affected[] {
   const nodes = new Map<string, GraphNode>(), into = new Map<string, GraphEdge[]>();
-  for (const facts of codes) for (const f of facts.values()) {
+  const add = (e: GraphEdge) => { if (e.to && e.kind !== 'imports') into.set(e.to, [...into.get(e.to) ?? [], e]); };
+  for (const { facts } of codes) for (const f of facts.values()) {
     for (const n of f.nodes) nodes.set(n.id, n);
-    for (const e of f.edges) if (e.to && e.kind !== 'imports') into.set(e.to, [...into.get(e.to) ?? [], e]);
+    f.edges.forEach(add);
   }
+  for (const { wired } of codes) wired.forEach(add); // last, so a proven link is found first
   const start = changes.filter((c) => c.change !== 'added');
   const found = new Map<string, Affected>();
   const origin = new Set(start.map((c) => c.id));
-  let front = start.map((c) => ({ id: c.id, via: c.name }));
+  let front: { id: string; via: string; link?: EdgeKind }[] = start.map((c) => ({ id: c.id, via: c.name }));
   for (let steps = 1; steps <= STEPS && front.length; steps++) {
     const next: typeof front = [];
-    for (const { id, via } of front) for (const e of into.get(id) ?? []) {
+    for (const { id, via, link: before } of front) for (const e of into.get(id) ?? []) {
       const n = nodes.get(e.from);
       if (!n || found.has(n.id) || (origin.has(n.id) && steps > 1)) continue;
-      found.set(n.id, { id: n.id, name: n.name, kind: n.kind, file: n.file, line: n.line, steps, via, edited: edited.has(n.id) });
-      next.push({ id: n.id, via });
+      const link = before ?? (byName(e.kind) ? e.kind : undefined);
+      found.set(n.id, { id: n.id, name: n.name, kind: n.kind, file: n.file, line: n.line, steps, via, edited: edited.has(n.id), ...(link && { link }) });
+      next.push({ id: n.id, via, link });
     }
     front = next;
   }
@@ -77,24 +80,25 @@ function dependents(changes: SymbolChange[], codes: Facts[], edited: Set<string>
 /** Predicts what a change could affect, and what landed meanwhile that it relies on. Reads only from Git. */
 export function predict(o: { repo: string; base: string; target: string; head: string }): Impact {
   // shortcut: reads the whole landed code again for each change, about 11 s for 2,400 files. Start from the stored graph if that is too slow.
-  const landed: Facts = new Map(Object.entries(extract({ repo: o.repo, commit: o.target, known: null }).changed));
+  const first = extract({ repo: o.repo, commit: o.target, known: null });
+  const landed: Facts = new Map(Object.entries(first.changed));
   const known = Object.fromEntries([...landed].map(([p, f]): [string, Known] => [p, { hash: f.hash, deps: f.deps, global: f.global, wires: f.wires }]));
   const at = (commit: string): Code => {
-    if (commit === o.target) return { commit, facts: landed };
-    const { changed, removed } = extract({ repo: o.repo, commit, known });
+    if (commit === o.target) return { commit, facts: landed, wired: first.wired };
+    const { changed, removed, wired } = extract({ repo: o.repo, commit, known });
     const facts = new Map([...landed, ...Object.entries(changed)]);
     for (const p of removed) facts.delete(p);
-    return { commit, facts };
+    return { commit, facts, wired };
   };
   const [base, target, head] = [at(o.base), at(o.target), at(o.head)];
 
   const own = compare(o.repo, base, head), edited = new Set(own.map((c) => c.id));
-  const all = dependents(own, [landed, head.facts], edited);
+  const all = dependents(own, [target, head], edited);
   const names = new Set(own.filter((c) => c.change !== 'added' && c.kind !== 'test').map((c) => c.name.split('.').at(-1)));
   const lost = new Map([...landed.values(), ...head.facts.values()].flatMap((f) => f.edges).filter((e) => !e.to && e.kind !== 'imports' && names.has(/([\w$]+)\W*$/.exec(e.text)?.[1])).map((e) => [`${e.file}:${e.line} ${e.text}`, { text: e.text, file: e.file, line: e.line }]));
 
   const since = compare(o.repo, base, target).filter((c) => c.kind !== 'test' && c.change !== 'added');
-  const mine = dependents(since, [head.facts], edited).filter((a) => a.edited);
+  const mine = dependents(since, [head], edited).filter((a) => a.edited);
   const used = new Set(mine.map((a) => a.via));
   return {
     target: o.target, problem: '',

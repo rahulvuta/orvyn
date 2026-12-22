@@ -1,4 +1,4 @@
-import type { NodeKind } from './graph.ts';
+import type { EdgeKind, NodeKind } from './graph.ts';
 
 /** `doc` means the description changed: the types still fit, but the meaning may not. */
 export type SymbolChange = {
@@ -19,6 +19,8 @@ export type Affected = {
   id: string; name: string; kind: NodeKind; file: string; line: number; steps: number; via: string; edited: boolean;
   /** Missing in predictions stored by an earlier version. */
   risk?: Risk;
+  /** Set if the way to it goes over a link that only a shared name makes. */
+  link?: EdgeKind;
   /** Where it uses `via`, in its own file. */
   usedAt?: number;
 };

@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import type { GraphNode } from '../shared/graph.ts';
+import { byName, type GraphNode } from '../shared/graph.ts';
 import { getContext, recordNote } from './context.ts';
 import { asData } from './data.ts';
 import { redact, UserError } from './engine.ts';
@@ -16,7 +16,7 @@ export function graphTools({ graph, db }: { graph: Graph; db: DatabaseSync }): R
   const answer = (revision: string, text: string) => asData(`The code graph at commit ${revision.slice(0, 7)}`, redact(text));
   return {
     query_graph: tool({
-      description: 'Look up code by meaning or by name. Use "search" to find functions, types and files, or "id" to see the source of one and everything that calls, uses or tests it. The compiler found the links. It describes the landed code, not your unsubmitted edits.',
+      description: 'Look up code by meaning or by name. Use "search" to find functions, types and files, or "id" to see the source of one and everything that calls, uses or tests it. The compiler found the links, except those marked as found by a route or event name, which are likely but not proven. It describes the landed code, not your unsubmitted edits.',
       input: { search: z.string().max(500).optional(), id: z.string().max(500).optional().describe('An id from a search, such as src/cart.ts#cartTotal, a file path, or a unique name') },
       run: async (_, { search, id }) => {
         if (!search === !id) throw new UserError('Give either search or id.');
@@ -30,7 +30,7 @@ export function graphTools({ graph, db }: { graph: Graph; db: DatabaseSync }): R
         return answer(revision, [
           at(node), source,
           declares.length ? `It declares:\n${declares.map(at).join('\n')}` : '',
-          links.length ? `Links:\n${links.slice(0, MAX_LINKS).map((l) => `${l.direction === 'in' ? '<-' : '->'} ${l.kind} ${l.node ? l.node.id : `${l.text} (unresolved)`} at ${l.file}:${l.line}`).join('\n')}` : 'No links.',
+          links.length ? `Links:\n${links.slice(0, MAX_LINKS).map((l) => `${l.direction === 'in' ? '<-' : '->'} ${l.kind} ${l.node ? l.node.id : `${l.text} (unresolved)`} at ${l.file}:${l.line}${byName(l.kind)}`).join('\n')}` : 'No links.',
           hidden ? `${hidden} more links are not shown.` : '',
         ].filter(Boolean).join('\n\n'));
       },
@@ -42,15 +42,15 @@ export function graphTools({ graph, db }: { graph: Graph; db: DatabaseSync }): R
         await graph.refresh();
         const { revision, node, declares } = await queryGraph(graph, { id });
         const seen = new Set([node, ...declares].map((n) => n.id));
-        const steps: GraphNode[][] = [];
+        const steps: GraphNode[][] = [], how = new Map<string, string>();
         for (let front = [node, ...declares]; front.length && steps.length < STEPS;) {
           const next = new Map<string, GraphNode>();
-          for (const n of front) for (const l of graph.links(n.id)) if (l.direction === 'in' && l.kind !== 'imports' && l.node && !seen.has(l.node.id)) next.set(l.node.id, l.node);
+          for (const n of front) for (const l of graph.links(n.id)) if (l.direction === 'in' && l.kind !== 'imports' && l.node && !seen.has(l.node.id)) { next.set(l.node.id, l.node); if (how.get(l.node.id) !== '') how.set(l.node.id, byName(l.kind)); }
           for (const n of next.keys()) seen.add(n);
           front = [...next.values()];
           if (front.length) steps.push(front);
         }
-        return answer(revision, steps.map((found, i) => `${i ? `${i + 1} steps away` : 'Uses it directly'}:\n${found.slice(0, MAX_LINKS).map(at).join('\n')}${found.length > MAX_LINKS ? `\n${found.length - MAX_LINKS} more are not shown.` : ''}`).join('\n\n') || `Nothing landed that the compiler can follow uses ${node.name}.`);
+        return answer(revision, steps.map((found, i) => `${i ? `${i + 1} steps away` : 'Uses it directly'}:\n${found.slice(0, MAX_LINKS).map((n) => at(n) + (how.get(n.id) ?? '')).join('\n')}${found.length > MAX_LINKS ? `\n${found.length - MAX_LINKS} more are not shown.` : ''}`).join('\n\n') || `Nothing landed that the compiler can follow uses ${node.name}.`);
       },
     }),
     get_context: tool({

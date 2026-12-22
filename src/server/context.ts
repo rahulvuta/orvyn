@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { AgentPack, GraphNode, Pack, PackItem } from '../shared/graph.ts';
+import { byName, type AgentPack, type GraphNode, type Pack, type PackItem } from '../shared/graph.ts';
 import { redact, UserError, type Engine } from './engine.ts';
 import { wordsOf, type Graph } from './graph.ts';
 import type { Route } from './http.ts';
@@ -65,10 +65,10 @@ export async function getContext({ graph, db }: Db, o: { task: string; scope?: s
     const around = new Map<string, { node: GraphNode; reasons: string[]; rank: number }>();
     for (const n of main) for (const l of graph.links(n.id, 40)) {
       if (!l.node || chosen.has(l.node.id) || l.kind === 'imports') continue;
-      const [rank, reason] = l.kind === 'tests' ? [0, 'Tests'] : l.direction === 'in' ? [1, l.kind === 'calls' ? 'Calls' : 'Uses'] : [2, l.kind === 'calls' ? 'Called by' : 'Used by'];
+      const [rank, reason] = l.kind === 'tests' ? [0, 'Tests'] : l.direction === 'in' ? [1, { calls: 'Calls', requests: 'Requests', listens: 'Listens to' }[l.kind as string] ?? 'Uses'] : [2, { calls: 'Called by', requests: 'Requested by', listens: 'Heard by' }[l.kind as string] ?? 'Used by'];
       const a = around.get(l.node.id) ?? { node: l.node, reasons: [], rank };
       a.rank = Math.min(a.rank, rank);
-      const why = `${reason} ${n.name}`;
+      const why = `${reason} ${n.name}${byName(l.kind)}`;
       if (a.reasons.length < 3 && !a.reasons.includes(why)) a.reasons.push(why);
       around.set(l.node.id, a);
     }

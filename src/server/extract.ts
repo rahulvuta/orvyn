@@ -2,12 +2,14 @@ import { execFileSync } from 'node:child_process';
 import { posix } from 'node:path';
 import { Project, ts } from 'ts-morph';
 import type { EdgeKind, GraphEdge, GraphNode, NodeKind, Wire } from '../shared/graph.ts';
+import { join, wiring } from './wires.ts';
 
 /** What an earlier run stored about a file, to see what has to be read again. */
 export type Known = { hash: string; deps: string; global: boolean; wires: Wire[] };
 export type FileFacts = Known & { nodes: GraphNode[]; edges: GraphEdge[] };
-/** `changed` holds the files read again, `removed` those that are gone. Everything else is still right. */
-export type Extraction = { total: number; changed: Record<string, FileFacts>; removed: string[] };
+/** `changed` holds the files read again, `removed` those that are gone. Everything else is still right.
+ * `wired` holds every link made by a shared name, also between files that were not read again. */
+export type Extraction = { total: number; changed: Record<string, FileFacts>; removed: string[]; wired: GraphEdge[] };
 export type Progress = { done: number; total: number; file: string };
 type Input = { repo: string; commit: string; known: Record<string, Known> | null };
 
@@ -119,6 +121,8 @@ export function extract({ repo, commit, known }: Input, onProgress: (p: Progress
     return [...found.values()];
   };
 
+  const wiresIn = wiring({ checker, declare, symbolAt, targets });
+
   // --- how it connects ---
 
   const connect = (path: string): FileFacts => {
@@ -176,7 +180,7 @@ export function extract({ repo, commit, known }: Input, onProgress: (p: Progress
     visit(sf, path, false);
     // Calling something is the stronger statement; the same name passed along adds nothing.
     for (const [key, e] of edges) if (e.kind === 'uses' && edges.has(JSON.stringify([e.from, e.to, 'calls', '']))) edges.delete(key);
-    return { ...now.get(path)!, nodes: [...nodes.values()], edges: [...edges.values()] };
+    return { ...now.get(path)!, wires: wiresIn(path, sf), nodes: [...nodes.values()], edges: [...edges.values()] };
   };
 
   const isAny = (n: ts.Node) => (checker.getTypeAtLocation(n).flags & ts.TypeFlags.Any) !== 0;
@@ -240,7 +244,9 @@ export function extract({ repo, commit, known }: Input, onProgress: (p: Progress
     onProgress({ done: done++, total: affected.size, file: path });
     changed[path] = connect(path);
   }
-  return { total: code.length, changed, removed };
+  const gone = new Set(removed);
+  const wires = Object.entries({ ...known, ...changed }).filter(([p]) => !gone.has(p)).sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([, f]) => f.wires);
+  return { total: code.length, changed, removed, wired: join(wires) };
 }
 
 const lineOf = (sf: ts.SourceFile, at: number) => sf.getLineAndCharacterOfPosition(at).line + 1;
@@ -286,11 +292,11 @@ function resolver(tree: Map<string, string>, texts: Map<string, string>, indexed
   };
 }
 
-const strip = (n: ts.Node): ts.Node => (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isSatisfiesExpression(n) || ts.isNonNullExpression(n) ? strip(n.expression) : n);
+export const strip = (n: ts.Node): ts.Node => (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isSatisfiesExpression(n) || ts.isNonNullExpression(n) ? strip(n.expression) : n);
 const isFunction = (n: ts.Node | undefined): n is ts.ArrowFunction | ts.FunctionExpression => !!n && (ts.isArrowFunction(n) || ts.isFunctionExpression(n));
 
 /** The part of a called or extended expression that names it. */
-function nameOf(callee: ts.Node): ts.Node | undefined {
+export function nameOf(callee: ts.Node): ts.Node | undefined {
   const n = strip(callee);
   if (ts.isPropertyAccessExpression(n)) return n.name;
   if (ts.isElementAccessExpression(n)) return ts.isStringLiteralLike(n.argumentExpression) ? n.argumentExpression : undefined;

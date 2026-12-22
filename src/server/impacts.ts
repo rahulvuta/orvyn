@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import type { AgentPack } from '../shared/graph.ts';
+import { byName, type AgentPack } from '../shared/graph.ts';
 import { isContract, type Alert, type Impact, type SymbolChange } from '../shared/impact.ts';
 import type { Agent, Change } from '../shared/types.ts';
 import { asData } from './data.ts';
@@ -89,7 +89,7 @@ export class Impacts {
     clearTimeout(timer);
     const relies = this.get(id)?.relies;
     if (!relies?.changes.length) return '';
-    const users = relies.affected.map((a) => `${a.name} (${a.file}:${a.line})`).slice(0, 10).join(', ');
+    const users = relies.affected.map((a) => `${a.name} (${a.file}:${a.line})${byName(a.link)}`).slice(0, 10).join(', ');
     return `The code graph shows a likely cause. Since you started, this landed:\n\n${asData('What changed', relies.changes.slice(0, 8).map(describe).join('\n\n'))}\n\nYour change relies on it here: ${users}.`;
   }
 
@@ -131,7 +131,7 @@ export class Impacts {
     const uses = contract.flatMap((c) => { const f = own.find((o) => names(o.text, last(c.name))); return f ? [{ c, why: `your unlanded ${f.path} names ${c.name}` }] : []; });
     const touches = contract.flatMap((c) => {
       const a = impact.affected.find((x) => x.via === c.name && x.steps === 1 && !x.edited && (own.some((o) => o.path === x.file) || names(agent.task, x.file)));
-      return a && !uses.some((u) => u.c === c) ? [{ c, why: `${a.name} in ${a.file}, which you work on, uses ${c.name}` }] : [];
+      return a && !uses.some((u) => u.c === c) ? [{ c, why: `${a.name} in ${a.file}, which you work on, uses ${c.name}${byName(a.link)}` }] : [];
     });
     const given = contract.filter((c) => old.includes(c.id) && ![...uses, ...touches].some((u) => u.c === c)).map((c) => ({ c, why: `${c.name} was in the code you were given at the start` }));
     const all = [...uses, ...touches, ...given];

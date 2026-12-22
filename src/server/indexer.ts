@@ -5,7 +5,7 @@ import { openGraph, wordsOf } from './graph.ts';
 // Runs as a worker, so reading a large repository never holds up the service. The whole update is saved at once or not at all.
 
 /** Raise this when the same code would give a different graph, so stored graphs are made again. */
-const VERSION = 2;
+const VERSION = 3;
 
 parentPort!.postMessage('loaded');
 const { file, repo, commit, full } = workerData as { file: string; repo: string; commit: string; full: boolean };
@@ -15,7 +15,7 @@ const known = full || state?.version !== VERSION ? null : Object.fromEntries((db
   .map((f): [string, Known] => [f.path, { hash: f.hash, deps: f.deps, global: !!f.global, wires: JSON.parse(f.wires) }]));
 
 let last = 0;
-const { total, changed, removed } = extract({ repo, commit, known }, (p) => {
+const { total, changed, removed, wired } = extract({ repo, commit, known }, (p) => {
   if (Date.now() - last > 100) { last = Date.now(); parentPort!.postMessage(p); }
 });
 
@@ -36,6 +36,9 @@ for (const [path, f] of Object.entries(changed)) {
   }
   for (const e of f.edges) addEdge.run(repo, e.from, e.to, e.toFile, e.kind, e.text, e.file, e.line);
 }
+// One changed file can link two others, so these are all made again.
+db.prepare("DELETE FROM graph_edges WHERE project = ? AND kind IN ('requests', 'listens')").run(repo);
+for (const e of wired) addEdge.run(repo, e.from, e.to, e.toFile, e.kind, e.text, e.file, e.line);
 const { unresolved } = db.prepare('SELECT count(*) AS unresolved FROM graph_edges WHERE project = ? AND to_id IS NULL').get(repo) as { unresolved: number };
 db.prepare('INSERT INTO graph_state VALUES (?, ?, ?, ?, ?) ON CONFLICT(project) DO UPDATE SET revision = excluded.revision, version = excluded.version, files = excluded.files, unresolved = excluded.unresolved').run(repo, commit, VERSION, total, unresolved);
 db.exec('COMMIT');
