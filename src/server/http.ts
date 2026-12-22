@@ -1,3 +1,4 @@
+import { sessionLibrary } from './sessions.ts';
 import { timingSafeEqual } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
@@ -35,6 +36,7 @@ export type Route = (method: string, path: string[], body: Record<string, any>) 
  */
 export function createServer(o: { engine: Engine; adapters: Record<Provider, Adapter>; key: string; port: () => number; web: string; routes?: Route[]; team?: Team }) {
   const { engine } = o;
+  const lookup = sessionLibrary(engine);
   const files = new Map<string, Buffer>();
   if (existsSync(o.web)) for (const f of readdirSync(o.web, { recursive: true, withFileTypes: true })) {
     if (f.isFile()) { const p = join(f.parentPath, f.name); files.set(p.slice(o.web.length), readFileSync(p)); }
@@ -80,13 +82,19 @@ export function createServer(o: { engine: Engine; adapters: Record<Provider, Ada
       if (result) return result;
     }
     if (req.method === 'POST') {
+      if (area === 'sessions') {
+        if (b.provider !== 'claude' && b.provider !== 'codex') throw new UserError('Unknown provider.');
+        return lookup(b.provider, text(b.project,'Project'), b.id === undefined ? undefined : text(b.id,'Session'), true, b.child===undefined?undefined:text(b.child,'Subagent'));
+      }
       if (area === 'project') { await engine.openProject(text(b.path, 'Path'), text(b.setupCommand, 'Setup command'), text(b.checkCommand, 'Check command')); return engine.state(); }
       if (area === 'agents' && !id) {
         if (b.provider !== 'claude' && b.provider !== 'codex') throw new UserError('Choose Claude or Codex.');
         const info = await provider(b.provider);
         if (info.problem) throw new UserError(info.problem);
         if (!info.models.some((m) => m.id === b.model)) throw new UserError('Choose a model from the list.');
-        return { id: await engine.createAgent({ provider: b.provider, model: b.model, task: text(b.task, 'Task'), role: o.team?.roles.current(text(b.role ?? 'worker', 'Role')) }) };
+        const forkId = b.forkId === undefined ? undefined : text(b.forkId, 'Session');
+        if (forkId !== undefined) await lookup(b.provider, text(b.project,'Project'), forkId);
+        return { id: await engine.createAgent({ forkId, provider: b.provider, model: b.model, task: text(b.task, 'Task'), role: o.team?.roles.current(text(b.role ?? 'worker', 'Role')) }) };
       }
       if (area === 'agents' && action === 'message') return engine.message(id, text(b.text, 'Message')), {};
       if (area === 'agents' && action === 'submit') return engine.submitChange(id, text(b.summary, 'Summary'));

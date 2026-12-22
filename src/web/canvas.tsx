@@ -1,3 +1,6 @@
+import { keyOf, type LibraryState } from './sessions.tsx';
+import type { SavedSession } from '../shared/sessions.ts';
+import { Link2 } from 'lucide-react';
 import {
   Background,
   Controls,
@@ -40,6 +43,8 @@ import { nearest } from './move.ts';
 
 type Tab = { id: string; name: string; ids: string[] };
 type Props = {
+  library: LibraryState;
+  browse(id?: string): void;
   state: State;
   live: LogEvent[];
   typing: Record<string, string>;
@@ -61,7 +66,25 @@ type Layout = {
   camera?: Viewport;
 };
 type AgentNode = Node<{ agent: Agent; tag: Label; open: boolean; team: number; folded: boolean }, 'agent'>;
-type Item = AgentNode | PlannedNode;
+type ExternalNode = Node<{ session: SavedSession }, 'external'>;
+type Item = AgentNode | PlannedNode | ExternalNode;
+function External({ data: { session: s } }: NodeProps<ExternalNode>) {
+  return (
+    <div className="session external" title={s.title}>
+      <div className="session-title">
+        <Mark provider={s.provider} />
+        <div className="grow">
+          <strong>{s.title}</strong>
+          <small>
+            {s.origin} · {s.active ? 'Active' : 'Saved'}
+          </small>
+          <small>{new Date(s.updated).toLocaleString()}</small>
+        </div>
+        <Link2 size={16} />
+      </div>
+    </div>
+  );
+}
 const Desk = createContext<
   Props & { toggle(id: string, field: 'expanded' | 'folded'): void; resize(id: string, width: number, height: number): void }
 >(null!);
@@ -126,7 +149,7 @@ function Card({ data: { agent: a, tag, open, team, folded }, selected }: NodePro
     </div>
   );
 }
-const nodeTypes = { agent: Card, planned: PlannedCard };
+const nodeTypes = { external: External, agent: Card, planned: PlannedCard };
 export function Canvas(props: Props) {
   const key = 'orvyn:' + props.state.project!.path;
   const [tabs, setTabs] = useSaved<Tab[]>(key + ':tabs', []);
@@ -161,6 +184,10 @@ export function Canvas(props: Props) {
           <Plus />
         </button>
         <span className="grow" />
+        <button className="quiet" onClick={() => props.browse()}>
+          <Link2 />
+          Local sessions {props.library.loading ? '…' : props.library.all.length}
+        </button>
         <button className="primary" onClick={() => props.add(false)}>
           <Plus />
           Add agent
@@ -269,6 +296,35 @@ function Board(props: Props & { storage: string; tab?: Tab }) {
     };
   });
   if (!tab) nodes.push(...plannedNodes(plans).filter((n) => !hidden.has(n.id)));
+  if (!tab) {
+    const start = nodes.length ? Math.max(...nodes.map((n) => n.position.y + Number(n.style?.height ?? 120))) + 65 : 0;
+    const saved = [
+      ...props.library.cards,
+      ...props.library.all
+        .filter((s) => props.library.preference(s) === undefined)
+        .slice(0, Math.max(0, 6 - props.library.cards.length)),
+    ];
+    saved.forEach((session, i) => {
+      const id = 'external:' + keyOf(session);
+      nodes.push({
+        id,
+        type: 'external',
+        position: layout.positions[id] ?? { x: (i % 3) * 365, y: start + Math.floor(i / 3) * 145 },
+        style: { width: 310 },
+        data: { session },
+        ariaLabel: session.title,
+      });
+    });
+  }
+  const fitted = useRef(!!layout.camera);
+  useEffect(() => {
+    if (fitted.current || props.library.loading || !nodes.length) return;
+    const timer = window.setTimeout(() => {
+      fitted.current = true;
+      void flow.fitView({ maxZoom: 1, padding: 0.18 });
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [props.library.loading, nodes.length]);
   const ids = new Set(nodes.map((n) => n.id));
   const edges = [...teamEdges(plans), ...edgesFrom(links, agents, MarkerType.ArrowClosed)].filter(
     (e) => ids.has(e.source) && ids.has(e.target),
@@ -333,7 +389,12 @@ function Board(props: Props & { storage: string; tab?: Tab }) {
     if ((e.target as HTMLElement).closest('button,input,textarea,select,summary')) return;
     const here = nodes.find((n) => n.id === (e.target as HTMLElement).closest<HTMLElement>('.react-flow__node')?.dataset.id);
     if (!here) return;
-    if (e.key === 'Enter') return here.type === 'planned' ? plan(here.data.plan.id) : focus(here.id);
+    if (e.key === 'Enter')
+      return here.type === 'external'
+        ? props.browse(keyOf(here.data.session))
+        : here.type === 'planned'
+          ? plan(here.data.plan.id)
+          : focus(here.id);
     if (!e.key.startsWith('Arrow')) return;
     e.preventDefault();
     const next = nearest(nodes, here, e.key);
@@ -355,10 +416,14 @@ function Board(props: Props & { storage: string; tab?: Tab }) {
           defaultViewport={layout.camera}
           fitView={!layout.camera}
           fitViewOptions={{ maxZoom: 1, padding: 0.18 }}
-          onMoveEnd={(_, camera) => set((l) => ({ ...l, camera }))}
+          onMoveEnd={(event, camera) => {
+            if (event) fitted.current = true;
+            set((l) => ({ ...l, camera }));
+          }}
           onNodeClick={(e, n) => {
             pick(n.id);
-            if (n.type === 'planned') plan(n.data.plan.id);
+            if (n.type === 'external') props.browse(keyOf(n.data.session));
+            else if (n.type === 'planned') plan(n.data.plan.id);
             else if (flow.getZoom() < 0.52) reveal(n.id);
             else if (!(e.target as HTMLElement).closest('.nodrag')) toggle(n.id, 'expanded');
           }}
@@ -374,7 +439,7 @@ function Board(props: Props & { storage: string; tab?: Tab }) {
             }
           }}
           onNodeDragStop={(_, n) => {
-            if (!tab) post('agents/' + n.id + '/position', n.position).catch((e) => warn(e.message));
+            if (!tab && n.type === 'agent') post('agents/' + n.id + '/position', n.position).catch((e) => warn(e.message));
           }}
         >
           {prefs.dots && <Background gap={18} size={1} color="#45445d" />}
@@ -383,7 +448,7 @@ function Board(props: Props & { storage: string; tab?: Tab }) {
             <MiniMap pannable zoomable position="bottom-left" nodeColor="#8d7abf" maskColor="#10121dcc" nodeBorderRadius={5} />
           )}
         </ReactFlow>
-        {!!nodes.length && (
+        {!!visible.length && (
           <>
             <div className="overview surface">
               <button className="quiet" aria-expanded={overview} onClick={() => show(!overview)}>

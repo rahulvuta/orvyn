@@ -339,3 +339,9 @@ form.foot .row{margin:0;padding:6px;border-top:1px solid var(--line)}
 .diff span{min-width:max-content}
 .metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:900px){.metrics{grid-template-columns:1fr}}
+
+.library .pick span:not(.mark-icon){display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.external{border-style:dashed;border-color:#756597}
+.external .session-title>svg{color:var(--accent);flex:none}
+.fork.modal{width:min(560px,95vw);padding:10px}
+.tabs>.quiet{margin-right:6px}

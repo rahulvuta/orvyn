@@ -100,7 +100,7 @@ export const claude: Adapter = {
       prompt: input(),
       options: {
         ...isolated,
-        cwd: o.cwd, model: o.model, ...(cheap() && { effort: 'low' }), resume: o.resumeId, includePartialMessages: true,
+        cwd: o.cwd, model: o.model, ...(cheap() && { effort: 'low' }), resume: o.forkId ?? o.resumeId, ...(o.forkId && { forkSession: true }), includePartialMessages: true,
         pathToClaudeCodeExecutable: await findClaude(),
         systemPrompt: { type: 'preset', preset: 'claude_code', append: `${INSTRUCTIONS}\n\n${o.instructions}` },
         disallowedTools: o.access === 'read' ? [...HIDDEN, ...EDITS] : HIDDEN,
@@ -143,6 +143,7 @@ export const claude: Adapter = {
       try {
         for await (const m of q) {
           if (m.type === 'system' && m.subtype === 'init') {
+            if (o.forkId && m.session_id === o.forkId) { q.close(); throw new Error('Claude did not create an independent session.'); }
             // Fail closed: personal tool servers must never reach an agent.
             const other = m.mcp_servers.find((s) => !(o.mcp && s.name === 'orvyn') && !Object.hasOwn(granted, s.name));
             if (other) { q.close(); throw new Error(`Stopped: Claude Code loaded the tool server ${other.name}, which Orvyn did not allow.`); }

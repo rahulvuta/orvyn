@@ -76,7 +76,7 @@ export function codexLimits(r: Msg): Limit[] {
   })));
 }
 
-const quiet = () => connect({ notice() {}, ask: async () => { throw new Error('unsupported'); }, exit() {} });
+export const quiet = () => connect({ notice() {}, ask: async () => { throw new Error('unsupported'); }, exit() {} });
 
 export const codex: Adapter = {
   provider: 'codex',
@@ -200,7 +200,8 @@ export const codex: Adapter = {
         required: false, default_tools_approval_mode: 'prompt', // otherwise a tool that calls itself read-only may run without asking
       };
       const settings = { cwd: o.cwd, model: o.model, approvalPolicy: 'untrusted', approvalsReviewer: 'user', sandbox: o.access === 'read' ? 'read-only' : 'workspace-write', developerInstructions: `${INSTRUCTIONS}\n\n${o.instructions}`, config };
-      const { thread } = await c.request(o.resumeId ? 'thread/resume' : 'thread/start', o.resumeId ? { threadId: o.resumeId, ...settings } : settings);
+      const { thread } = await c.request(o.forkId ? 'thread/fork' : o.resumeId ? 'thread/resume' : 'thread/start', o.forkId || o.resumeId ? { threadId: o.forkId ?? o.resumeId, ...settings } : settings);
+      if (o.forkId && (!thread.id || thread.id === o.forkId)) throw new Error('Codex did not create an independent thread.');
       threadId = thread.id;
       o.onEvent({ type: 'session', id: threadId });
     } catch (e) { c.close(); throw e; }

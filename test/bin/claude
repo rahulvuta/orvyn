@@ -10,9 +10,10 @@ if (argv[0] === 'auth') { console.log('{"loggedIn":true}'); process.exit(0); }
 
 const fill = (o) => o && Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v.replace(/\$\{(\w+)\}/g, (all, name) => process.env[name] ?? all)]));
 const clients = {};
-const status = [{ name: 'orvyn', status: 'connected' }];
+const status = [];
 let started;
 const start = ({ mcpServers = {}, disallowedTools }) => {
+  if (mcpServers.orvyn) status.push({ name: 'orvyn', status: 'connected' });
   note({ provider: 'claude', mcpServers, allowed: option('--allowedTools').split(','), denied: disallowedTools ?? option('--disallowedTools').split(','), strict: argv.includes('--strict-mcp-config') });
   started = Promise.all(Object.entries(mcpServers).filter(([n]) => n !== 'orvyn').map(async ([name, s]) => {
     const env = { ...(process.env.CLAUDE_CODE_MCP_ALLOWLIST_ENV === '1' ? getDefaultEnvironment() : process.env), ...fill(s.env) };
@@ -20,7 +21,7 @@ const start = ({ mcpServers = {}, disallowedTools }) => {
   }));
 };
 
-const session_id = option('--resume') || crypto.randomUUID();
+const session_id = argv.includes('--fork-session') ? crypto.randomUUID() : option('--resume') || crypto.randomUUID();
 const answers = new Map();
 const usage = { input_tokens: 900, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 40 };
 const block = (type, b) => say({ type, session_id, parent_tool_use_id: null, message: { role: type, content: [b] } });

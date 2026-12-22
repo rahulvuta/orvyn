@@ -49,6 +49,7 @@ export function openDb(file: string) {
     if (!db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`).get(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
   };
   add('projects', 'check_command', "TEXT NOT NULL DEFAULT ''");
+  add('agents', 'fork_source', 'TEXT');
   add('agents', 'bring_in', 'TEXT');
   add('changes', 'detail', "TEXT NOT NULL DEFAULT ''");
   add('changes', 'at', 'INTEGER NOT NULL DEFAULT 0');

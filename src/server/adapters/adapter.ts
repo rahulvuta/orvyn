@@ -22,6 +22,7 @@ export type OpenOptions = {
   cwd: string;
   model: string;
   resumeId?: string;
+  forkId?: string;
   /** The role's own part, after INSTRUCTIONS. */
   instructions: string;
   /** With `read`, every file edit is refused. A command the user allows can still write. */

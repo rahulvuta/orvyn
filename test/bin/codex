@@ -48,6 +48,9 @@ lines(async (m) => {
     case 'account/read': return answer({ account: {}, requiresOpenaiAuth: false });
     case 'model/list': return answer({ data: [{ model: 'stand-in', displayName: 'Stand-in', isDefault: true, hidden: false }] });
     case 'config/read': return answer({ config: { mcp_servers: mine } });
+    case 'thread/list': return answer({data:process.env.STANDIN_SESSIONS ? [{id:'external',cwd:process.env.STANDIN_SESSIONS,source:'cli',updatedAt:Math.floor(Date.now()/1000)-180,name:'Existing Codex session'}] : []});
+    case 'thread/turns/list': return answer({data:[{items:[{type:'agentMessage',text:'Saved response'}]}]});
+    case 'thread/fork': note({fork:m.params.threadId,cwd:m.params.cwd}); return answer(await open(m.params.config));
     case 'thread/start': case 'thread/resume': return answer(await open(m.params.config));
     case 'turn/start': { const id = crypto.randomUUID(); answer({ turn: { id } }); return turn(id, m.params.input[0].text); }
     default: return answer({});

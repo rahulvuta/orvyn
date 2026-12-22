@@ -142,18 +142,23 @@ export class Engine {
   }
 
   /** `message` is what it is told, if that is more than its task. `base` is the commit it starts from. `near` puts its card below another, `at` exactly there. */
-  async createAgent(o: { provider: Provider; model: string; task: string; role?: Pick<Role, 'id' | 'version' | 'name' | 'access'>; message?: string; base?: string; near?: string; at?: { x: number; y: number } }) {
+  ownsSession(provider: Provider, session: string) {
+    return !!this.db.prepare('SELECT 1 FROM agents WHERE provider = ? AND session = ?').get(provider, session);
+  }
+
+  async createAgent(o: { forkId?: string; provider: Provider; model: string; task: string; role?: Pick<Role, 'id' | 'version' | 'name' | 'access'>; message?: string; base?: string; near?: string; at?: { x: number; y: number } }) {
     const project = this.project();
     if (!project) throw new UserError('Open a repository first.');
     if (!o.task.trim()) throw new UserError('Describe the task first.');
     const role = o.role ?? { id: 'worker', version: 1, name: 'Worker', access: 'write' };
     const base = o.base ?? (await target(project.path).catch((e) => { throw new UserError(e.message); })).commit;
+    if (this.project()?.path !== project.path) throw new UserError('The project changed.');
     const count = (this.db.prepare('SELECT count(*) AS n FROM agents WHERE project = ? AND provider = ?').get(project.path, o.provider) as Row).n + 1;
     const { x, y } = o.at ?? this.freeSpot(o.near);
     const id = randomUUID();
     const name = `${o.provider === 'claude' ? 'Claude' : 'Codex'} ${count}`;
-    this.db.prepare("INSERT INTO agents (id, project, name, provider, model, task, status, activity, branch, base, x, y, role, role_version, role_name, access) VALUES (?, ?, ?, ?, ?, ?, 'queued', 'Waiting for a free slot', ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(id, project.path, name, o.provider, o.model, o.task.trim(), `orvyn/${o.provider}-${count}-${randomBytes(3).toString('hex')}`, base, x, y, role.id, role.version, role.name, role.access);
+    this.db.prepare("INSERT INTO agents (id, project, name, provider, model, task, status, activity, branch, base, x, y, role, role_version, role_name, access, fork_source) VALUES (?, ?, ?, ?, ?, ?, 'queued', 'Waiting for a free slot', ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, project.path, name, o.provider, o.model, o.task.trim(), `orvyn/${o.provider}-${count}-${randomBytes(3).toString('hex')}`, base, x, y, role.id, role.version, role.name, role.access, o.forkId ?? null);
     this.log(id, 'task', { text: o.task.trim() });
     this.addMessage(id, o.message ?? o.task.trim(), o.message ? this.orvyn(id) : undefined);
     this.pump();
@@ -357,7 +362,7 @@ export class Engine {
     // Late events from a session that was stopped or replaced are ignored.
     const current = () => !closed && (session ? this.sessions.get(a.id) === session : this.turns.has(a.id));
     session = await this.adapters[a.provider as Provider].open({
-      cwd: a.worktree, model: a.model, resumeId: a.session ?? undefined, access: a.access, ...this.equip(toAgent(a)),
+      cwd: a.worktree, model: a.model, resumeId: a.session ?? undefined, forkId: a.session ? undefined : a.fork_source ?? undefined, access: a.access, ...this.equip(toAgent(a)),
       onEvent: (e) => {
         if (!current()) return;
         if (e.type === 'closed') closed = true;

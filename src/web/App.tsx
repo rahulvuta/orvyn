@@ -1,3 +1,5 @@
+import { LibraryView, useLibrary, keyOf } from './sessions.tsx';
+import { Link2 } from 'lucide-react';
 import { useState, useRef, useEffect } from 'react';
 import {
   LayoutGrid,
@@ -70,6 +72,7 @@ export function label(a: Agent, approvals: Approval[]): Label {
 const menu = [
   ['canvas', 'Canvas', LayoutGrid],
   ['agent', 'Conversations', MessageCircle],
+  ['sessions', 'Linked sessions', Link2],
   ['plans', 'Project manager', Layers],
   ['tasks', 'Tasks', Columns3],
   ['graph', 'Knowledge graph', Network],
@@ -94,6 +97,7 @@ export function App() {
   const [filter, filterBy] = useState('All');
   const openItem = useRef((_: News) => {});
   const { state, live, typing, problem, reload } = useOrvyn((n) => notify(n, () => openItem.current(n)));
+  const library = useLibrary(state?.project?.path ?? '');
   const go = (show: Page, id?: number | string, role?: string) => {
     setSearch(null);
     copy(undefined);
@@ -174,6 +178,7 @@ export function App() {
     ['Add agent', () => add()],
     ['Open repository', () => go('project')],
     ['GitHub', () => go('github')],
+    ...library.all.map((s): [string, () => void] => [s.origin + ' · ' + s.title, () => go('sessions', keyOf(s))]),
     ...agents.map((a): [string, () => void] => [a.name + ' · ' + a.task, () => focus(a.id)]),
     ...plans.flatMap((p) => [p.goal, ...p.tasks.map((t) => t.title)].map((s): [string, () => void] => [s, () => plan(p.id)])),
     ...changes.map((c): [string, () => void] => ['#' + c.id + ' ' + c.summary, () => git(c.id)]),
@@ -288,6 +293,8 @@ export function App() {
         </nav>
         {show === 'canvas' ? (
           <Canvas
+            library={library}
+            browse={(id) => go('sessions', id)}
             key={project.path}
             {...{ state, live, typing, needs, prefs, focus, plan, add, git }}
             warn={setNotice}
@@ -324,6 +331,14 @@ export function App() {
             <div className="workspace" key={show}>
               {(show === 'settings' || show === 'project') && (
                 <Settings {...{ project, done, prefs, update }} repository={show === 'project'} />
+              )}
+              {show === 'sessions' && (
+                <LibraryView
+                  library={library}
+                  id={typeof id === 'string' ? id : undefined}
+                  select={(key) => go('sessions', key)}
+                  focus={focus}
+                />
               )}
               {show === 'tasks' && <Tasks {...{ state, focus, plan }} />}
               {show === 'agent' && (

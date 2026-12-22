@@ -1,3 +1,4 @@
+import type { SavedSession } from '../shared/sessions.ts';
 import { memo } from 'react';
 import Markdown from 'react-markdown';
 import gfm from 'remark-gfm';
@@ -36,9 +37,11 @@ export function useAction() {
 }
 
 export function OpenProject({ project, onDone }: { project: Project | null; onDone(): void }) {
-  const picker = (window as Window & {
-    webkit?: { messageHandlers?: { chooseRepository?: { postMessage(value: null): Promise<string | null> } } };
-  }).webkit?.messageHandlers?.chooseRepository;
+  const picker = (
+    window as Window & {
+      webkit?: { messageHandlers?: { chooseRepository?: { postMessage(value: null): Promise<string | null> } } };
+    }
+  ).webkit?.messageHandlers?.chooseRepository;
   const [path, setPath] = useState(project?.path ?? '');
   const [setupCommand, setSetup] = useState(project?.setupCommand ?? '');
   const [checkCommand, setCheck] = useState(project?.checkCommand ?? '');
@@ -54,20 +57,33 @@ export function OpenProject({ project, onDone }: { project: Project | null; onDo
     <form className="scroll" onSubmit={submit}>
       <h2>{project ? 'Repository' : 'Open a repository'}</h2>
       <div className="row">
-        <label htmlFor="repo-folder" className="grow">Folder</label>
-        {picker && <button type="button" disabled={busy} onClick={() => run(async () => {
-          const folder = await picker.postMessage(null);
-          if (folder) setPath(folder);
-        })}>Browse…</button>}
+        <label htmlFor="repo-folder" className="grow">
+          Folder
+        </label>
+        {picker && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                const folder = await picker.postMessage(null);
+                if (folder) setPath(folder);
+              })
+            }
+          >
+            Browse…
+          </button>
+        )}
       </div>
-      <input id="repo-folder"
-          value={path}
-          onChange={(e) => setPath(e.target.value)}
-          placeholder="/Users/you/projects/shop"
-          autoFocus
-          spellCheck={false}
-          className="code"
-        />
+      <input
+        id="repo-folder"
+        value={path}
+        onChange={(e) => setPath(e.target.value)}
+        placeholder="/Users/you/projects/shop"
+        autoFocus
+        spellCheck={false}
+        className="code"
+      />
       <label>
         Setup command (optional)
         <input
@@ -100,11 +116,21 @@ export function OpenProject({ project, onDone }: { project: Project | null; onDo
 
 export const NAMES: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex' };
 
-export function NewAgent({ role: first = 'worker', onDone }: { role?: string; onDone(id: string): void }) {
+export function NewAgent({
+  source,
+  project,
+  role: first = 'worker',
+  onDone,
+}: {
+  source?: SavedSession;
+  project?: string;
+  role?: string;
+  onDone(id: string): void;
+}) {
   const [providers, setProviders] = useState<ProviderInfo[] | null>(null);
   const [state, setState] = useState<State | null>(null);
-  const [provider, setProvider] = useState<Provider>('claude');
-  const [model, setModel] = useState('');
+  const [provider, setProvider] = useState<Provider>(source?.provider ?? 'claude');
+  const [model, setModel] = useState(source?.model ?? '');
   const [task, setTask] = useState('');
   const [roles, setRoles] = useState<Role[]>([]);
   const [roleId, setRoleId] = useState(first);
@@ -119,13 +145,13 @@ export function NewAgent({ role: first = 'worker', onDone }: { role?: string; on
       ]);
       setRoles(r.roles);
       const initial = r.roles.find((x) => x.id === first);
-      if (initial?.provider) {
+      if (!source && initial?.provider) {
         setProvider(initial.provider);
         setModel(initial.model);
       }
       setProviders(found);
       setState(now);
-      if (!initial?.provider && found.find((p) => p.provider === provider)?.problem)
+      if (!source && !initial?.provider && found.find((p) => p.provider === provider)?.problem)
         setProvider(found.find((p) => !p.problem)?.provider ?? provider);
     });
   useEffect(() => {
@@ -136,18 +162,25 @@ export function NewAgent({ role: first = 'worker', onDone }: { role?: string; on
   const choose = (id: string) => {
     const next = roles.find((r) => r.id === id);
     setRoleId(id);
-    if (next?.provider) setProvider(next.provider);
+    if (!source && next?.provider) setProvider(next.provider);
     setModel(next?.model ?? '');
   };
   const info = providers?.find((p) => p.provider === provider);
   const chosen = info?.models.find((m) => m.id === model)?.id ?? info?.models[0]?.id ?? '';
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    void run(async () => onDone((await post<{ id: string }>('agents', { provider, model: chosen, task, role: roleId })).id));
+    void run(async () =>
+      onDone((await post<{ id: string }>('agents', { provider, model: chosen, task, role: roleId, project, forkId: source?.id })).id),
+    );
   };
   return (
     <form className="scroll" onSubmit={submit}>
-      <h2>{first === 'project-manager' ? 'Plan with a manager' : 'Add agent'}</h2>
+      {source && (
+        <p className="warn">
+          Fork {source.title} with its provider history. Files start from Orvyn’s base. Review the role and tools before starting.
+        </p>
+      )}
+      <h2>{source ? 'Fork session' : first === 'project-manager' ? 'Plan with a manager' : 'Add agent'}</h2>
       <label>
         {plans ? 'Goal' : 'Task'}
         <textarea
@@ -187,7 +220,7 @@ export function NewAgent({ role: first = 'worker', onDone }: { role?: string; on
         <legend>Provider</legend>
         {(['claude', 'codex'] as const).map((p) => (
           <label key={p} className="choice">
-            <input type="radio" name="provider" checked={provider === p} onChange={() => setProvider(p)} />
+            <input type="radio" name="provider" disabled={!!source} checked={provider === p} onChange={() => setProvider(p)} />
             {NAMES[p]}
           </label>
         ))}
@@ -228,7 +261,7 @@ export function NewAgent({ role: first = 'worker', onDone }: { role?: string; on
       </p>
       {error}
       <button className="primary" disabled={busy || !task.trim() || !chosen || !!info?.problem}>
-        Start agent
+        {source ? 'Fork and send' : 'Start agent'}
       </button>
     </form>
   );
