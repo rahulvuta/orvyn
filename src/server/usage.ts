@@ -2,7 +2,7 @@ import { basename } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { AgentPack } from '../shared/graph.ts';
 import type { Evidence } from '../shared/savings.ts';
-import type { AgentUsage, Provider } from '../shared/types.ts';
+import type { AgentUsage, Limits, Provider } from '../shared/types.ts';
 import type { Adapter } from './adapters/adapter.ts';
 import type { Engine } from './engine.ts';
 import type { Route } from './http.ts';
@@ -37,6 +37,18 @@ function evidence(engine: Engine, db: DatabaseSync): Evidence {
   return found;
 }
 
+const reads = new WeakMap<Adapter, { at: number; limits: Promise<Limits> }>();
+/** The plan limits. Takes the last answer if it is less than `fresh` milliseconds old, also one that is still on its way. */
+export function readLimits(adapter: Adapter, fresh = 0): Promise<Limits> {
+  const last = reads.get(adapter);
+  if (last && Date.now() - last.at < fresh) return last.limits;
+  const read = { at: Date.now(), limits: adapter.limits() };
+  reads.set(adapter, read);
+  const forget = () => { if (reads.get(adapter) === read) reads.delete(adapter); };
+  read.limits.then((r) => { if (r.problem) forget(); }, forget);
+  return read.limits;
+}
+
 /** Token totals from what the providers reported, and their plan limits read at that moment. */
 export function usageRoutes({ engine, db, adapters }: { engine: Engine; db: DatabaseSync; adapters: Record<Provider, Adapter> }): Route {
   const last = db.prepare("SELECT max(at) AS at FROM events WHERE agent = ? AND type = 'usage'");
@@ -44,6 +56,6 @@ export function usageRoutes({ engine, db, adapters }: { engine: Engine; db: Data
     if (method !== 'GET' || area !== 'usage') return;
     if (!what) return engine.agents().map(({ id, name, provider, model, usage }): AgentUsage => ({ id, name, provider, model, usage, at: (last.get(id) as { at: number | null }).at }));
     if (what === 'savings') return evidence(engine, db);
-    if (what === 'limits' && (provider === 'claude' || provider === 'codex')) return adapters[provider].limits();
+    if (what === 'limits' && (provider === 'claude' || provider === 'codex')) return readLimits(adapters[provider]);
   };
 }

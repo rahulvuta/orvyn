@@ -169,18 +169,29 @@ function Editor({ draft, tools, servers, onClose }: { draft: Draft; tools: ToolI
         </label>
         <label>
           Provider
-          <select value={d.provider ?? ''} onChange={(e) => set({ provider: (e.target.value || null) as Provider | null, model: '' })}>
+          <select
+            value={d.provider ?? d.model}
+            onChange={(e) => {
+              const auto = e.target.value === 'auto';
+              set({ provider: auto ? null : ((e.target.value || null) as Provider | null), model: auto ? 'auto' : '' });
+            }}
+          >
             <option value="">Either</option>
+            <option value="auto">Auto</option>
             <option value="claude">{NAMES.claude}</option>
             <option value="codex">{NAMES.codex}</option>
           </select>
+          {!d.provider && d.model === 'auto' && (
+            <small>Orvyn picks the provider and model for each task, also in plans. Your rules for it are under New agent.</small>
+          )}
         </label>
         {d.provider && (
           <label>
             Model
             <select value={d.model} onChange={(e) => set({ model: e.target.value })}>
               <option value="">Provider's default</option>
-              {d.model && !models.some((m) => m.id === d.model) && <option value={d.model}>{d.model}</option>}
+              <option value="auto">Auto</option>
+              {d.model && d.model !== 'auto' && !models.some((m) => m.id === d.model) && <option value={d.model}>{d.model}</option>}
               {models.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.label}
@@ -259,7 +270,7 @@ function Editor({ draft, tools, servers, onClose }: { draft: Draft; tools: ToolI
           <strong>{d.name || 'New role'}</strong>
           <p>{d.instructions}</p>
           <small>
-            {d.provider ? NAMES[d.provider] : 'Either provider'} · {d.model || 'Default model'}
+            {d.provider ? NAMES[d.provider] : 'Either provider'} · {d.model === 'auto' ? 'Auto' : d.model || 'Default model'}
           </small>
         </article>
         <h3>File access</h3>

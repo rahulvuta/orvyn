@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import type { Agent, Change, Finding, Provider, Review } from '../shared/types.ts';
 import type { Adapter } from './adapters/adapter.ts';
+import type { Auto } from './auto.ts';
 import { asData } from './data.ts';
 import { UserError, type Engine } from './engine.ts';
 import type { Route } from './http.ts';
@@ -56,9 +57,10 @@ export class Reviews {
   private db: DatabaseSync;
   private roles: Roles;
   private adapters: Record<Provider, Adapter>;
+  private auto: Auto;
 
-  constructor(o: { engine: Engine; db: DatabaseSync; roles: Roles; adapters: Record<Provider, Adapter> }) {
-    this.engine = o.engine; this.db = o.db; this.roles = o.roles; this.adapters = o.adapters;
+  constructor(o: { engine: Engine; db: DatabaseSync; roles: Roles; adapters: Record<Provider, Adapter>; auto: Auto }) {
+    this.engine = o.engine; this.db = o.db; this.roles = o.roles; this.adapters = o.adapters; this.auto = o.auto;
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS triggers (event TEXT PRIMARY KEY, role TEXT);
       CREATE TABLE IF NOT EXISTS trigger_runs (trigger TEXT NOT NULL, event INTEGER NOT NULL, PRIMARY KEY (trigger, event));
@@ -106,13 +108,14 @@ export class Reviews {
       let reviewer = this.known(author, role.id, role.version);
       if (!reviewer) {
         const provider: Provider = author.provider === 'claude' ? 'codex' : 'claude';
-        const { problem, models } = await this.adapters[provider].check();
+        const pick = role.model === 'auto' ? await this.auto.pick({ task: `Review: ${change.summary}`, role, only: provider }) : null;
+        const { problem, models } = pick ? { problem: null, models: [{ id: pick.model }] } : await this.adapters[provider].check();
         if (problem) throw new UserError(problem);
         if (!current()) return;
         const model = (role.provider === provider && models.find((m) => m.id === role.model)) || models[0];
         if (!model) throw new UserError('The other provider offers no model.');
         // Always read-only, whatever the role allows elsewhere: a reviewer does not fix what it judges.
-        reviewer = await this.engine.createAgent({ provider, model: model.id, role: { ...role, access: 'read' }, task: `Review the changes of ${author.name}`, message: request, base: change.head, near: author.id });
+        reviewer = await this.engine.createAgent({ provider, model: model.id, role: { ...role, access: 'read' }, task: `Review the changes of ${author.name}`, message: request, base: change.head, near: author.id, chosen: pick?.reason });
         this.open(id, reviewer);
       } else if (current()) { this.open(id, reviewer); this.engine.tell(reviewer, request, change.head); }
       else return;

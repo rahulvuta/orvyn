@@ -157,7 +157,7 @@ function Editor({ template,plan, agents, onSaved }: { template?:Plan; plan: Plan
             <label>Files it is expected to change<textarea rows={2} className="code" spellCheck={false} value={t.files.join('\n')} onChange={(e) => set(t.id, { files: lines(e.target.value) })} placeholder="One path per line" /></label>
             <label>Tests<input value={t.tests} onChange={(e) => set(t.id, { tests: e.target.value })} /></label>
             <label>Role<select value={t.role} onChange={(e) => set(t.id, { role: e.target.value })}>{!role && <option>{t.role}</option>}{roles?.map((r) => <option key={r.id}>{r.name}</option>)}</select></label>
-            <label>Provider<select value={t.provider ?? ''} onChange={(e) => set(t.id, { provider: (e.target.value || null) as Provider | null })}><option value="">Either</option><option value="claude">{NAMES.claude}</option><option value="codex">{NAMES.codex}</option></select></label>
+            <label>Provider<select value={t.provider ?? ''} onChange={(e) => set(t.id, { provider: (e.target.value || null) as Provider | null })}><option value="">{role?.model === 'auto' && !role.provider ? 'Auto' : 'Either'}</option><option value="claude">{NAMES.claude}</option><option value="codex">{NAMES.codex}</option></select></label>
             {d.tasks.length > 1 && <fieldset className="stack"><legend>Starts after</legend>
               {d.tasks.filter((x) => x.id !== t.id).map((x) => <label key={x.id} className="choice"><input type="checkbox" checked={t.dependsOn.includes(x.id)} onChange={(e) => set(t.id, { dependsOn: e.target.checked ? [...t.dependsOn, x.id] : t.dependsOn.filter((y) => y !== x.id) })} />{x.title || x.id}</label>)}
             </fieldset>}

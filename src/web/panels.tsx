@@ -5,9 +5,10 @@ import { ArrowUp, FileCode2, Square } from 'lucide-react';
 import { parseDiff, type DiffFile } from './diff.ts';
 import { Mark } from './ui.tsx';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import type { Agent, Approval, Change, LogEvent, Project, Provider, ProviderInfo, Role, State } from '../shared/types.ts';
+import { NAMES, type Agent, type Approval, type Change, type LogEvent, type Project, type Provider, type ProviderInfo, type Role, type State } from '../shared/types.ts';
 import type { Label } from './App.tsx';
 import { get, post } from './api.ts';
+import { ModelRules } from './auto.tsx';
 import { ContextTab } from './context.tsx';
 
 /** Runs an action once at a time and keeps its error next to the button that caused it. */
@@ -114,12 +115,12 @@ export function OpenProject({ project, onDone }: { project: Project | null; onDo
   );
 }
 
-export const NAMES: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex' };
+export { NAMES };
 
 export function NewAgent({ role: first = 'worker', onDone }: { role?: string; onDone(id: string): void }) {
   const [providers, setProviders] = useState<ProviderInfo[] | null>(null);
   const [state, setState] = useState<State | null>(null);
-  const [provider, setProvider] = useState<Provider>('claude');
+  const [provider, setProvider] = useState<Provider | 'auto'>('claude');
   const [model, setModel] = useState('');
   const [task, setTask] = useState('');
   const [roles, setRoles] = useState<Role[]>([]);
@@ -138,10 +139,10 @@ export function NewAgent({ role: first = 'worker', onDone }: { role?: string; on
       if (initial?.provider) {
         setProvider(initial.provider);
         setModel(initial.model);
-      }
+      } else if (initial?.model === 'auto') setProvider('auto');
       setProviders(found);
       setState(now);
-      if (!initial?.provider && found.find((p) => p.provider === provider)?.problem)
+      if (!initial?.provider && initial?.model !== 'auto' && found.find((p) => p.provider === provider)?.problem)
         setProvider(found.find((p) => !p.problem)?.provider ?? provider);
     });
   useEffect(() => {
@@ -152,11 +153,13 @@ export function NewAgent({ role: first = 'worker', onDone }: { role?: string; on
   const choose = (id: string) => {
     const next = roles.find((r) => r.id === id);
     setRoleId(id);
-    if (next?.provider) setProvider(next.provider);
+    if (next?.provider || next?.model === 'auto') setProvider(next.provider ?? 'auto');
     setModel(next?.model ?? '');
   };
   const info = providers?.find((p) => p.provider === provider);
-  const chosen = info?.models.find((m) => m.id === model)?.id ?? info?.models[0]?.id ?? '';
+  const auto = provider === 'auto' || model === 'auto';
+  const chosen = auto ? 'auto' : (info?.models.find((m) => m.id === model)?.id ?? info?.models[0]?.id ?? '');
+  const ready = provider === 'auto' ? providers?.some((p) => !p.problem) : info && !info.problem;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run(async () =>
@@ -203,18 +206,26 @@ export function NewAgent({ role: first = 'worker', onDone }: { role?: string; on
       </label>
       <fieldset>
         <legend>Provider</legend>
-        {(['claude', 'codex'] as const).map((p) => (
+        {(['auto', 'claude', 'codex'] as const).map((p) => (
           <label key={p} className="choice">
-            <input type="radio" name="provider" checked={provider === p} onChange={() => setProvider(p)} />
-            {NAMES[p]}
+            <input
+              type="radio"
+              name="provider"
+              checked={provider === p}
+              onChange={() => {
+                setProvider(p);
+                if (provider === 'auto') setModel('');
+              }}
+            />
+            {p === 'auto' ? 'Auto' : NAMES[p]}
           </label>
         ))}
       </fieldset>
       {!providers && !checking.error && <p className="muted">Checking Claude Code and Codex</p>}
       {checking.error}
-      {info?.problem && (
+      {(info?.problem || (provider === 'auto' && providers && !ready)) && (
         <p className="error">
-          {info.problem}{' '}
+          {info?.problem ?? providers?.map((p) => p.problem).join(' ')}{' '}
           <button type="button" className="quiet" disabled={checking.busy} onClick={check}>
             Check again
           </button>
@@ -224,6 +235,7 @@ export function NewAgent({ role: first = 'worker', onDone }: { role?: string; on
         <label>
           Model
           <select value={chosen} onChange={(e) => setModel(e.target.value)}>
+            <option value="auto">Auto</option>
             {info.models.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.label}
@@ -232,6 +244,7 @@ export function NewAgent({ role: first = 'worker', onDone }: { role?: string; on
           </select>
         </label>
       )}
+      {auto && <ModelRules providers={providers ?? []} only={provider === 'auto' ? undefined : provider} />}
       <p className="muted">
         {state?.target?.landed
           ? 'It starts from the landed code, in its own worktree.'
@@ -246,7 +259,7 @@ export function NewAgent({ role: first = 'worker', onDone }: { role?: string; on
       </p>
       {error}
       <div className="row actions">
-        <button className="primary" disabled={busy || !task.trim() || !chosen || !!info?.problem}>
+        <button className="primary" disabled={busy || !task.trim() || !chosen || !ready}>
           Start agent
         </button>
       </div>
@@ -653,7 +666,7 @@ export function Inspector({
             follow.current = true;
           }}
         >
-          <small className="model" title={agent.model}>
+          <small className="model" title={agent.chosen ? `${agent.model}. Auto: ${agent.chosen}` : agent.model}>
             {agent.model}
           </small>
           {embedded && busyTurn && (

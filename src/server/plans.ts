@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { MAX_TASKS, problems, type Plan, type PlanSpec, type PlanTask } from '../shared/plan.ts';
 import type { Agent, Provider } from '../shared/types.ts';
 import type { Adapter } from './adapters/adapter.ts';
+import type { Auto } from './auto.ts';
 import { asData } from './data.ts';
 import { UserError, type Engine } from './engine.ts';
 import type { Route } from './http.ts';
@@ -36,10 +37,11 @@ export class Plans {
   private db: DatabaseSync;
   private roles: Roles;
   private adapters: Record<Provider, Adapter>;
+  private auto: Auto;
   private reviewersOf: (agentId: string) => string[];
 
-  constructor(o: { engine: Engine; db: DatabaseSync; roles: Roles; adapters: Record<Provider, Adapter>; reviewersOf(agentId: string): string[] }) {
-    this.engine = o.engine; this.db = o.db; this.roles = o.roles; this.adapters = o.adapters; this.reviewersOf = o.reviewersOf;
+  constructor(o: { engine: Engine; db: DatabaseSync; roles: Roles; adapters: Record<Provider, Adapter>; auto: Auto; reviewersOf(agentId: string): string[] }) {
+    this.engine = o.engine; this.db = o.db; this.roles = o.roles; this.adapters = o.adapters; this.auto = o.auto; this.reviewersOf = o.reviewersOf;
     this.db.exec('CREATE TABLE IF NOT EXISTS plans (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL, data TEXT NOT NULL)');
     // Nothing continues by itself after a restart.
     for (const p of this.running()) this.save({ ...p, state: 'paused' });
@@ -185,23 +187,25 @@ export class Plans {
       const wanted = only ?? task.provider ?? role.provider;
       const { commit } = await target(this.engine.project()!.path);
       const message = this.brief(plan, task);
+      // Without a preference the two providers take turns, so that both limits last longer.
+      const turn: Provider[] = plan.tasks.indexOf(task) % 2 ? ['codex', 'claude'] : ['claude', 'codex'];
+      const pick = role.model === 'auto' ? await this.auto.pick({ task: this.headline(task), about: task.title, role, only: wanted, first: turn[0] }) : null;
       if (!still()) return;
       const known = this.get(planId).tasks.filter((t) => task.dependsOn.includes(t.id) && t.agentId && !only).map((t) => this.engine.agent(t.agentId!))
-        .find((a) => a.status === 'completed' && a.roleId === role.id && a.roleVersion === role.version && (!wanted || a.provider === wanted) && !this.taskOf(a.id));
+        .find((a) => a.status === 'completed' && a.roleId === role.id && a.roleVersion === role.version && (!wanted || a.provider === wanted) && !this.taskOf(a.id)
+          && (!pick?.rule || (a.provider === pick.provider && a.model === pick.model)));
       if (known) {
         this.set(planId, taskId, { agentId: known.id, detail: '' });
         this.engine.assign(known.id, this.headline(task), message, commit);
         return;
       }
-      // Without a preference the two providers take turns, so that both limits last longer.
-      const turn: Provider[] = plan.tasks.indexOf(task) % 2 ? ['codex', 'claude'] : ['claude', 'codex'];
       let why = '';
-      for (const provider of wanted ? [wanted] : turn) {
-        const { problem, models } = await this.adapters[provider].check();
+      for (const provider of pick ? [pick.provider] : wanted ? [wanted] : turn) {
+        const { problem, models } = pick ? { problem: null, models: [{ id: pick.model }] } : await this.adapters[provider].check();
         const model = (role.provider === provider && models.find((m) => m.id === role.model)) || models[0];
         if (problem || !model) { why ||= problem ?? `${provider} offers no model.`; continue; }
         if (!still()) return;
-        const agentId = await this.engine.createAgent({ provider, model: model.id, role, task: this.headline(task), message, base: commit, at: { x: task.x, y: task.y } });
+        const agentId = await this.engine.createAgent({ provider, model: model.id, role, task: this.headline(task), message, base: commit, at: { x: task.x, y: task.y }, chosen: pick?.reason });
         this.set(planId, taskId, { agentId, detail: '' });
         return;
       }

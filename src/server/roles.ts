@@ -88,7 +88,7 @@ export class Roles {
     const denied = access === 'read' && tools.find((t) => this.tools.writing.includes(t));
     if (denied) throw new UserError(`A read-only role cannot use ${denied}.`);
     if (this.list().some((r) => r.id !== id && r.name.toLowerCase() === name.trim().toLowerCase())) throw new UserError('Another role already has that name.');
-    const next: Role = { id: before?.id ?? randomUUID(), version: (before?.version ?? 0) + 1, name: name.trim(), instructions: instructions.trim(), provider, model: provider ? model : '', access, tools: [...new Set<string>(tools)], servers: [...new Set<string>(servers)] };
+    const next: Role = { id: before?.id ?? randomUUID(), version: (before?.version ?? 0) + 1, name: name.trim(), instructions: instructions.trim(), provider, model: provider || model === 'auto' ? model : '', access, tools: [...new Set<string>(tools)], servers: [...new Set<string>(servers)] };
     this.insert(next);
     return next;
   }

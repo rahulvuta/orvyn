@@ -1,6 +1,10 @@
 import type { Plan } from './plan.ts';
 
 export type Provider = 'claude' | 'codex';
+export const NAMES: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex' };
+
+/** "When a task mentions one of these words, use this model." The words are separated by commas. */
+export type ModelRule = { words: string; provider: Provider; model: string };
 
 export type Status = 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'canceled' | 'disconnected' | 'blocked';
 
@@ -14,7 +18,7 @@ export type Role = {
   instructions: string;
   /** Null means either one. */
   provider: Provider | null;
-  /** Empty means the provider's default. */
+  /** Empty means the provider's default, `auto` that Orvyn chooses for each task. */
   model: string;
   access: 'read' | 'write';
   /** Which of Orvyn's own tools it may call. */
@@ -33,6 +37,8 @@ export type Agent = {
   access: Role['access'];
   provider: Provider;
   model: string;
+  /** Why Auto took this model. Empty when Auto was not asked. */
+  chosen: string;
   task: string;
   /** The task in a few words. */
   title: string;

@@ -29,7 +29,7 @@ const firstLine = (s: string) => s.trim().split('\n')[0].slice(0, 160);
 export const redact = (s: string) => s.replace(/\b(sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[\w-]{10,})/g, '[hidden key]');
 
 const toAgent = (r: Row): Agent => ({
-  id: r.id, name: r.name, role: r.role_name, roleId: r.role, roleVersion: r.role_version, access: r.access, provider: r.provider, model: r.model, task: r.task, title: r.title || headline(r.task), status: r.status, activity: r.activity,
+  id: r.id, name: r.name, role: r.role_name, roleId: r.role, roleVersion: r.role_version, access: r.access, provider: r.provider, model: r.model, chosen: r.chosen, task: r.task, title: r.title || headline(r.task), status: r.status, activity: r.activity,
   branch: r.branch, base: r.base, worktree: r.worktree, x: r.x, y: r.y,
   usage: r.input === null ? null : { input: r.input, cached: r.cached, output: r.output },
 });
@@ -148,7 +148,7 @@ export class Engine {
     return !!this.db.prepare('SELECT 1 FROM agents WHERE provider = ? AND session = ?').get(provider, session);
   }
 
-  async createAgent(o: { forkId?: string; provider: Provider; model: string; task: string; role?: Pick<Role, 'id' | 'version' | 'name' | 'access'>; message?: string; base?: string; near?: string; at?: { x: number; y: number } }) {
+  async createAgent(o: { forkId?: string; provider: Provider; model: string; task: string; role?: Pick<Role, 'id' | 'version' | 'name' | 'access'>; message?: string; base?: string; near?: string; at?: { x: number; y: number }; /** Why Auto took this model. */ chosen?: string }) {
     const project = this.project();
     if (!project) throw new UserError('Open a repository first.');
     if (!o.task.trim()) throw new UserError('Describe the task first.');
@@ -159,9 +159,10 @@ export class Engine {
     const { x, y } = o.at ?? this.freeSpot(o.near);
     const id = randomUUID();
     const name = `${o.provider === 'claude' ? 'Claude' : 'Codex'} ${count}`;
-    this.db.prepare("INSERT INTO agents (id, project, name, provider, model, task, status, activity, branch, base, x, y, role, role_version, role_name, access, fork_source, title) VALUES (?, ?, ?, ?, ?, ?, 'queued', 'Starting', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(id, project.path, name, o.provider, o.model, o.task.trim(), `orvyn/${o.provider}-${count}-${randomBytes(3).toString('hex')}`, base, x, y, role.id, role.version, role.name, role.access, o.forkId ?? null, headline(o.task));
+    this.db.prepare("INSERT INTO agents (id, project, name, provider, model, task, status, activity, branch, base, x, y, role, role_version, role_name, access, fork_source, title, chosen) VALUES (?, ?, ?, ?, ?, ?, 'queued', 'Starting', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, project.path, name, o.provider, o.model, o.task.trim(), `orvyn/${o.provider}-${count}-${randomBytes(3).toString('hex')}`, base, x, y, role.id, role.version, role.name, role.access, o.forkId ?? null, headline(o.task), o.chosen ?? '');
     this.log(id, 'task', { text: o.task.trim(), ...(!o.message && { typed: true }) });
+    if (o.chosen) this.log(id, 'status', { to: 'queued', detail: `Auto: ${o.chosen}` });
     this.addMessage(id, o.message ?? o.task.trim(), o.message ? this.orvyn(id) : undefined);
     this.pump();
     return id;

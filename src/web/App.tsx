@@ -373,6 +373,12 @@ export function App() {
                       <>
                         <h3>Task</h3>
                         <p>{a.task}</p>
+                        {a.chosen && (
+                          <>
+                            <h3>Why {a.model}</h3>
+                            <p>{a.chosen}</p>
+                          </>
+                        )}
                         <h3>Folder</h3>
                         <p className="code">{a.worktree ?? 'Not made yet'}</p>
                         <h3>Now</h3>

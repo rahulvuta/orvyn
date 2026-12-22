@@ -233,7 +233,7 @@ export function SavedChat({ s, l, only, onContinue }: { s: SavedSession; l: Libr
     if (info.problem) throw new Error(info.problem);
     setRoles(r.roles);
     setModels(info.models);
-    return info.models.find((m) => m.id === model)?.id ?? info.models[0].id;
+    return model === 'auto' ? model : info.models.find((m) => m.id === model)?.id ?? info.models[0].id;
   }
   return (
     <>
@@ -305,6 +305,7 @@ export function SavedChat({ s, l, only, onContinue }: { s: SavedSession; l: Libr
         {models.length > 0 && (
           <>
             <select aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)}>
+              <option value="auto">Auto</option>
               {models.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.label}
