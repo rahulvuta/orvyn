@@ -50,7 +50,7 @@ export class Messages {
     const now = this.roster(this.others(a));
     if (now === (this.told.get(a.id) ?? '')) return '';
     this.told.set(a.id, now);
-    return now ? `Other agents on this repository:\n${now}` : '';
+    return now ? `Other agents on this repository:\n${now}\n\nTheir work is not in your files until it lands. Build on the code you have, not on what they plan. Orvyn tells you when code you use changes.` : '';
   }
 
   private others(a: Agent) { return this.engine.agents().filter((x) => x.id !== a.id && x.status !== 'canceled'); }
