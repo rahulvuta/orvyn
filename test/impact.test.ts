@@ -211,6 +211,17 @@ test('without TypeScript a change is tested and lands as before', async () => {
   t.write(a, 'hello\n', 'notes.txt');
   assert.ok((await t.call(a, 'submit_change', { summary: 'Notes' })).ok);
   await until('ready', async () => (await t.change()).state === 'awaiting');
+  assert.equal((await t.queue.routes('GET', ['changes', String((await t.change()).id)], {}) as any).validation.together.command, 'true', 'the full check runs though nothing appears affected');
   await t.queue.land((await t.change()).id);
   assert.equal((await t.change()).impact, '');
+});
+
+test('an agent can ask what depends on code before it changes it', async () => {
+  const t = await shop();
+  const a = await t.add('claude');
+  const r = await t.call(a, 'get_impact', { id: 'findProduct' });
+  assert.ok(r.ok, r.text);
+  assert.match(r.text, /Uses it directly:\nfunction src\/cart\.ts#cartTotal \(src\/cart\.ts:\d+\)\nfunction src\/invoice\.ts#invoice[^]*2 steps away:[^]*#checkout[^]*adds up the cart[^]*3 steps away:[^]*charges the cart total/);
+  assert.doesNotMatch(r.text, /#cartTotal[^]*#cartTotal/, 'each place once');
+  assert.match((await t.call(a, 'get_impact', { id: 'charges the cart total' })).text, /Nothing landed/);
 });

@@ -328,13 +328,13 @@ After phases 1, 2 and 5A, this must work live without help: *two providers, two 
 **Needs:** Phases 4 and 5A.
 
 **Tasks**
-- [ ] Compare symbols before and after: signature changed, body changed, added, removed
-- [ ] Walk dependents: direct, indirect (up to 3 steps), uncertain
-- [ ] Run affected tests first, then always the full suite
-- [ ] Match affected code to active tasks through their scope and context packs
-- [ ] Alert those agents: what changed, old and new signature, where
-- [ ] After landing: update the graph, mark older context packs stale
-- [ ] Highlight the affected area in the graph and on the merge line
+- [x] Compare symbols before and after: signature changed, body changed, added, removed
+- [x] Walk dependents: direct, indirect (up to 3 steps), uncertain
+- [ ] Run affected tests first, then always the full suite. Took the fallback: the check command can be anything, so Orvyn cannot pick tests from it safely. The full suite always runs, and the affected tests are listed and marked if they fail
+- [x] Match affected code to active tasks through their scope and context packs
+- [x] Alert those agents: what changed, old and new signature, where
+- [x] After landing: update the graph, mark older context packs stale
+- [x] Highlight the affected area in the graph and on the merge line
 
 **Tests**
 - Fixture with known answers, reporting correct, missed and wrong
@@ -343,13 +343,24 @@ After phases 1, 2 and 5A, this must work live without help: *two providers, two 
 - The full suite still runs when nothing appears affected
 
 **Accept when**
-- [ ] Changing `calculateTotal()` marks its real callers and tests
-- [ ] The worker relying on it is alerted automatically
-- [ ] The blocked merge shows predicted impact beside the actual failure
-- [ ] After the fix lands, the graph matches the new commit
+- [x] Changing `calculateTotal()` marks its real callers and tests
+- [x] The worker relying on it is alerted automatically
+- [x] The blocked merge shows predicted impact beside the actual failure
+- [x] After the fix lands, the graph matches the new commit
 
 **Risks:** too many alerts. Alert only on signature changes or removals by default.
 **Fallback:** if test selection is unreliable, run everything. Impact becomes explanatory only.
+
+**Built.** A changed description counts like a changed signature, since the types can fit while the meaning moved, such as dollars to cents. Code changed only inside a function alerts nobody. The fixture gives 10 correct, 0 missed, 0 wrong. That is small, hand-written code, not a claim about real projects.
+
+One live run on Haiku and GPT-6-Luna: Claude's cents change landed while Codex was working. Codex was alerted after its turn, got the landed code, checked its work again, and its change passed. Codex had already guessed cents before the alert, so this run shows that the alert arrives, not that it saved the work. The blocked merge was checked on screen with scripted agents.
+
+Also fixed: stopping a background read while it loaded could take the whole service down, for example when switching projects.
+
+**Known limits**
+- A changed return type that is only inferred counts as a change inside the function, so it alerts nobody.
+- Unlanded work is searched for names as text, so a common name can match by chance.
+- A change nobody described, with the same signature, alerts nobody. The full suite is what catches it.
 
 ---
 

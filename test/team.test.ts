@@ -25,7 +25,7 @@ test('an edited role makes a new version and a running agent keeps the old one',
   t.engine.message(id, 'continue');
   await t.heard(id, 2);
   assert.match(t.session(id).o.instructions, /First text/);
-  assert.deepEqual(t.session(id).o.mcp!.tools, ['send_message', 'report_blocker', 'query_graph', 'get_context', 'record_note', 'submit_review']);
+  assert.deepEqual(t.session(id).o.mcp!.tools, ['send_message', 'report_blocker', 'query_graph', 'get_impact', 'get_context', 'record_note', 'submit_review']);
   assert.match(t.session(await t.add('codex', made.id)).o.instructions, /Second text/);
 
   for (const [bad, why] of [

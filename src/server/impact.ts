@@ -5,7 +5,7 @@ import { extract, gitText, type FileFacts, type Known } from './extract.ts';
 type Facts = Map<string, FileFacts>;
 type Code = { commit: string; facts: Facts };
 
-const STEPS = 3;
+export const STEPS = 3;
 const MAX_LISTED = 200;
 
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim();

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Agent, Approval } from '../shared/types.ts';
 import { post, useOrvyn } from './api.ts';
 import { GraphView } from './graph.tsx';
+import type { Marks } from './impact.tsx';
 import { ChangePanel, LandCard, MergeLine } from './merge.tsx';
 import { Anchors, edgeTypes, edgesFrom } from './links.tsx';
 import { nearest } from './move.ts';
@@ -50,6 +51,7 @@ function Workspace() {
   const [view, setView] = useState<'agents' | 'graph'>('agents');
   const [nodes, setNodes, onNodesChange] = useNodesState<AgentNode | PlannedNode>([]);
   const [notice, setNotice] = useState('');
+  const [marks, setMarks] = useState<Marks | null>(null);
   const [folded, setFolded] = useState<string[]>([]);
   const flow = useReactFlow();
   const desk = useRef<HTMLElement>(null);
@@ -130,7 +132,7 @@ function Workspace() {
       </header>
       {(problem || notice) && <p className="banner" role="alert">{problem || notice}{!problem && <button className="quiet" onClick={() => setNotice('')}>Dismiss</button>}</p>}
       <div className="split">
-        {state.project && view === 'graph' ? <GraphView key={state.project.path} covered={!!show} onSelect={() => setPanel(null)} /> : <main className="desk" ref={desk} onKeyDown={onDeskKey}>
+        {state.project && view === 'graph' ? <GraphView key={state.project.path} marks={marks} onClear={() => setMarks(null)} covered={!!show} onSelect={() => setPanel(null)} /> : <main className="desk" ref={desk} onKeyDown={onDeskKey}>
           <ReactFlow
             className="light" nodes={nodes} edges={[...teamEdges(plans), ...edgesFrom(state.links, agents, MarkerType.ArrowClosed)].filter((e) => !away.has(e.source) && !away.has(e.target))} edgeTypes={edgeTypes} nodeTypes={nodeTypes} onNodesChange={onNodesChange}
             nodesConnectable={false} deleteKeyCode={null} disableKeyboardA11y minZoom={0.2} maxZoom={1.5}
@@ -159,7 +161,7 @@ function Workspace() {
             {(show.show === 'plans' || (show.show === 'plan' && show.id !== null && !plan)) && <PlanList plans={plans} agents={agents} onOpen={(id) => setPanel({ show: 'plan', id })} onAsk={() => setPanel({ show: 'new', role: 'project-manager' })} />}
             {show.show === 'plan' && (show.id === null || plan) && <PlanPanel key={show.id} plan={plan ?? null} agents={agents} onAgent={(id) => setPanel({ show: 'agent', id })} onSaved={(id) => setPanel({ show: 'plan', id })} />}
             {agent && show.show === 'agent' && <Inspector key={agent.id} agent={agent} label={label(agent, approvals)} approvals={approvals.filter((p) => p.agentId === agent.id)} changes={state.changes.filter((c) => c.agentId === agent.id)} live={live} typing={typing[agent.id] ?? ''} />}
-            {change && <ChangePanel key={change.id} change={change} agent={agents.find((a) => a.id === change.agentId)} agents={agents} />}
+            {change && <ChangePanel key={change.id} change={change} agent={agents.find((a) => a.id === change.agentId)} agents={agents} onShow={(m) => { setMarks(m); setView('graph'); }} />}
             {state.project && <button className="close quiet" onClick={() => setPanel(null)} aria-label="Close panel">Close</button>}
           </aside>
         )}

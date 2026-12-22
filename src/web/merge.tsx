@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Agent, Change, CheckResult, State, Validation } from '../shared/types.ts';
 import type { Label } from './App.tsx';
 import { get, post } from './api.ts';
+import { Cause, Reach, type Found, type Marks } from './impact.tsx';
 import { Diff, useAction } from './panels.tsx';
 import { ReviewActions, Reviews } from './review.tsx';
 
@@ -37,9 +38,10 @@ export function MergeLine({ state, onOpen, onSettings }: { state: State; onOpen(
         {line.map((c) => {
           const tag = changeLabel(c);
           return (
-            <li key={c.id}><button className="change" data-tone={tag.tone} onClick={() => onOpen(c.id)} title={c.detail || c.summary}>
+            <li key={c.id}><button className="change" data-tone={tag.tone} onClick={() => onOpen(c.id)} title={[c.summary, c.detail, c.impact].filter(Boolean).join('\n')}>
               <strong>#{c.id}</strong> <span className="change-text">{c.summary}</span>
               <span className="status" data-tone={tag.tone}>{tag.text}{c.state === 'validating' && <> <Seconds since={c.at} /></>}</span>
+              {c.impact && <span className="change-impact">{c.impact}</span>}
             </button></li>
           );
         })}
@@ -58,19 +60,20 @@ export function LandCard({ change: c, onOpen }: { change: Change; onOpen(): void
     <article className="approval">
       <p><strong>#{c.id}</strong> is ready to land</p>
       <p>{c.summary}</p>
-      <p className="muted">{c.review === 'approved' ? 'An agent from the other provider approved it.' : 'No agent approved it.'} {c.detail}. Landing moves <span className="code">orvyn/integration</span>, not your own branch.</p>
+      <p className="muted">{c.review === 'approved' ? 'An agent from the other provider approved it.' : 'No agent approved it.'} {c.detail}.{c.impact && ` Predicted: ${c.impact}.`} Landing moves <span className="code">orvyn/integration</span>, not your own branch.</p>
       {error}
       <div className="row"><button onClick={onOpen}>See the change</button><button className="needs" disabled={busy} onClick={() => run(() => post(`changes/${c.id}/land`))}>Land it</button></div>
     </article>
   );
 }
 
-export function ChangePanel({ change: c, agent, agents }: { change: Change; agent?: Agent; agents: Agent[] }) {
+export function ChangePanel({ change: c, agent, agents, onShow }: { change: Change; agent?: Agent; agents: Agent[]; onShow(marks: Marks): void }) {
   const [found, setFound] = useState<{ validation: Validation | null; diff: string } | null>(null);
+  const [reach, setReach] = useState<Found | null>(null);
   const loading = useAction();
   const { busy, run, error } = useAction();
-  const load = () => loading.run(async () => setFound(await get(`changes/${c.id}`)));
-  useEffect(() => { void load(); }, [c.id, c.state, c.at]);
+  const load = () => loading.run(async () => { const [change, impact] = await Promise.all([get<NonNullable<typeof found>>(`changes/${c.id}`), get<Found>(`changes/${c.id}/impact`)]); setFound(change); setReach(impact); });
+  useEffect(() => { void load(); }, [c]);
   const v = c.state === 'validating' || c.state === 'submitted' ? null : found?.validation;
   const tag = changeLabel(c);
   const act = (action: string) => run(async () => { await post(`changes/${c.id}/${action}`); await load(); });
@@ -94,7 +97,9 @@ export function ChangePanel({ change: c, agent, agents }: { change: Change; agen
         {v?.sentAt && c.state === 'blocked' && <p className="muted">{agent?.name} has this evidence and the landed code, and can hand in a fixed version.</p>}
         {v && v.conflicts.length > 0 && <div><h3>Git could not merge</h3>{v.conflicts.map((f) => <p key={f} className="code">{f}</p>)}</div>}
         {v?.together && <table><tbody>{rows.filter(([, r]) => r).map(([name, r]) => { const t = result(r); return <tr key={name}><th scope="row">{name}</th><td><span className="status" data-tone={t.tone}>{t.text}</span></td></tr>; })}</tbody></table>}
+        {c.state === 'blocked' && <Cause impact={reach?.impact ?? null} output={v?.together?.output ?? ''} />}
         {v?.together && <details open={v.together.code !== 0}><summary>Output of <span className="code">{v.together.command}</span></summary><pre className="output">{v.together.output || 'No output.'}</pre></details>}
+        <Reach change={c} found={reach} agents={agents} output={v?.together?.output ?? ''} onShow={onShow} />
         <Reviews change={c} agents={agents} />
         <h3>What it changes</h3>
         {found && <Diff diff={found.diff} />}

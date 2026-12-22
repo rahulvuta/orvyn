@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Role } from '../shared/types.ts';
 import { UserError } from './engine.ts';
 
-const EVERYONE = ['send_message', 'report_blocker', 'query_graph', 'get_context', 'record_note'];
+const EVERYONE = ['send_message', 'report_blocker', 'query_graph', 'get_impact', 'get_context', 'record_note'];
 const WRITER = [...EVERYONE, 'submit_change'];
 const REVIEWER = [...EVERYONE, 'submit_review'];
 
@@ -42,6 +42,13 @@ export class Roles {
       if (!now) this.insert(t);
       // Written by an earlier Orvyn and never edited: take the new text as the next version.
       else if (now.version === 1 && JSON.stringify(now) !== JSON.stringify(t)) this.insert({ ...t, version: 2 });
+      // Upgraded that way before, and only short of tools that did not exist then.
+      else {
+        const ever = new Set(this.db.prepare('SELECT tools FROM roles WHERE id = ?').all(t.id).flatMap((r) => JSON.parse(r.tools as string) as string[]));
+        const added = t.tools.filter((x) => !ever.has(x));
+        const same = JSON.stringify({ ...now, version: 1, tools: t.tools }) === JSON.stringify(t) && now.tools.length + added.length === t.tools.length;
+        if (added.length && same) this.insert({ ...t, version: now.version + 1 });
+      }
     }
   }
 

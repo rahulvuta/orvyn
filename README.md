@@ -2,7 +2,7 @@
 
 Run Claude Code and Codex agents side by side on one repository. Each agent works in its own Git worktree, you answer their requests in one place, and your own checkout is never touched.
 
-Orvyn is being built in phases. Today it covers sessions, approvals, worktrees, roles, messages between agents, reviews, plans, the merge line and the code graph. What comes next is in [docs/PHASES.md](docs/PHASES.md).
+Orvyn is being built in phases. Today it covers sessions, approvals, worktrees, roles, messages between agents, reviews, plans, the merge line, the code graph and change impact. What comes next is in [docs/PHASES.md](docs/PHASES.md).
 
 ## Run it
 
@@ -70,6 +70,14 @@ Give one agent "make `cartTotal()` return whole cents and update its callers" an
 **Graph** in the header shows your TypeScript code as folders. Open one to see its files, and a file to see its functions, classes, types, constants and tests. Search for a name to see what calls it, what tests it and where it lives.
 
 The TypeScript compiler finds every link; no model guesses. What it cannot follow, such as `import(name)` or a value typed `any`, is shown as unresolved. The graph always describes the landed code, never an agent's unfinished work, and it updates when a change lands.
+
+## What a change affects
+
+Open a change in the merge line to see which functions it changes, what depends on them and which tests cover them. **Show in graph** marks those places. When a change is blocked, you also see which landed code it relies on that changed since it was started.
+
+When a change lands with a different signature or description, agents whose work uses that code are told once, between their turns, and get the new code. A change inside a function alerts nobody.
+
+This is a prediction. It can miss things, so it never decides what lands: your full check command always runs.
 
 A new agent gets the pieces that matter for its task with its first message, up to about 4,000 tokens. Files you name in the task are always included. Its **Context** tab shows each piece and why it was chosen.
 

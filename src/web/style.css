@@ -101,7 +101,7 @@ h3 { font-size: 14px; font-weight: 650; margin: 0; }
 .line li { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; }
 .line li:has(.change)::after { content: ""; width: 22px; height: 2px; flex: none; background: var(--soft); }
 .line li:has([data-tone=bad])::after { background: repeating-linear-gradient(90deg, var(--bad) 0 4px, transparent 4px 9px); }
-.change { display: flex; align-items: center; gap: 7px; min-width: 150px; max-width: 320px; }
+.change { display: flex; align-items: center; gap: 7px; min-width: 150px; max-width: 460px; }
 .change-text { overflow: hidden; text-overflow: ellipsis; }
 .change[data-tone=needs] { border-color: var(--needs); } .change[data-tone=bad] { border-color: var(--bad); }
 .branch { white-space: nowrap; padding: 5px 11px; border: 1px solid var(--ink); border-radius: 5px; }
@@ -157,3 +157,9 @@ button[aria-pressed=true]:not(.tab) { border-color: var(--ink); font-weight: 600
 .task > :not(summary) { margin-top: 10px; }
 .warn { padding: 8px 10px; background: var(--needs-bg); color: var(--needs); border-radius: 4px; }
 .wrong { margin: 0; padding-left: 18px; color: var(--bad); }
+.places { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.change-impact { font-size: 12px; color: var(--soft); white-space: nowrap; }
+.box[data-mark=changed] { border: 2px solid var(--needs); background: var(--needs-bg); }
+.box[data-mark=affected] { border: 2px solid var(--working); background: var(--working-bg); }
+.mark { font-size: 11px; font-weight: 600; margin-right: 6px; }
+.box[data-mark=changed] .mark { color: var(--needs); } .box[data-mark=affected] .mark { color: var(--working); }

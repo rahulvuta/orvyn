@@ -272,4 +272,13 @@ test('a role from an earlier Orvyn gets its new tool, and an edited one stays yo
   assert.ok(roles.current('project-manager').tools.includes('propose_plan'));
   assert.equal(roles.current('project-manager').version, 2);
   assert.equal(roles.current('feature-lead').instructions, 'Mine');
+
+  // A role that was already upgraded once, before get_impact existed.
+  db.prepare("UPDATE roles SET version = 2, tools = replace(tools, '\"get_impact\",', '') WHERE id = 'worker'").run();
+  const later = new Roles(db, names);
+  assert.ok(later.current('worker').tools.includes('get_impact'));
+  assert.equal(later.current('worker').version, 3);
+  // Taking the tool away is an edit, and stays.
+  team.roles.save({ ...later.current('worker'), tools: later.current('worker').tools.filter((x) => x !== 'get_impact') }, 'worker');
+  assert.equal(new Roles(db, names).current('worker').version, 4);
 });

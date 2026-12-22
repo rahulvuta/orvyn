@@ -5,6 +5,7 @@ import { getContext, recordNote } from './context.ts';
 import { asData } from './data.ts';
 import { redact, UserError } from './engine.ts';
 import { queryGraph, type Graph } from './graph.ts';
+import { STEPS } from './impact.ts';
 import { tool, type Tool } from './mcp.ts';
 
 const MAX_LINKS = 60;
@@ -32,6 +33,24 @@ export function graphTools({ graph, db }: { graph: Graph; db: DatabaseSync }): R
           links.length ? `Links:\n${links.slice(0, MAX_LINKS).map((l) => `${l.direction === 'in' ? '<-' : '->'} ${l.kind} ${l.node ? l.node.id : `${l.text} (unresolved)`} at ${l.file}:${l.line}`).join('\n')}` : 'No links.',
           hidden ? `${hidden} more links are not shown.` : '',
         ].filter(Boolean).join('\n\n'));
+      },
+    }),
+    get_impact: tool({
+      description: 'See what depends on code before you change it: everything that uses it, directly or through other code, and the tests that cover it. It describes the landed code and cannot see calls the compiler cannot follow.',
+      input: { id: z.string().min(1).max(500).describe('An id from query_graph, such as src/cart.ts#cartTotal, a file path, or a unique name') },
+      run: async (_, { id }) => {
+        await graph.refresh();
+        const { revision, node, declares } = await queryGraph(graph, { id });
+        const seen = new Set([node, ...declares].map((n) => n.id));
+        const steps: GraphNode[][] = [];
+        for (let front = [node, ...declares]; front.length && steps.length < STEPS;) {
+          const next = new Map<string, GraphNode>();
+          for (const n of front) for (const l of graph.links(n.id)) if (l.direction === 'in' && l.kind !== 'imports' && l.node && !seen.has(l.node.id)) next.set(l.node.id, l.node);
+          for (const n of next.keys()) seen.add(n);
+          front = [...next.values()];
+          if (front.length) steps.push(front);
+        }
+        return answer(revision, steps.map((found, i) => `${i ? `${i + 1} steps away` : 'Uses it directly'}:\n${found.slice(0, MAX_LINKS).map(at).join('\n')}${found.length > MAX_LINKS ? `\n${found.length - MAX_LINKS} more are not shown.` : ''}`).join('\n\n') || `Nothing landed that the compiler can follow uses ${node.name}.`);
       },
     }),
     get_context: tool({

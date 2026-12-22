@@ -3,10 +3,12 @@ import { Background, Controls, Handle, MarkerType, Position, ReactFlow, ReactFlo
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { EdgeKind, Found, GraphNode, GraphStatus, Link, NodeDetails, NodeKind, View, ViewNode } from '../shared/graph.ts';
 import { get, post } from './api.ts';
+import type { Marks } from './impact.tsx';
 import { nearest } from './move.ts';
 import { useAction } from './panels.tsx';
 
-type BoxNode = Node<{ node: ViewNode }, 'box'>;
+type Mark = 'changed' | 'affected' | undefined;
+type BoxNode = Node<{ node: ViewNode; mark: Mark }, 'box'>;
 const WIDTH = 210, HEIGHT = 48;
 
 const plural = (n: number, one: string) => `${n.toLocaleString('en-US')} ${one}${n === 1 ? '' : 's'}`;
@@ -15,11 +17,17 @@ const about = (n: ViewNode) => [
   n.kind !== 'unresolved' && n.unresolved > 0 && `${n.unresolved} unresolved`,
 ].filter(Boolean).join(', ');
 
-function Box({ data: { node: n } }: NodeProps<BoxNode>) {
+/** A closed folder or file shows the mark of what is in it. */
+function markOf(n: ViewNode, marks: Marks | null): Mark {
+  const inside = Object.entries(marks?.ids ?? {}).filter(([id]) => id === n.id || (n.kind === 'folder' ? id.startsWith(n.id) : id.startsWith(`${n.id}#`))).map(([, m]) => m);
+  return inside.includes('changed') ? 'changed' : inside[0];
+}
+
+function Box({ data: { node: n, mark } }: NodeProps<BoxNode>) {
   return (
-    <div className="box" data-kind={n.kind} title={`${n.kind === 'folder' ? n.path : n.name}\n${about(n)}`}>
+    <div className="box" data-kind={n.kind} data-mark={mark} title={`${n.kind === 'folder' ? n.path : n.name}\n${about(n)}`}>
       <Handle type="target" position={Position.Left} isConnectable={false} />
-      <p>{n.name}{n.kind === 'folder' && '/'}</p><p className="muted">{about(n)}</p>
+      <p>{mark && <span className="mark">{mark}</span>}{n.name}{n.kind === 'folder' && '/'}</p><p className="muted">{about(n)}</p>
       <Handle type="source" position={Position.Right} isConnectable={false} />
     </div>
   );
@@ -27,7 +35,7 @@ function Box({ data: { node: n } }: NodeProps<BoxNode>) {
 const nodeTypes = { box: Box };
 
 /** Linked boxes are layered left to right. The rest would only stretch that, so they go in a block below. */
-function arrange(view: View): BoxNode[] {
+function arrange(view: View, marks: Marks | null): BoxNode[] {
   const g = new dagre.graphlib.Graph().setGraph({ rankdir: 'LR', nodesep: 14, ranksep: 90 }).setDefaultEdgeLabel(() => ({}));
   const linked = new Set(view.edges.flatMap((e) => [e.from, e.to]));
   for (const id of linked) g.setNode(id, { width: WIDTH, height: HEIGHT });
@@ -37,15 +45,18 @@ function arrange(view: View): BoxNode[] {
   const loose = view.nodes.filter((n) => !linked.has(n.id));
   const columns = Math.max(4, Math.ceil(Math.sqrt(loose.length / 2)));
   return view.nodes.map((node) => {
+    const mark = markOf(node, marks);
     const i = loose.indexOf(node), at = g.node(node.id);
     const position = i < 0 ? { x: at.x - WIDTH / 2, y: at.y - HEIGHT / 2 } : { x: (i % columns) * (WIDTH + 24), y: bottom + Math.floor(i / columns) * (HEIGHT + 18) };
-    return { id: node.id, type: 'box', position, width: WIDTH, height: HEIGHT, data: { node }, ariaLabel: `${node.name}, ${node.kind === 'folder' ? 'folder, ' : ''}${about(node)}` };
+    return { id: node.id, type: 'box', position, width: WIDTH, height: HEIGHT, data: { node, mark }, ariaLabel: `${node.name}, ${mark ? `${mark}, ` : ''}${node.kind === 'folder' ? 'folder, ' : ''}${about(node)}` };
   });
 }
 
 const KINDS: [NodeKind, string][] = [['function', 'Functions'], ['class', 'Classes'], ['interface', 'Interfaces'], ['type', 'Types'], ['constant', 'Constants'], ['test', 'Tests']];
 
-function Canvas({ covered, onSelect }: { covered: boolean; onSelect(): void }) {
+type Props = { covered: boolean; marks: Marks | null; onClear(): void; onSelect(): void };
+
+function Canvas({ covered, marks, onClear, onSelect }: Props) {
   const [status, setStatus] = useState<GraphStatus | null>(null);
   const [view, setView] = useState<View | null>(null);
   const [open, setOpen] = useState<string[]>([]);
@@ -66,6 +77,14 @@ function Canvas({ covered, onSelect }: { covered: boolean; onSelect(): void }) {
     return () => clearInterval(timer);
   }, []);
 
+  // Opens just what holds the marked code.
+  useEffect(() => {
+    if (!marks) return;
+    const files = new Set(Object.keys(marks.ids).map((id) => id.split('#')[0]));
+    setFocus(''); setKind(''); setSearch(''); setSelected('');
+    setOpen([...new Set([...files].flatMap((f) => f.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/') + (i < parts.length - 1 ? '/' : ''))))]);
+  }, [marks]);
+
   const readable = !!status?.revision && status.files > 0;
   useEffect(() => {
     if (!readable) return setView(null);
@@ -73,7 +92,7 @@ function Canvas({ covered, onSelect }: { covered: boolean; onSelect(): void }) {
     void run(async () => {
       const next = await post<View>('graph/view', { open, focus, kind }).catch((e) => { if (focus) setFocus(''); throw e; }); // it may be gone after a landing
       if (old) return;
-      setView(next); setNodes(arrange(next));
+      setView(next); setNodes(arrange(next, marks));
       setTimeout(() => {
         void flow.fitView({ maxZoom: 1, padding: '24px', duration: 200 });
         const inside = opened.current && next.nodes.find((n) => n.id.startsWith(opened.current));
@@ -82,7 +101,7 @@ function Canvas({ covered, onSelect }: { covered: boolean; onSelect(): void }) {
       }, 60);
     });
     return () => { old = true; };
-  }, [open, focus, kind, status?.revision, readable]);
+  }, [open, focus, kind, marks, status?.revision, readable]);
   useEffect(() => { setTimeout(() => flow.fitView({ maxZoom: 1, padding: '24px', duration: 200 }), 60); }, [covered || !selected]);
   useEffect(() => { setNodes((all) => all.map((n) => ({ ...n, selected: n.id === selected }))); }, [selected, view]);
 
@@ -136,6 +155,7 @@ function Canvas({ covered, onSelect }: { covered: boolean; onSelect(): void }) {
           <select aria-label="Show" value={kind} onChange={(e) => setKind(e.target.value as NodeKind | '')}><option value="">Everything</option>{KINDS.map(([k, name]) => <option key={k} value={k}>{name}</option>)}</select>
           {focus ? <><span>Around <span className="code">{focus}</span></span><button onClick={() => setFocus('')}>Back to folders</button></>
             : open.map((id) => <button key={id} className="crumb" aria-label={`Close ${id}`} onClick={() => setOpen((o) => o.filter((x) => x !== id && !(id.endsWith('/') && x.startsWith(id))))}>{id} ×</button>)}
+          {marks && <button className="crumb" aria-label={`Stop marking ${marks.title}`} onClick={onClear}>marks for {marks.title} ×</button>}
           <span className="grow" />
           <span className="muted" role="status">{indexing ? status.detail : status?.state === 'failed' ? '' : readable && <>{plural(status.files, 'file')} at <span className="code">{status.revision!.slice(0, 7)}</span>, {status.unresolved.toLocaleString('en-US')} unresolved</>}</span>
           <button disabled={indexing} onClick={() => run(async () => setStatus(await post('graph/rebuild')))}>Rebuild</button>
@@ -202,4 +222,4 @@ function Details({ id, focused, onPick }: { id: string; focused: boolean; onPick
 }
 
 /** The code as folders, files and symbols. It has its own flow, so it never moves the agents' canvas. */
-export const GraphView = (props: { covered: boolean; onSelect(): void }) => <ReactFlowProvider><Canvas {...props} /></ReactFlowProvider>;
+export const GraphView = (props: Props) => <ReactFlowProvider><Canvas {...props} /></ReactFlowProvider>;
