@@ -42,7 +42,7 @@ function compare(repo: string, old: Code, now: Code): SymbolChange[] {
     const names = (words: string, name: string) => new RegExp(`(?<![\\w$])${name.replaceAll('$', '\\$')}(?![\\w$])`).test(words);
     for (const id of new Set([...before.nodes.keys(), ...after.nodes.keys()])) {
       const a = before.nodes.get(id), b = after.nodes.get(id), n = (b ?? a)!;
-      const add = (change: SymbolChange['change']) => found.push({ id, name: n.name, kind: n.kind, file, line: n.line, change, before: a ? contract(a) : '', after: b ? contract(b) : '' });
+      const add = (change: SymbolChange['change']) => found.push({ id, name: n.name, kind: n.kind, file, line: n.line, change, before: a ? contract(a) : '', after: b ? contract(b) : '', ...a && { oldLines: [a.line, a.endLine] }, ...b && { newLines: [b.line, b.endLine] } });
       if (n.kind === 'file') continue;
       if (!a || !b) { add(a ? 'removed' : 'added'); continue; }
       const same = text(before, a) === text(after, b);
@@ -58,7 +58,7 @@ function compare(repo: string, old: Code, now: Code): SymbolChange[] {
 
 const breaking = (c: SymbolChange) => c.change === 'removed' || c.change === 'signature';
 
-/** Everything that depends on these symbols, nearest first. Code found in the first of `codes` is described as it is there. */
+/** Everything that depends on these symbols, nearest first. It also counts the direct uses of each. Code found in the first of `codes` is described as it is there. */
 function dependents(changes: SymbolChange[], codes: Pick<Code, 'facts' | 'wired'>[], edited: Set<string>): Affected[] {
   const nodes = new Map<string, GraphNode>(), into = new Map<string, GraphEdge[]>();
   const add = (e: GraphEdge) => { if (e.to && e.kind !== 'imports') into.set(e.to, [...into.get(e.to) ?? [], e]); };
@@ -67,6 +67,7 @@ function dependents(changes: SymbolChange[], codes: Pick<Code, 'facts' | 'wired'
     f.edges.forEach(add);
   }
   for (const { wired } of codes) wired.forEach(add); // last, so a proven link is found first
+  for (const c of changes) c.used = new Set((into.get(c.id) ?? []).map((e) => e.from).filter((id) => nodes.has(id) && !edited.has(id))).size;
   // Those that can break something go first, so whatever several changes reach is listed under the worst.
   const start = changes.filter((c) => c.change !== 'added').sort((a, b) => Number(breaking(b)) - Number(breaking(a)));
   const breaks = new Set(start.filter(breaking).map((c) => c.id));

@@ -8,6 +8,7 @@ import { FileDiff, NAMES, Stat, useAction } from './panels.tsx';
 import type { Past } from './recovery.tsx';
 import { keyOf } from './sessions.tsx';
 import { parseDiff, type DiffFile } from './diff.ts';
+import { byRisk, type Part, type RiskFile } from './risk.ts';
 import { reveal, ago, Mark, Emblem } from './ui.tsx';
 import { Check as Tick, CheckCircle2, ChevronLeft, ChevronRight, Copy, FileCode2, FlaskConical, GitBranch, GitCommitHorizontal, GitMerge, XCircle } from 'lucide-react';
 import { ReviewActions, Reviews } from './review.tsx';
@@ -224,9 +225,35 @@ export function ChangesPage({
   );
 }
 
-/** One change as tabs of files, with the picked one's lines below. */
-function DiffPanel({ head, files, empty, children }: { head: ReactNode; files: DiffFile[]; empty: ReactNode; children?: ReactNode }) {
+/** One file with what could break other code first. The routine rest is folded behind its count. */
+function Parts({ file, parts, all }: { file: DiffFile; parts: Part[]; all: boolean }) {
+  const routine = parts.filter((p) => !p.level), lines = routine.reduce((n, p) => n + p.lines.filter((l) => l.kind === '+' || l.kind === '-').length, 0);
+  const code = (list: Part[]) => list.map((p, i) => (
+    <section className="part" data-level={p.level} key={i}>
+      {p.why.map((w) => <p key={w}>{w}</p>)}
+      <FileDiff file={{ ...file, lines: p.lines }} />
+    </section>
+  ));
+  return (
+    <>
+      {code(parts.filter((p) => p.level))}
+      {routine.length > 0 && (
+        <details className="routine" key={String(all)} open={all}>
+          <summary><ChevronRight />{routine.length} routine {routine.length === 1 ? 'change' : 'changes'}{lines > 0 && `, ${lines} ${lines === 1 ? 'line' : 'lines'}`}</summary>
+          {code(routine)}
+        </details>
+      )}
+    </>
+  );
+}
+
+/** One change as tabs of files, with the picked one's lines below. Files sorted by risk come with their parts, and routine ones are folded. */
+function DiffPanel({ head, files: every, empty, children }: { head: ReactNode; files: (DiffFile & Partial<RiskFile>)[]; empty: ReactNode; children?: ReactNode }) {
   const [shown, show] = useState('');
+  const [all, showAll] = useState(false);
+  const [more, showMore] = useState(false);
+  const vital = every.filter((f) => f.level !== 0), folded = every.length - vital.length;
+  const files = all || more || !vital.length ? every : vital;
   const at = Math.max(0, files.findIndex((f) => f.path === shown));
   const file = files[at];
   const step = (by: number) => show(files[(at + by + files.length) % files.length].path);
@@ -243,14 +270,17 @@ function DiffPanel({ head, files, empty, children }: { head: ReactNode; files: D
             <button role="tab" key={f.path} ref={f === file ? tab : undefined} aria-selected={f === file} title={f.path} onClick={() => show(f.path)}>
               <FileCode2 />
               {f.path.split('/').at(-1)}
+              {f.level === 2 && <i role="img" aria-label="May break other code" />}
             </button>
           ))}
+          {files.length < every.length && <button onClick={() => showMore(true)}>+{folded} routine {folded === 1 ? 'file' : 'files'}</button>}
         </div>
       )}
       {file && (
         <div className="file-bar">
           <span className="grow code">{file.path}</span>
           <Stat added={file.added} removed={file.removed} />
+          {every.some((f) => f.parts?.some((p) => !p.level)) && <button className="quiet" onClick={() => { showAll(!all); showMore(false); }}>{all ? 'Fold routine' : 'Unfold all'}</button>}
           {files.length > 1 && (
             <span className="file-steps">
               <button aria-label="Previous file" onClick={() => step(-1)}><ChevronLeft /></button>
@@ -260,7 +290,7 @@ function DiffPanel({ head, files, empty, children }: { head: ReactNode; files: D
           )}
         </div>
       )}
-      <div className="diff-body" key={file?.path}>{file ? <FileDiff file={file} /> : <div className="pad muted">{empty}</div>}</div>
+      <div className="diff-body" key={file?.path}>{file?.parts ? <Parts file={file} parts={file.parts} all={all || (more && !file.level)} /> : file ? <FileDiff file={file} /> : <div className="pad muted">{empty}</div>}</div>
       {children}
     </section>
   );
@@ -350,7 +380,7 @@ function ChangePanel({ focus, change: c, agent, agents, onShow }: {focus(id:stri
   const v = c.state === 'validating' || c.state === 'submitted' ? null : found?.validation;
   const tag = changeLabel(c);
   const act = (action: string) => run(async () => { await post(`changes/${c.id}/${action}`); await load(); });
-  const files = found ? parseDiff(found.diff) : [];
+  const files = useMemo(() => { const read = found ? parseDiff(found.diff) : []; return byRisk(read, reach?.impact ?? null) ?? read; }, [found, reach]);
   const rows = v ? ([['This change by itself', v.alone], ['The landed code by itself', v.before], ['Both together', v.together]] as const).filter(([, r]) => r) : [];
   return (
     <>

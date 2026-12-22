@@ -6,6 +6,10 @@ export type SymbolChange = {
   change: 'added' | 'removed' | 'signature' | 'doc' | 'body';
   /** Its signature and description, before and after. */
   before: string; after: string;
+  /** Its first and last line in each version. Missing for a side it is not in. */
+  oldLines?: [number, number]; newLines?: [number, number];
+  /** How many places that the change does not edit use it directly, tests included. All three are missing in predictions stored by an earlier version. */
+  used?: number;
 };
 
 /**
