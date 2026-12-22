@@ -1,7 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import { askPredictor, startJob, type Job } from './workers.ts';
-import type { FileUsers, EdgeKind, Found, GraphNode, GraphStatus, Link, NodeDetails, NodeKind, View, ViewEdge, ViewNode } from '../shared/graph.ts';
+import { byName, type FileUsers, type EdgeKind, type Found, type GraphNode, type GraphStatus, type Link, type NodeDetails, type NodeKind, type View, type ViewEdge, type ViewNode } from '../shared/graph.ts';
 import type { Impact } from '../shared/impact.ts';
+import { tidyPath, type TaskSpec, type Ties } from '../shared/plan.ts';
 import { UserError, type Engine } from './engine.ts';
 import type { FileFacts, Progress } from './extract.ts';
 import { markOf, readFolder } from './folder.ts';
@@ -207,6 +208,43 @@ export class Graph {
         known: all(`SELECT path FROM graph_files WHERE project = ? AND path IN ${list}`, project, wanted).map((r) => r.path),
         users: all(`SELECT file, count(*) AS ties FROM graph_edges WHERE project = ? AND to_file IN ${list} AND file NOT IN ${list} GROUP BY file ORDER BY ties DESC, file LIMIT 60`, project, wanted, wanted).map((r) => ({ file: r.file, ties: r.ties })),
       };
+    });
+  }
+
+  /** Which tasks of a plan name files whose code uses that of another's, in the landed code. Tasks that name the same file are left to the caller. */
+  ties(tasks: Pick<TaskSpec, 'id' | 'files'>[]): Ties {
+    return this.read((project, _, all) => {
+      const paths = all('SELECT path FROM graph_files WHERE project = ? ORDER BY path', project).map((r) => r.path as string);
+      const owners = new Map<string, Set<string>>();
+      const unknown = tasks.flatMap(({ id, files }) => {
+        const missing = files.filter((f) => {
+          const at = tidyPath(f), found = paths.filter((p) => p === at || p.startsWith(`${at}/`));
+          for (const p of found) owners.set(p, (owners.get(p) ?? new Set()).add(id));
+          return !found.length;
+        });
+        return missing.length || !files.length ? [{ id, files: missing }] : [];
+      });
+      const wanted = JSON.stringify([...owners.keys()]), list = '(SELECT value FROM json_each(?))';
+      const pairs = new Map<string, { a: string; b: string; uses: Map<string, Set<string>>; named: number }>();
+      // What is called says most, an import by itself least.
+      for (const e of all(`SELECT DISTINCT file, to_file, to_id, kind FROM graph_edges WHERE project = ? AND file <> to_file AND file IN ${list} AND to_file IN ${list} ORDER BY kind = 'imports', kind = 'uses-type', file, to_file, to_id`, project, wanted, wanted)) {
+        const name = String(e.to_id).split('#')[1];
+        for (const b of owners.get(e.file)!) for (const a of owners.get(e.to_file)!) if (a !== b) {
+          const p = pairs.get(`${a} ${b}`) ?? { a, b, uses: new Map<string, Set<string>>(), named: 0 };
+          pairs.set(`${a} ${b}`, p);
+          if (e.kind === 'imports' && p.named) continue;
+          if (e.kind !== 'imports') p.named++;
+          const files = `${e.file}\0${e.to_file}`;
+          p.uses.set(files, (p.uses.get(files) ?? new Set()).add(e.kind === 'imports' ? '' : name + byName(e.kind)));
+        }
+      }
+      // Files that use each other are one tie, in the direction with more uses.
+      const ties = [...pairs.values()].filter((p) => { const back = pairs.get(`${p.b} ${p.a}`); return !back || p.named > back.named || (p.named === back.named && p.a < p.b); })
+        .map(({ a, b, uses }) => {
+          const all = [...uses].map(([files, names]) => { const [from, to] = files.split('\0'), few = [...names].slice(0, 3).join(', '); return few ? `${from} uses ${few}${names.size > 3 ? ` and ${names.size - 3} more` : ''} in ${to}` : `${from} imports ${to}`; });
+          return { a, b, why: all.slice(0, 2).join('; ') + (all.length > 2 ? `; and ${all.length - 2} more files` : '') };
+        });
+      return { ties, unknown, problem: '' };
     });
   }
 

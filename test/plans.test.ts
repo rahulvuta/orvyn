@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_TASKS, overlaps, problems, type Plan, type TaskSpec } from '../src/shared/plan.ts';
+import { MAX_TASKS, overlaps, problems, steps, type Plan, type TaskSpec, type Ties } from '../src/shared/plan.ts';
+import { UserError } from '../src/server/engine.ts';
 import { Roles } from '../src/server/roles.ts';
 import { git } from '../spikes/shared.ts';
 import { settle, setup, until } from './service.ts';
@@ -50,10 +51,49 @@ test('a plan that cannot run is refused with reasons its author can act on', () 
 
 test('only tasks that can run at the same time are warned about shared files', () => {
   const a = task('a', { files: ['src/'] }), b = task('b', { files: ['./src/cart.ts'] });
-  assert.deepEqual(overlaps([a, b]), [{ a: 'Do a', b: 'Do b', files: ['src/'] }]);
+  assert.deepEqual(overlaps([a, b]), [{ a: 'a', b: 'b', why: 'both name src/' }]);
   assert.deepEqual(overlaps([a, { ...b, dependsOn: ['a'] }]), []);
   assert.deepEqual(overlaps([a, task('m', { dependsOn: ['a'] }), { ...b, dependsOn: ['m'] }]), []);
   assert.deepEqual(overlaps([a, task('c', { files: ['src2/x.ts'] })]), []);
+});
+
+test('tasks whose files use each other are named to the manager and to you, unless one already waits', async () => {
+  const t = await setup({ shop: true });
+  await until('the graph', () => t.graph.status().state === 'ready');
+  const post = t.team.routes.at(-1)!;
+  const tasks = [
+    task('cents', { files: ['./src/cart.ts'] }), task('pay', { files: ['src/checkout.ts', 'src/shipping.ts'] }),
+    task('names', { files: ['src/catalog.ts'], dependsOn: ['cents'] }), task('docs', { files: [] }), task('readme', { files: ['README.md'] }),
+  ];
+  const linked = await post('POST', ['plans', 'ties'], { tasks }) as Ties;
+  assert.deepEqual(linked, {
+    problem: '',
+    ties: [{ a: 'names', b: 'cents', why: 'src/cart.ts uses findProduct, Product in src/catalog.ts' }, { a: 'cents', b: 'pay', why: 'src/checkout.ts uses cartTotal, Line in src/cart.ts' }],
+    unknown: [{ id: 'pay', files: ['src/shipping.ts'] }, { id: 'docs', files: [] }, { id: 'readme', files: ['README.md'] }],
+  });
+  assert.deepEqual(overlaps(tasks, linked.ties).map((o) => [o.a, o.b]), [['cents', 'pay']], 'names waits for cents already');
+  assert.deepEqual(steps(tasks).map((s) => s.map((x) => x.id)), [['cents', 'pay', 'docs', 'readme'], ['names']]);
+  // A folder stands for what is in it, and a name that only looks the same does not count.
+  assert.deepEqual((await post('POST', ['plans', 'ties'], { tasks: [{ id: 'a', files: ['test'] }, { id: 'b', files: ['src/checkout.ts'] }, { id: 'c', files: ['src/cat'] }] }) as Ties), {
+    problem: '', ties: [{ a: 'b', b: 'a', why: 'test/checkout.test.ts uses checkout in src/checkout.ts' }], unknown: [{ id: 'c', files: ['src/cat'] }],
+  });
+
+  const boss = await t.add('claude', 'project-manager');
+  const said = await t.call(boss, 'propose_plan', plan(...tasks));
+  assert.match(said.text, /Plan 1 is with the user[^]*start: cents and pay and docs and readme, then names\.[^]*- cents and pay: src\/checkout\.ts uses cartTotal, Line[^]*cannot tell for[^]*- docs: it names no files/);
+  assert.deepEqual(t.engine.plans()[0].tasks.map((x) => x.dependsOn), tasks.map((x) => x.dependsOn), 'the plan stays as proposed');
+  const ordered = await t.call(boss, 'propose_plan', plan(tasks[0], { ...tasks[1], dependsOn: ['cents'] }));
+  assert.match(ordered.text, /found no connected code/);
+});
+
+test('without a graph the plan stands and says that Orvyn cannot tell', async () => {
+  const t = await setup();
+  await until('the graph', () => t.graph.status().state !== 'indexing');
+  t.graph.ties = () => { throw new UserError('Not yet.'); };
+  const boss = await t.add('claude', 'project-manager');
+  const said = await t.call(boss, 'propose_plan', plan(task('a'), task('b')));
+  assert.ok(said.ok);
+  assert.match(said.text, /cannot tell which tasks touch connected code\. Not yet\./);
 });
 
 test('nothing starts before approval, and then a result reaches the parent without waking it', async () => {

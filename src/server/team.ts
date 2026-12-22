@@ -4,6 +4,7 @@ import type { Adapter } from './adapters/adapter.ts';
 import { Auto } from './auto.ts';
 import { Duties } from './duties.ts';
 import type { Engine } from './engine.ts';
+import type { Graph } from './graph.ts';
 import type { Route } from './http.ts';
 import { Mcp, type Tool } from './mcp.ts';
 import { Messages } from './messages.ts';
@@ -15,7 +16,7 @@ import { Roles } from './roles.ts';
 export type Team = ReturnType<typeof createTeam>;
 
 /** Connects roles, tools, messages and reviews to the engine. Give a feature's own tools in `tools`. */
-export function createTeam(o: { engine: Engine; db: DatabaseSync; adapters: Record<Provider, Adapter>; url: string; tools?: Record<string, Tool>; patience?: number }) {
+export function createTeam(o: { engine: Engine; db: DatabaseSync; adapters: Record<Provider, Adapter>; url: string; graph?: Graph; tools?: Record<string, Tool>; patience?: number }) {
   const { engine, db, adapters } = o;
   const tools: Record<string, Tool> = {};
   const known = { all: [] as string[], writing: [] as string[] };
@@ -27,7 +28,7 @@ export function createTeam(o: { engine: Engine; db: DatabaseSync; adapters: Reco
   const mcp = new Mcp({ engine, roles, tools, url: o.url, outside: () => outside.list() });
   const duties = new Duties({ engine, allowed: (a) => mcp.allowed(a), owed: (a) => reviews.owed(a), waitingFor: (id) => plans.waiting(id) ?? messages.waitingFor(id), tasked: (id) => plans.tasked(id), delegated: (id) => plans.delegated(id) });
   // After the duties, which decide first whether an agent that stopped is really done.
-  const plans = new Plans({ engine, db, roles, adapters, auto, reviewersOf: (id) => reviews.reviewersOf(id) });
+  const plans = new Plans({ engine, db, roles, adapters, auto, graph: o.graph, reviewersOf: (id) => reviews.reviewersOf(id) });
   Object.assign(tools, messages.tools, duties.tools, reviews.tools, plans.tools, o.tools);
   known.all = Object.keys(tools);
   known.writing = known.all.filter((t) => tools[t].writes);

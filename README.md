@@ -58,7 +58,7 @@ Tell a manager what you want. It reads the code, talks it through with you and p
 
 Nothing starts until you approve. Then Orvyn's own code, not a model, starts the agents in order:
 
-- Tasks that don't depend on each other run at the same time. The plan warns you if they name the same files.
+- Tasks that don't depend on each other run at the same time. The plan shows what runs together. It names the pairs that touch connected code and says how, such as `src/checkout.ts uses cartTotal in src/cart.ts`, and one click puts them in order. The manager is told the same when it proposes the plan. Nothing is changed or held back for it.
 - A task that depends on another starts when that one has landed, on top of its code.
 - The manager hears how each task goes, without you copying anything, and sums up at the end.
 - A failed turn is tried once more. After that the task is blocked, and so is everything that depends on it, until you help its agent, give the task to the other provider or mark it as done.
@@ -178,7 +178,7 @@ Orvyn reads the folder as it is on your disk, and picks up a change the next tim
 - **Read-only holds for file edits, not for commands.** Orvyn refuses every file edit of a read-only role. A command you allow for it can still write.
 - Reviews need both providers. With only one, each change waits for you to let it through, unless you turn reviews off.
 - Roles cannot be deleted yet.
-- A plan has at most eight tasks. The shared-file warning only knows the files the plan names.
+- A plan has at most eight tasks. What it says about connected code covers only the files the tasks name, direct links and landed code. For new files and those the code graph does not read, it says that it cannot tell.
 - After a restart a running plan is paused until you continue it.
 - Agents start from the landed code, or from your last commit if nothing extra has landed. Uncommitted edits are not included.
 - The check command runs code your agents wrote, on your machine, with your access.

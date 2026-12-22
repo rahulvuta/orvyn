@@ -74,13 +74,26 @@ export function problems(plan: PlanSpec, roles: string[]): string[] {
   return found;
 }
 
-const same = (a: string, b: string) => { const [x, y] = [a, b].map((p) => p.replace(/^\.\//, '').replace(/\/$/, '')); return x === y || x.startsWith(`${y}/`) || y.startsWith(`${x}/`); };
+/** Two tasks, by id, whose files are the same or linked. The code of `b` relies on that of `a`, or neither relies on the other. */
+export type Tie = { a: string; b: string; why: string };
+/** What the code graph knows about the files of a plan's tasks. `unknown` lists tasks it cannot judge, with the files it does not have. `problem` says why it knows nothing. */
+export type Ties = { ties: Tie[]; unknown: { id: string; files: string[] }[]; problem: string };
 
-/** Pairs of tasks that may run at the same time and name the same files. */
-export function overlaps(tasks: TaskSpec[]): { a: string; b: string; files: string[] }[] {
-  return tasks.flatMap((a, i) => tasks.slice(i + 1).flatMap((b) => {
+export const tidyPath = (p: string) => p.trim().replace(/^\.\//, '').replace(/\/$/, '');
+const same = (a: string, b: string) => { const [x, y] = [a, b].map(tidyPath); return x === y || x.startsWith(`${y}/`) || y.startsWith(`${x}/`); };
+
+/** Pairs of tasks that may run at the same time though their files are the same, or `linked` by the code graph. */
+export function overlaps(tasks: TaskSpec[], linked: Tie[] = []): Tie[] {
+  return tasks.flatMap((a, i) => tasks.slice(i + 1).flatMap((b): Tie[] => {
     if (before(tasks, a.id).has(b.id) || before(tasks, b.id).has(a.id)) return [];
     const files = a.files.filter((f) => f && b.files.some((g) => g && same(f, g)));
-    return files.length ? [{ a: a.title, b: b.title, files }] : [];
+    if (files.length) return [{ a: a.id, b: b.id, why: `both name ${files.join(', ')}` }];
+    return linked.filter((t) => (t.a === a.id && t.b === b.id) || (t.a === b.id && t.b === a.id));
   }));
+}
+
+/** Which tasks can start together: first those that wait for nothing, then those that wait only for them, and so on. */
+export function steps(tasks: TaskSpec[]): TaskSpec[][] {
+  const depth = (id: string): number => { const t = tasks.find((x) => x.id === id); return t ? Math.max(0, ...t.dependsOn.map((d) => depth(d) + 1)) : 0; };
+  return [...Map.groupBy(tasks, (t) => depth(t.id))].sort(([x], [y]) => x - y).map(([, group]) => group);
 }

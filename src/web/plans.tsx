@@ -1,6 +1,6 @@
 import type { Edge, Node, NodeProps } from '@xyflow/react';
 import { useEffect, useState } from 'react';
-import { overlaps, problems, type Plan, type PlanSpec, type PlanTask, type TaskSpec } from '../shared/plan.ts';
+import { before, overlaps, problems, steps, type Plan, type PlanSpec, type PlanTask, type TaskSpec, type Ties } from '../shared/plan.ts';
 import type { Agent, Link, Provider, Role } from '../shared/types.ts';
 import type { Label } from './App.tsx';
 import { get, post } from './api.ts';
@@ -130,6 +130,37 @@ const lines = (text: string) => text.split('\n');
 const tidy = (list: string[]) => list.map((s) => s.trim()).filter(Boolean);
 const blank = (id: string): TaskSpec => ({ id, title: '', instructions: '', role: 'Worker', provider: null, dependsOn: [], files: [], acceptance: [], tests: '' });
 
+/** What starts together, and which of those tasks touch connected code. `after` lets the first task wait for the second. */
+function Order({ tasks, after }: { tasks: TaskSpec[]; after(b: string, a: string): void }) {
+  const [found, setFound] = useState<Ties | null>(null);
+  const files = JSON.stringify(tasks.map(({ id, files }) => ({ id, files })));
+  useEffect(() => {
+    let gone = false;
+    const timer = setTimeout(() => void post<Ties>('plans/ties', { tasks: JSON.parse(files) }).then((t) => { if (!gone) setFound(t); }, (e: Error) => { if (!gone) setFound({ ties: [], unknown: [], problem: e.message }); }), 300);
+    return () => { gone = true; clearTimeout(timer); };
+  }, [files]);
+  if (tasks.some((t) => before(tasks, t.id).has(t.id))) return null; // they wait for each other, which is said below
+  const name = (id: string) => tasks.find((t) => t.id === id)?.title || id;
+  const open = overlaps(tasks, found?.ties);
+  const unknown = found?.unknown.filter((u) => tasks.some((t) => t.id === u.id)) ?? [];
+  return (
+    <section className="order" aria-live="polite">
+      <h3>What runs together</h3>
+      <ol>{steps(tasks).map((group) => <li key={group[0].id}>{group.map((t) => <span key={t.id} data-tied={open.some((o) => o.a === t.id || o.b === t.id)}>{name(t.id)}</span>)}</li>)}</ol>
+      {open.length > 0 && <ul className="warn">{open.map((o) => (
+        <li key={`${o.a} ${o.b}`}>
+          <p><strong>{name(o.a)}</strong> and <strong>{name(o.b)}</strong><br />{o.why}</p>
+          <button type="button" title={`${name(o.b)} starts when ${name(o.a)} has landed`} aria-label={`Run in order: ${name(o.a)}, then ${name(o.b)}`} onClick={() => after(o.b, o.a)}>Run in order</button>
+        </li>
+      ))}</ul>}
+      <small>
+        {!found ? 'Looking for connected code…' : found.problem ? `Orvyn cannot tell which tasks touch connected code. ${found.problem}` : open.length ? 'Marked tasks may run at the same time but touch connected code, so one can block the other when it lands.' : 'Orvyn found no connected code between tasks that run at the same time.'}
+        {unknown.map((u) => ` It cannot tell for “${name(u.id)}”: ${u.files.length ? `${u.files.join(', ')} ${u.files.length > 1 ? 'are' : 'is'} not in the code graph` : 'it names no files'}.`)}
+      </small>
+    </section>
+  );
+}
+
 /** The plan as it will run. Whatever is shown here when you approve is what starts. */
 function Editor({ template,plan, agents, onSaved }: { template?:Plan; plan: Plan | null; agents: Agent[]; onSaved(id: number): void }) {
   const [d, setD] = useState<PlanSpec>(plan ?? template ?? { goal: '', risks: [], tasks: [blank('task-1')] });
@@ -177,7 +208,7 @@ function Editor({ template,plan, agents, onSaved }: { template?:Plan; plan: Plan
       })}
       <div className="row"><button type="button" onClick={add}>Add task</button></div>
       <label>Risks<textarea rows={Math.max(2, d.risks.length)} value={d.risks.join('\n')} onChange={(e) => setD({ ...d, risks: lines(e.target.value) })} placeholder="One per line" /></label>
-      {overlaps(spec.tasks).map((o) => <p key={o.a + o.b} className="warn">{o.a} and {o.b} run at the same time and both name {o.files.join(', ')}. The second to land may be blocked. Let one start after the other to avoid that.</p>)}
+      {spec.tasks.length > 1 && <Order tasks={spec.tasks} after={(b, a) => set(b, { dependsOn: [...d.tasks.find((t) => t.id === b)!.dependsOn, a] })} />}
       {wrong.length > 0 && <ul className="wrong">{wrong.map((p) => <li key={p}>{p}</li>)}</ul>}
       <BudgetField plan text={budget} onChange={setBudget} />
       {loading.error}{error}

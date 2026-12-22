@@ -43,7 +43,7 @@ giveContext({ engine, graph, db });
 const impacts = new Impacts({ engine, db, queue, graph: graph.file });
 new Collisions({ engine, db, impacts });
 const url = `http://127.0.0.1:${port}/mcp`, tools = graphTools({ graph, db });
-const team = createTeam({ engine, db, adapters, url, tools });
+const team = createTeam({ engine, db, adapters, url, graph, tools });
 const guests = new Guests({ engine, db, home, url, tools });
 const titles = new Titles({ engine, db, adapters });
 const server = createServer({ engine, adapters, key, port: () => port, web: join(import.meta.dirname, '../../dist/web'), routes: [queue.routes, impacts.routes, graph.routes, contextRoutes(db), activityRoutes({ engine, db }), githubRoutes({ engine }), usageRoutes({ engine, db, adapters }), titles.routes, guests.routes, ...team.routes], team, guests });

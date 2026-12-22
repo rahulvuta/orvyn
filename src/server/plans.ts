@@ -1,11 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { MAX_TASKS, problems, type Plan, type PlanSpec, type PlanTask } from '../shared/plan.ts';
+import { MAX_TASKS, overlaps, problems, steps, type Plan, type PlanSpec, type PlanTask, type TaskSpec, type Ties } from '../shared/plan.ts';
 import type { Agent, Provider } from '../shared/types.ts';
 import type { Adapter } from './adapters/adapter.ts';
 import type { Auto } from './auto.ts';
 import { asData } from './data.ts';
 import { asBudget, UserError, type Engine } from './engine.ts';
+import type { Graph } from './graph.ts';
 import type { Route } from './http.ts';
 import { tool, type Tool } from './mcp.ts';
 import type { Roles } from './roles.ts';
@@ -38,10 +39,11 @@ export class Plans {
   private roles: Roles;
   private adapters: Record<Provider, Adapter>;
   private auto: Auto;
+  private graph?: Graph;
   private reviewersOf: (agentId: string) => string[];
 
-  constructor(o: { engine: Engine; db: DatabaseSync; roles: Roles; adapters: Record<Provider, Adapter>; auto: Auto; reviewersOf(agentId: string): string[] }) {
-    this.engine = o.engine; this.db = o.db; this.roles = o.roles; this.adapters = o.adapters; this.auto = o.auto; this.reviewersOf = o.reviewersOf;
+  constructor(o: { engine: Engine; db: DatabaseSync; roles: Roles; adapters: Record<Provider, Adapter>; auto: Auto; graph?: Graph; reviewersOf(agentId: string): string[] }) {
+    this.engine = o.engine; this.db = o.db; this.roles = o.roles; this.adapters = o.adapters; this.auto = o.auto; this.graph = o.graph; this.reviewersOf = o.reviewersOf;
     this.db.exec('CREATE TABLE IF NOT EXISTS plans (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL, data TEXT NOT NULL)');
     // Nothing continues by itself after a restart.
     for (const p of this.running()) this.save({ ...p, state: 'paused' });
@@ -198,14 +200,37 @@ export class Plans {
     propose_plan: tool({
       description: `Propose a plan for the user to approve. It starts nothing. Use the fewest tasks that make sense, at most ${MAX_TASKS}. Tasks that do not depend on each other run at the same time, so give them different files. Proposing again replaces your last proposal.`,
       input: spec.shape,
-      run: (agent, args) => {
+      run: async (agent, args) => {
         const now = this.ledBy(agent.id);
         if (now && now.state !== 'proposed') throw new UserError(`Your plan ${now.id} is already running. Wait until it ends, or ask the user to cancel it.`);
         const plan = this.propose(args, agent.id);
-        return `Plan ${plan.id} is with the user. Say in one or two sentences what it does, then end your turn. You hear from Orvyn when it ends.`;
+        return `Plan ${plan.id} is with the user.\n\n${this.order(plan.tasks, await this.ties(plan.tasks))}\n\nSay in one or two sentences what the plan does, then end your turn. You hear from Orvyn when it ends.`;
       },
     }),
   };
+
+  /** Which tasks touch connected code. Never fails: the plan stands without it. */
+  private async ties(tasks: Pick<TaskSpec, 'id' | 'files'>[]): Promise<Ties> {
+    try {
+      if (!this.graph) throw new UserError('There is no code graph yet.');
+      await this.graph.refresh();
+      return this.graph.ties(tasks);
+    } catch (e) {
+      if (!(e instanceof UserError)) console.error(e);
+      return { ties: [], unknown: [], problem: e instanceof UserError ? e.message : 'The code graph could not be read.' };
+    }
+  }
+
+  /** The same facts the user sees with the plan, for its author. */
+  private order(tasks: TaskSpec[], { ties, unknown, problem }: Ties) {
+    const open = overlaps(tasks, ties);
+    return [
+      `When its tasks start: ${steps(tasks).map((s) => s.map((t) => t.id).join(' and ')).join(', then ')}.`,
+      open.length ? `${asData('These pairs may run at the same time, but touch connected code', open.map((t) => `- ${t.a} and ${t.b}: ${t.why}`).join('\n'))}\nIf one changes what the other relies on, let the other wait for it with dependsOn, and propose the plan again. If not, leave it.` : problem ? '' : 'Orvyn found no connected code between tasks that run at the same time.',
+      unknown.length ? asData('Orvyn cannot tell for', unknown.map((u) => `- ${u.id}: ${u.files.length ? `${u.files.join(', ')} is not in the code graph` : 'it names no files'}`).join('\n')) : '',
+      problem && `Orvyn cannot tell which tasks touch connected code. ${problem}`,
+    ].filter(Boolean).join('\n\n');
+  }
 
   // --- running ---
 
@@ -373,6 +398,10 @@ export class Plans {
     if (!this.engine.project()) throw new UserError('Open a repository first.');
     const budget = body.budget === undefined ? undefined : asBudget(body.budget);
     if (!id) return this.propose(body, null, undefined, budget);
+    if (id === 'ties') {
+      if (!Array.isArray(body.tasks)) throw new UserError('Send the tasks.');
+      return this.ties(body.tasks.slice(0, 40).map((t: any) => ({ id: String(t?.id), files: Array.isArray(t?.files) ? t.files.filter((f: unknown) => typeof f === 'string' && f.trim()).slice(0, 30) : [] })));
+    }
     const plan = this.get(Number(id));
     const edited = () => this.propose(body, plan.agentId, plan.id, budget === undefined ? plan.budget : budget);
     const proposed = () => { if (!['proposed', 'returned'].includes(plan.state)) throw new UserError('This plan was already approved or canceled.'); };

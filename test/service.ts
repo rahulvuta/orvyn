@@ -57,7 +57,7 @@ export async function setup(o: { patience?: number; reviews?: boolean; check?: s
     const impacts = o.impact ? new Impacts({ engine, db, queue, graph: graph.file }) : null;
     after(() => impacts?.close());
     if (impacts) new Collisions({ engine, db, impacts, wait: o.collide });
-    const team = createTeam({ engine, db, adapters, url, patience: o.patience, tools: graphTools({ graph, db }) });
+    const team = createTeam({ engine, db, adapters, url, patience: o.patience, graph, tools: graphTools({ graph, db }) });
     return { engine, team, queue, graph, impacts };
   };
   const { engine, team, queue, graph, impacts } = start();
