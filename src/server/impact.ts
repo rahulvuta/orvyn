@@ -110,7 +110,7 @@ function lostRoutes(old: Code, now: Code, users: Code, known: SymbolChange[]) {
   const answered = (c: Code) => join([...wires(c, 'route'), ...asked]);
   const still = new Set(answered(now).map((e) => `${e.from} ${e.text}`)), removed = new Set(known.filter((c) => c.change === 'removed').map((c) => c.id));
   const wired = answered(old).filter((e) => !still.has(`${e.from} ${e.text}`) && !removed.has(e.to!)).map((e) => ({ ...e, to: `${e.toFile}#${e.text}`, handler: e.to }));
-  const changes = [...new Map(wired.map((e): [string, SymbolChange] => [e.to, { id: e.to, name: e.text, kind: 'function', file: e.toFile!, line: old.facts.get(e.toFile!)?.nodes.find((n) => n.id === e.handler)?.line ?? 1, change: 'removed', before: `The route ${e.text}`, after: '' }])).values()];
+  const changes = [...new Map(wired.map((e): [string, SymbolChange] => [e.to, { id: e.to, name: e.text, kind: 'function', file: e.toFile!, line: old.facts.get(e.toFile!)?.nodes.find((n) => n.id === e.handler)?.line ?? 1, change: 'removed', before: `Answered by ${e.handler!.split('#')[1] ?? e.toFile}`, after: '' }])).values()];
   return { changes, wired, facts: new Map() as Facts };
 }
 

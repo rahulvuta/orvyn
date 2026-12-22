@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Share2 } from 'lucide-react';
-import type { FileUsers } from '../shared/graph.ts';
+import { byName, type FileUsers } from '../shared/graph.ts';
 import { post } from './api.ts';
 import type { Affected, Alert, Impact, SymbolChange } from '../shared/impact.ts';
 import type { Agent, Change } from '../shared/types.ts';
@@ -32,7 +32,7 @@ const Contract = ({ of: c }: { of: SymbolChange }) => (
 
 const Places = ({ list, output = '' }: { list: Affected[]; output?: string }) => (
   <ul className="places">{list.map((a) => (
-    <li key={a.id}><strong>{a.name}</strong> {a.kind === 'test' && failed(output, a.name) && <span className="status" data-tone="bad">Failed</span>} <span className="muted">{a.edited && a.kind !== 'test' ? 'also edited here' : a.steps > 1 ? `${a.steps} steps away` : a.ran ? 'ran this code last time' : ''} <span className="code">{a.file}:{a.usedAt ?? a.line}</span></span></li>
+    <li key={a.id}><strong>{a.name}</strong> {a.kind === 'test' && failed(output, a.name) && <span className="status" data-tone="bad">Failed</span>} <span className="muted">{a.edited && a.kind !== 'test' ? 'also edited here' : a.steps > 1 ? `${a.steps} steps away` : a.ran ? 'ran this code last time' : ''} <span className="code">{a.file}:{a.usedAt ?? a.line}</span>{a.steps === 1 && byName(a.link)}</span></li>
   ))}</ul>
 );
 
@@ -55,7 +55,8 @@ export function Reach({ change, found, agents, output, onShow }: { change: Chang
   if (!i) return working ? <div><h3>What it could affect</h3><p className="muted">Working it out.</p></div> : null;
   const told = found.alerts;
   const altered = i.changes.filter((c) => c.change !== 'added'), added = i.changes.length - altered.length;
-  const mayBreak = i.affected.filter((a) => a.risk === 'break'), mayDiffer = i.affected.filter((a) => a.risk === 'behavior'), unsorted = i.affected.filter((a) => !a.risk);
+  const rejected = new Set(i.breaks?.map((b) => b.id));
+  const mayBreak = i.affected.filter((a) => a.risk === 'break' && !rejected.has(a.id)), mayDiffer = i.affected.filter((a) => a.risk === 'behavior' && !rejected.has(a.id)), unsorted = i.affected.filter((a) => !a.risk);
   const marks = marksOf(change, i);
   return (
     <div className="review">
@@ -66,7 +67,7 @@ export function Reach({ change, found, agents, output, onShow }: { change: Chang
         {!altered.length && <p className="muted">It changes no existing function, type or constant.</p>}
         {added > 0 && <p className="muted">{plural(added, 'new piece')} of code, which nothing landed uses yet.</p>}
         {!!i.breaks?.length && <><p>The compiler rejects this here:</p><ul className="places">{i.breaks.map((b) => <li key={`${b.id} ${b.message}`}><strong>{b.id.split('#')[1]}</strong> {b.message} <span className="muted code">{b.file}:{b.line}</span></li>)}</ul></>}
-        {mayBreak.length > 0 && <><p>{plural(mayBreak.length, 'place')} may break:</p><Places list={mayBreak} /></>}
+        {mayBreak.length > 0 && <><p>{plural(mayBreak.length, rejected.size ? 'more place' : 'place')} may break:</p><Places list={mayBreak} /></>}
         {mayDiffer.length > 0 && <><p>{plural(mayDiffer.length, 'place')} may behave differently:</p><Places list={mayDiffer} /></>}
         {unsorted.length > 0 && <><p>{plural(unsorted.length, 'place')} in the code {unsorted.length === 1 ? 'depends' : 'depend'} on that:</p><Places list={unsorted} /></>}
         {i.tests.length > 0 && <><p>{plural(i.tests.length, 'test')} {i.tests.length === 1 ? 'covers' : 'cover'} it:</p><Places list={i.tests} output={output} /></>}
