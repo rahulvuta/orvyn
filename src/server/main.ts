@@ -44,6 +44,7 @@ const server = createServer({ engine, adapters, key, port: () => port, web: join
 const quit = async () => { engine.close(); await Promise.all([graph.close(), impacts.close(), queue.close()]); lock.close(); process.exit(0); };
 process.on('SIGINT', quit);
 process.on('SIGTERM', quit);
+process.on('SIGHUP', quit); // the terminal window was closed
 
 server.on('error', (e: NodeJS.ErrnoException) => {
   console.error(e.code === 'EADDRINUSE' ? `Port ${port} is taken. Set ORVYN_PORT to another number.` : e.message);
