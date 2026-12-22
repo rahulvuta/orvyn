@@ -4,6 +4,7 @@ import { mkdir, rm, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
+import type { CheckResult, Target } from '../shared/types.ts';
 
 const run = promisify(execFile);
 
@@ -42,13 +43,52 @@ export async function diff(worktree: string, base: string) {
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
+const identity = async (cwd: string) =>
+  await git(cwd, ['config', 'user.email']).then(() => true, () => false) ? [] : ['-c', 'user.name=Orvyn', '-c', 'user.email=orvyn@localhost'];
+
+/** Merges a commit into the checked-out one. On a conflict the markers are left in the files listed. */
+export async function merge(cwd: string, commit: string, message: string): Promise<string[]> {
+  try {
+    await git(cwd, [...await identity(cwd), 'merge', '-q', '--no-ff', '--no-gpg-sign', '-m', message, commit]);
+    return [];
+  } catch (e) {
+    const files = (await git(cwd, ['diff', '--name-only', '--diff-filter=U', '-z'])).split('\0').filter(Boolean);
+    if (!files.length) throw e; // not a conflict
+    return files;
+  }
+}
+
+/** Files still holding conflict markers from a merge that Orvyn started. */
+export async function unresolved(worktree: string) {
+  if (!await git(worktree, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).catch(() => '')) return [];
+  return (await git(worktree, ['grep', '-l', '-z', '-E', '^(<<<<<<<|>>>>>>>) ']).catch(() => '')).split('\0').filter(Boolean);
+}
+
+export const INTEGRATION = 'refs/heads/orvyn/integration';
+
+const contains = (repo: string, commit: string, ancestor: string) => git(repo, ['merge-base', '--is-ancestor', ancestor, commit]).then(() => true, () => false);
+
+/** The landed code: Orvyn's branch, or the user's own commit while that branch holds nothing extra. */
+export async function target(repo: string): Promise<Target & { ref: string | null }> {
+  const mine = await head(repo);
+  const ref = (await git(repo, ['rev-parse', '-q', '--verify', INTEGRATION]).catch(() => '')).trim() || null;
+  if (!ref || await contains(repo, mine, ref)) return { commit: mine, landed: false, behind: 0, ref };
+  return { commit: ref, landed: true, behind: Number(await git(repo, ['rev-list', '--count', `${ref}..${mine}`])), ref };
+}
+
+/** Moves Orvyn's branch, only if it is still where `from` says. */
+export async function moveTarget(repo: string, to: string, from: string | null) {
+  const list = await git(repo, ['worktree', 'list', '--porcelain']);
+  const open = list.split('\n\n').find((w) => w.includes(`branch ${INTEGRATION}`));
+  if (open) throw new Error(`orvyn/integration is checked out in ${open.split('\n')[0].replace('worktree ', '')}. Switch that folder to another branch first.`);
+  await git(repo, ['update-ref', '-m', 'Orvyn landed a change', INTEGRATION, to, from ?? '0'.repeat(40)]);
+}
+
 /** Records everything in the worktree as a commit on the agent's branch. Agents never commit; Orvyn does. */
 export async function commitAll(worktree: string, message: string) {
   await git(worktree, ['add', '-A']);
   if ((await git(worktree, ['status', '--porcelain'])).trim()) {
-    const known = await git(worktree, ['config', 'user.email']).then(() => true, () => false);
-    const who = known ? [] : ['-c', 'user.name=Orvyn', '-c', 'user.email=orvyn@localhost'];
-    await git(worktree, [...who, 'commit', '-q', '--no-gpg-sign', '-m', message]);
+    await git(worktree, [...await identity(worktree), 'commit', '-q', '--no-gpg-sign', '-m', message]);
   }
   return head(worktree);
 }
@@ -80,18 +120,27 @@ export function writesInside(root: string, path: string) {
   return inside !== '' && !isAbsolute(inside) && inside.split(sep)[0] !== '..' && inside.split(sep)[0].toLowerCase() !== '.git';
 }
 
-/** Runs the project's setup command. The user typed it, so it goes through their shell. */
-export const runSetup = (command: string, cwd: string, signal: AbortSignal) => new Promise<void>((ok, fail) => {
-  const child = spawn(command, { cwd, shell: true, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-  let tail = '';
-  const stop = () => { try { process.kill(-child.pid!, 'SIGTERM'); } catch { /* already gone */ } };
-  const timer = setTimeout(stop, 10 * 60_000);
+/** Runs a command the user typed in the project settings, through their shell. Stops everything it started. */
+export const runCommand = (command: string, cwd: string, signal: AbortSignal) => new Promise<CheckResult>((ok, fail) => {
+  const started = Date.now();
+  const child = spawn(command, { cwd, shell: true, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI: '1', NO_COLOR: '1', FORCE_COLOR: '0' } });
+  let output = '';
+  const stop = () => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ } };
+  const timer = setTimeout(() => { output += '\nStopped after 10 minutes.'; stop(); }, 10 * 60_000);
+  if (signal.aborted) stop();
   signal.addEventListener('abort', stop, { once: true });
-  for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { tail = (tail + d).slice(-2000); });
+  for (const s of [child.stdout, child.stderr]) s.setEncoding('utf8').on('data', (d) => { output = (output + d).slice(-20_000); });
   child.on('error', fail);
-  child.on('close', (code) => {
+  // `exit`, not `close`: something left running in the background would hold the output open.
+  child.on('exit', (code) => setTimeout(() => {
     clearTimeout(timer);
     signal.removeEventListener('abort', stop);
-    if (code === 0) ok(); else fail(new Error(`Setup command failed (${code ?? 'stopped'}): ${tail.trim()}`));
-  });
+    stop();
+    ok({ command, code, output: output.trim(), ms: Date.now() - started });
+  }, 50));
 });
+
+export async function runSetup(command: string, cwd: string, signal: AbortSignal) {
+  const { code, output } = await runCommand(command, cwd, signal);
+  if (code !== 0) throw new Error(`Setup command failed (${code ?? 'stopped'}): ${output.slice(-2000)}`);
+}

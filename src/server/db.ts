@@ -9,7 +9,7 @@ export function openDb(file: string) {
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
     CREATE TABLE IF NOT EXISTS projects (
-      path TEXT PRIMARY KEY, setup_command TEXT NOT NULL, opened_at INTEGER NOT NULL
+      path TEXT PRIMARY KEY, setup_command TEXT NOT NULL, opened_at INTEGER NOT NULL, check_command TEXT NOT NULL DEFAULT ''
     );
     CREATE TABLE IF NOT EXISTS agents (
       id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects(path),
@@ -17,7 +17,7 @@ export function openDb(file: string) {
       status TEXT NOT NULL, activity TEXT NOT NULL, session TEXT,
       branch TEXT NOT NULL, base TEXT NOT NULL, worktree TEXT,
       input INTEGER, cached INTEGER, output INTEGER,
-      x REAL NOT NULL, y REAL NOT NULL
+      x REAL NOT NULL, y REAL NOT NULL, bring_in TEXT
     );
     CREATE TABLE IF NOT EXISTS messages (
       id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL REFERENCES agents(id),
@@ -31,7 +31,8 @@ export function openDb(file: string) {
     CREATE TABLE IF NOT EXISTS changes (
       id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL REFERENCES agents(id),
       summary TEXT NOT NULL, base TEXT NOT NULL, head TEXT NOT NULL,
-      state TEXT NOT NULL DEFAULT 'submitted', review TEXT NOT NULL DEFAULT 'none'
+      state TEXT NOT NULL DEFAULT 'submitted', review TEXT NOT NULL DEFAULT 'none',
+      detail TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS events (
       id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL REFERENCES agents(id),
@@ -39,5 +40,11 @@ export function openDb(file: string) {
     );
     CREATE INDEX IF NOT EXISTS events_by_agent ON events(agent, id);
   `);
+  // Data made by an earlier version of Orvyn.
+  const add = (table: string, column: string, type: string) => {
+    if (!db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`).get(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  };
+  add('projects', 'check_command', "TEXT NOT NULL DEFAULT ''");
+  add('agents', 'bring_in', 'TEXT');
   return db;
 }

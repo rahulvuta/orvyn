@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import type { Agent, Approval, LogEvent, Project, Provider, ProviderInfo, State } from '../shared/types.ts';
+import type { Agent, Approval, Change, LogEvent, Project, Provider, ProviderInfo, State } from '../shared/types.ts';
 import type { Label } from './App.tsx';
 import { get, post } from './api.ts';
 
 /** Runs an action once at a time and keeps its error next to the button that caused it. */
-function useAction() {
+export function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const run = async (action: () => Promise<unknown>) => {
@@ -17,14 +17,17 @@ function useAction() {
 export function OpenProject({ project, onDone }: { project: Project | null; onDone(): void }) {
   const [path, setPath] = useState(project?.path ?? '');
   const [setupCommand, setSetup] = useState(project?.setupCommand ?? '');
+  const [checkCommand, setCheck] = useState(project?.checkCommand ?? '');
   const { busy, run, error } = useAction();
-  const submit = (e: FormEvent) => { e.preventDefault(); void run(async () => { await post('project', { path, setupCommand }); onDone(); }); };
+  const submit = (e: FormEvent) => { e.preventDefault(); void run(async () => { await post('project', { path, setupCommand, checkCommand }); onDone(); }); };
   return (
     <form className="scroll" onSubmit={submit}>
       <h2>{project ? 'Repository' : 'Open a repository'}</h2>
       <label>Folder<input value={path} onChange={(e) => setPath(e.target.value)} placeholder="/Users/you/projects/shop" autoFocus spellCheck={false} className="code" /></label>
       <label>Setup command (optional)<input value={setupCommand} onChange={(e) => setSetup(e.target.value)} placeholder="npm ci" spellCheck={false} className="code" />
         <small>Runs on your Mac in each agent's new worktree before it starts.</small></label>
+      <label>Check command<input value={checkCommand} onChange={(e) => setCheck(e.target.value)} placeholder="npm test" spellCheck={false} className="code" />
+        <small>Must pass before anything lands. It runs code your agents wrote, on your Mac.</small></label>
       {error}
       <button className="primary" disabled={busy || !path.trim()}>{project ? 'Save' : 'Open'}</button>
     </form>
@@ -35,15 +38,15 @@ const NAMES: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex' 
 
 export function NewAgent({ onDone }: { onDone(id: string): void }) {
   const [providers, setProviders] = useState<ProviderInfo[] | null>(null);
-  const [dirty, setDirty] = useState(false);
+  const [state, setState] = useState<State | null>(null);
   const [provider, setProvider] = useState<Provider>('claude');
   const [model, setModel] = useState('');
   const [task, setTask] = useState('');
   const { busy, run, error } = useAction();
   const checking = useAction();
   const check = () => checking.run(async () => {
-    const [found, state] = await Promise.all([get<ProviderInfo[]>('providers'), get<State>('state')]);
-    setProviders(found); setDirty(state.dirty);
+    const [found, now] = await Promise.all([get<ProviderInfo[]>('providers'), get<State>('state')]);
+    setProviders(found); setState(now);
     if (found.find((p) => p.provider === provider)?.problem) setProvider(found.find((p) => !p.problem)?.provider ?? provider);
   });
   useEffect(() => { void check(); }, []);
@@ -61,7 +64,9 @@ export function NewAgent({ onDone }: { onDone(id: string): void }) {
       {checking.error}
       {info?.problem && <p className="error">{info.problem} <button type="button" className="quiet" disabled={checking.busy} onClick={check}>Check again</button></p>}
       {info && !info.problem && <label>Model<select value={chosen} onChange={(e) => setModel(e.target.value)}>{info.models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select></label>}
-      <p className="muted">It starts from your last commit in its own worktree.{dirty && <strong> Your uncommitted edits are not included.</strong>}</p>
+      <p className="muted">{state?.target?.landed ? 'It starts from the landed code, in its own worktree.' : 'It starts from your last commit, in its own worktree.'}
+        {!!state?.target?.behind && <strong> Your branch has {state.target.behind} {state.target.behind === 1 ? 'commit' : 'commits'} that the landed code does not.</strong>}
+        {state?.dirty && <strong> Your uncommitted edits are not included.</strong>}</p>
       {error}
       <button className="primary" disabled={busy || !task.trim() || !chosen || !!info?.problem}>Start agent</button>
     </form>
@@ -88,7 +93,7 @@ export function ApprovalCard({ approval: p, name }: { approval: Approval; name?:
 function Entry({ e }: { e: LogEvent }) {
   const d = e.data;
   switch (e.type) {
-    case 'user': return <div className="entry you"><span className="muted">You</span><p>{d.text}</p></div>;
+    case 'user': return <div className="entry you"><span className="muted">{d.from ?? 'You'}</span><p>{d.text}</p></div>;
     case 'text': return <p className="entry said">{d.text}</p>;
     // Starting, continuing and asking are already visible as what happens next.
     case 'status': return d.detail && d.detail !== 'Needs your approval' && !(d.from && ['queued', 'running'].includes(d.to)) ? <p className="entry muted">{d.detail}</p> : null;
@@ -99,6 +104,7 @@ function Entry({ e }: { e: LogEvent }) {
         <pre>{d.output || 'No output.'}</pre>
       </details>
     );
+    case 'change': return d.state && d.state !== 'validating' ? <p className="entry muted">Change #{d.id} {d.state}{d.detail && `: ${d.detail}`}</p> : null;
     default: return null;
   }
 }
@@ -114,7 +120,7 @@ function collapse(events: LogEvent[]) {
 
 const count = (n: number) => n.toLocaleString('en-US');
 
-export function Inspector({ agent, label, approvals, live, typing }: { agent: Agent; label: Label; approvals: Approval[]; live: LogEvent[]; typing: string }) {
+export function Inspector({ agent, label, approvals, changes, live, typing }: { agent: Agent; changes: Change[]; label: Label; approvals: Approval[]; live: LogEvent[]; typing: string }) {
   const [past, setPast] = useState<LogEvent[] | null>(null);
   const [tab, setTab] = useState<'activity' | 'changes'>('activity');
   const [text, setText] = useState('');
@@ -144,7 +150,7 @@ export function Inspector({ agent, label, approvals, live, typing }: { agent: Ag
           {agent.status !== 'canceled' && <button className="danger" disabled={busy} onClick={() => { if (confirm(`Stop ${agent.name} for good? Its changes are kept, but it can't be continued.`)) void run(() => post(`agents/${agent.id}/stop`)); }}>Stop</button>}
         </div>
       </section>
-      {tab === 'changes' ? <Changes agent={agent} /> : (
+      {tab === 'changes' ? <Changes agent={agent} busy={busyTurn} submitted={changes.some((c) => ['submitted', 'validating', 'awaiting'].includes(c.state))} /> : (
         <div className="scroll log" ref={list} tabIndex={0} aria-label="Activity" onScroll={(e) => { const t = e.currentTarget; follow.current = t.scrollHeight - t.scrollTop - t.clientHeight < 40; }}>
           {loading.error}
           {collapse(events).map((e) => <Entry key={e.id} e={e} />)}
@@ -164,18 +170,35 @@ export function Inspector({ agent, label, approvals, live, typing }: { agent: Ag
   );
 }
 
-function Changes({ agent }: { agent: Agent }) {
+function Changes({ agent, busy, submitted }: { agent: Agent; busy: boolean; submitted: boolean }) {
   const [diff, setDiff] = useState<string | null>(null);
-  const { run, error } = useAction();
-  useEffect(() => { void run(async () => setDiff((await get<{ diff: string }>(`agents/${agent.id}/diff`)).diff)); }, [agent.status, agent.activity]);
-  const lines = (diff ?? '').split('\n');
-  const LIMIT = 3000;
+  const [summary, setSummary] = useState(agent.task.split('\n')[0].slice(0, 100));
+  const loading = useAction();
+  const submitting = useAction();
+  useEffect(() => { void loading.run(async () => setDiff((await get<{ diff: string }>(`agents/${agent.id}/diff`)).diff)); }, [agent.status, agent.activity, agent.base]);
+  const submit = (e: FormEvent) => { e.preventDefault(); void submitting.run(() => post(`agents/${agent.id}/submit`, { summary })); };
   return (
     <div className="scroll">
-      {error}
+      {loading.error}
       {diff === '' && <p className="muted">No changes yet.</p>}
-      {diff && <pre className="diff">{lines.slice(0, LIMIT).map((l, i) => <span key={i} data-line={l.startsWith('diff ') ? 'file' : /^(\+\+\+|---|index |new file|deleted file)/.test(l) ? 'meta' : l[0]}>{l + '\n'}</span>)}</pre>}
-      {lines.length > LIMIT && <p className="muted">Showing the first {count(LIMIT)} of {count(lines.length)} lines. The rest is in <span className="code">{agent.worktree}</span></p>}
+      {diff && <form className="submit" onSubmit={submit}>
+        <label>What this change does<input value={summary} onChange={(e) => setSummary(e.target.value)} /></label>
+        {submitting.error}
+        <div className="row"><button className="primary" disabled={busy || submitting.busy || !summary.trim()}>{submitted ? 'Submit again' : 'Submit to merge line'}</button>
+          {busy && <small>Wait until {agent.name} finishes its turn.</small>}</div>
+      </form>}
+      {diff && <Diff diff={diff} />}
     </div>
+  );
+}
+
+export function Diff({ diff }: { diff: string }) {
+  const lines = diff.split('\n');
+  const LIMIT = 3000;
+  return (
+    <>
+      <pre className="diff">{lines.slice(0, LIMIT).map((l, i) => <span key={i} data-line={l.startsWith('diff ') ? 'file' : /^(\+\+\+|---|index |new file|deleted file)/.test(l) ? 'meta' : l[0]}>{l + '\n'}</span>)}</pre>
+      {lines.length > LIMIT && <p className="muted">Showing the first {count(LIMIT)} of {count(lines.length)} lines.</p>}
+    </>
   );
 }

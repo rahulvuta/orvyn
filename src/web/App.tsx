@@ -2,6 +2,7 @@ import { Background, Controls, ReactFlow, useNodesState, useReactFlow, ReactFlow
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Agent, Approval } from '../shared/types.ts';
 import { post, useOrvyn } from './api.ts';
+import { ChangePanel, LandCard, MergeLine } from './merge.tsx';
 import { ApprovalCard, Inspector, NewAgent, OpenProject } from './panels.tsx';
 
 export type Label = { text: string; tone: 'working' | 'needs' | 'bad' | 'done' | 'idle' };
@@ -31,7 +32,7 @@ function Card({ data: { agent, label } }: NodeProps<AgentNode>) {
 }
 const nodeTypes = { agent: Card };
 
-type Panel = { show: 'agent'; id: string } | { show: 'inbox' | 'new' | 'project' } | null;
+type Panel = { show: 'agent'; id: string } | { show: 'change'; id: number } | { show: 'inbox' | 'new' | 'project' } | null;
 
 function Workspace() {
   const { state, live, typing, problem, reload } = useOrvyn();
@@ -89,6 +90,9 @@ function Workspace() {
 
   const working = agents.filter((a) => a.status === 'running').length;
   const agent = agents.find((a) => a.id === selected);
+  const ready = state.changes.filter((c) => c.state === 'awaiting');
+  const needs = approvals.length + ready.length;
+  const change = panel?.show === 'change' ? state.changes.find((c) => c.id === panel.id) : undefined;
   const show = !state.project ? { show: 'project' as const } : panel;
 
   return (
@@ -97,7 +101,7 @@ function Workspace() {
         <h1>Orvyn</h1>
         {state.project && <button className="quiet" onClick={() => setPanel({ show: 'project' })} title={state.project.path}>{state.project.name}</button>}
         {state.project && <span className="muted">{working} working</span>}
-        <button className={approvals.length ? 'needs' : 'quiet'} onClick={() => setPanel({ show: 'inbox' })}>{approvals.length} need{approvals.length === 1 ? 's' : ''} you</button>
+        <button className={needs ? 'needs' : 'quiet'} onClick={() => setPanel({ show: 'inbox' })}>{needs} need{needs === 1 ? 's' : ''} you</button>
         {state.project && <button className="primary" onClick={() => setPanel({ show: 'new' })}>Add agent</button>}
       </header>
       {(problem || notice) && <p className="banner" role="alert">{problem || notice}{!problem && <button className="quiet" onClick={() => setNotice('')}>Dismiss</button>}</p>}
@@ -120,13 +124,17 @@ function Workspace() {
             {show.show === 'project' && <OpenProject project={state.project} onDone={() => { setPanel(null); reload(); }} />}
             {show.show === 'new' && <NewAgent onDone={(id) => setPanel({ show: 'agent', id })} />}
             {show.show === 'inbox' && <section className="scroll"><h2>Needs you</h2>
-              {approvals.length ? approvals.map((p) => <ApprovalCard key={p.id} approval={p} name={agents.find((a) => a.id === p.agentId)?.name} />) : <p className="muted">Nothing is waiting for you.</p>}
+              {approvals.map((p) => <ApprovalCard key={p.id} approval={p} name={agents.find((a) => a.id === p.agentId)?.name} />)}
+              {ready.map((c) => <LandCard key={c.id} change={c} onOpen={() => setPanel({ show: 'change', id: c.id })} />)}
+              {!needs && <p className="muted">Nothing is waiting for you.</p>}
             </section>}
-            {agent && show.show === 'agent' && <Inspector key={agent.id} agent={agent} label={label(agent, approvals)} approvals={approvals.filter((p) => p.agentId === agent.id)} live={live} typing={typing[agent.id] ?? ''} />}
+            {agent && show.show === 'agent' && <Inspector key={agent.id} agent={agent} label={label(agent, approvals)} approvals={approvals.filter((p) => p.agentId === agent.id)} changes={state.changes.filter((c) => c.agentId === agent.id)} live={live} typing={typing[agent.id] ?? ''} />}
+            {change && <ChangePanel key={change.id} change={change} agent={agents.find((a) => a.id === change.agentId)} />}
             {state.project && <button className="close quiet" onClick={() => setPanel(null)} aria-label="Close panel">Close</button>}
           </aside>
         )}
       </div>
+      {state.project && <MergeLine state={state} onOpen={(id) => setPanel({ show: 'change', id })} onSettings={() => setPanel({ show: 'project' })} />}
     </div>
   );
 }

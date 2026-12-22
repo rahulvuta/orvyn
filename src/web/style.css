@@ -92,3 +92,24 @@ fieldset { border: 0; padding: 0; display: flex; gap: 18px; } legend { font-weig
 .diff [data-line="+"] { background: var(--done-bg); } .diff [data-line="-"] { background: var(--bad-bg); } .diff [data-line="@"] { color: var(--working); }
 
 @media (max-width: 800px) { .panel { position: absolute; inset: 0 0 0 auto; width: 100%; max-width: none; z-index: 5; } .split { position: relative; } .bar { flex-wrap: wrap; } }
+
+h3 { font-size: 14px; font-weight: 650; margin: 0; }
+.pad { padding-bottom: 10px; }
+.line { display: flex; align-items: center; gap: 14px; min-height: 54px; padding: 8px 14px; background: var(--paper); border-top: 1px solid var(--line); }
+.line h2 { font-size: 14px; white-space: nowrap; }
+.line-note { display: flex; align-items: center; gap: 10px; }
+.line ol { flex: 1; min-width: 0; margin: 0; padding: 2px; list-style: none; display: flex; justify-content: flex-end; align-items: center; overflow-x: auto; }
+.line li { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; }
+.line li:has(.change)::after { content: ""; width: 22px; height: 2px; flex: none; background: var(--soft); }
+.line li:has([data-tone=bad])::after { background: repeating-linear-gradient(90deg, var(--bad) 0 4px, transparent 4px 9px); }
+.change { display: flex; align-items: center; gap: 7px; min-width: 150px; max-width: 320px; }
+.change-text { overflow: hidden; text-overflow: ellipsis; }
+.change[data-tone=needs] { border-color: var(--needs); } .change[data-tone=bad] { border-color: var(--bad); }
+.branch { white-space: nowrap; padding: 5px 11px; border: 1px solid var(--ink); border-radius: 5px; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; font-weight: 400; padding: 6px 0; border-bottom: 1px solid var(--line); } td { text-align: right; }
+tr:last-child th { font-weight: 650; }
+.output { margin-top: 6px; padding: 8px; background: var(--desk); border-radius: 4px; max-height: 260px; overflow: auto; }
+summary { cursor: pointer; }
+.submit { display: grid; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+@media (max-width: 800px) { .line { flex-wrap: wrap; } .line ol { order: 3; flex-basis: 100%; justify-content: flex-start; } }

@@ -43,9 +43,30 @@ export type Change = {
   state: 'submitted' | 'validating' | 'awaiting' | 'blocked' | 'landed' | 'canceled' | 'replaced';
   /** The queue only takes a change whose review is `none` or `approved`. */
   review: 'none' | 'pending' | 'approved' | 'changes_requested';
+  /** What is happening to it now, and since when. */
+  detail: string;
+  at: number;
 };
 
-export type Project = { path: string; name: string; setupCommand: string };
+export type CheckResult = { command: string; code: number | null; output: string; ms: number };
+
+/** What the queue found when it tested a change on top of the landed code. */
+export type Validation = {
+  target: string;
+  merged: string | null;
+  conflicts: string[];
+  /** The combined result, and on failure each side by itself, to show who broke what. */
+  together: CheckResult | null;
+  alone: CheckResult | null;
+  before: CheckResult | null;
+  /** When the evidence was sent to the agent. */
+  sentAt: number | null;
+};
+
+/** Where approved work lands. `behind` counts commits on the user's branch that are not in it. */
+export type Target = { commit: string; landed: boolean; behind: number };
+
+export type Project = { path: string; name: string; setupCommand: string; checkCommand: string };
 
 export type ProviderInfo = {
   provider: Provider;
@@ -57,7 +78,7 @@ export type ProviderInfo = {
 
 export type LogEvent = { id: number; agentId: string; type: 'status' | 'user' | 'text' | 'tool' | 'usage' | 'approval' | 'change'; at: number; data: Record<string, any> };
 
-export type State = { project: Project | null; dirty: boolean; agents: Agent[]; approvals: Approval[]; changes: Change[]; lastEvent: number };
+export type State = { project: Project | null; dirty: boolean; agents: Agent[]; approvals: Approval[]; changes: Change[]; target: Target | null; lastEvent: number };
 
 /** What the live stream carries. `delta` is unsaved partial text; the finished text follows as a saved event. */
 export type LiveMessage =

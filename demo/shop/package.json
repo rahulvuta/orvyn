@@ -1,0 +1,7 @@
+{
+  "name": "shop",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": { "test": "node --test" }
+}

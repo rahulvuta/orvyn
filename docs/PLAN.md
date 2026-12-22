@@ -246,8 +246,8 @@ Search task words and scoped files → take the best matching symbols → add di
 ### Merge queue
 
 ```
-submitted → reviewed → validating → awaiting approval → landed
-                           └──────→ blocked → (agent revises) → submitted
+submitted (and reviewed) → validating → awaiting approval → landed
+                                └─────→ blocked → (agent revises) → submitted
 ```
 
 For each change, one at a time:

@@ -1,0 +1,29 @@
+diff --git a/src/shipping.ts b/src/shipping.ts
+new file mode 100644
+index 0000000..1ff5297
+--- /dev/null
++++ b/src/shipping.ts
+@@ -0,0 +1,6 @@
++import { cartTotal, type Line } from './cart.ts';
++
++/** Shipping costs $5, and nothing from $50. */
++export function shippingCost(lines: Line[]): number {
++  return cartTotal(lines) >= 50 ? 0 : 5;
++}
+diff --git a/test/shipping.test.ts b/test/shipping.test.ts
+new file mode 100644
+index 0000000..01588c9
+--- /dev/null
++++ b/test/shipping.test.ts
+@@ -0,0 +1,11 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { shippingCost } from '../src/shipping.ts';
++
++test('a $20 cart pays for shipping', () => {
++  assert.equal(shippingCost([{ productId: 'tee', quantity: 1 }]), 5);
++});
++
++test('a $60 cart ships free', () => {
++  assert.equal(shippingCost([{ productId: 'tee', quantity: 3 }]), 0);
++});

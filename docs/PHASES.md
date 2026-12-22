@@ -159,7 +159,7 @@ Each phase takes as long as it takes. Move on when its acceptance list passes, n
 
 ---
 
-## Phase 5A: Merge queue
+## Phase 5A: Merge queue (done)
 
 **Purpose:** the only way work lands, and it tests the combined result.
 
@@ -174,21 +174,27 @@ Each phase takes as long as it takes. Move on when its acceptance list passes, n
 **Approach:** plain Git commands and exit codes. No model decides whether something may land.
 
 **Tasks**
-- [ ] Build `demo/shop` with tests, plus the two recorded patches that break each other
-- [ ] Queue states and a single queue worker
-- [ ] Merge, check, land only if the target hasn't moved
-- [ ] Record failures already on the target once per commit
-- [ ] Blocked: send command, output and files to the responsible agent
-- [ ] Approval before landing
-- [ ] Merge line at the bottom of the workspace; detail view with diff and evidence
-- [ ] Cancel, and recovery after a crash
+- [x] Build `demo/shop` with tests, plus the two recorded patches that break each other
+- [x] Queue states and a single queue worker
+- [x] Merge, check, land only if the target hasn't moved
+- [x] Record failures already on the target once per commit
+- [x] Blocked: send command, output and files to the responsible agent
+- [x] Approval before landing
+- [x] Merge line at the bottom of the workspace; detail view with diff and evidence
+- [x] Cancel, and recovery after a crash
 
 **Tests:** in temporary repositories: clean, text conflict, combined failure, existing failure, moved target, dirty user checkout, crash in the middle, cancel.
 
 **Accept when**
-- [ ] The two patches pass alone, merge without conflict, and are **blocked together**
-- [ ] A corrected version passes and lands on `orvyn/integration` after approval
-- [ ] `main` and your checkout are untouched throughout
+- [x] The two patches pass alone, merge without conflict, and are **blocked together**
+- [x] A corrected version passes and lands on `orvyn/integration` after approval
+- [x] `main` and your checkout are untouched throughout
+
+**Learned**
+- The demo pair passes even a type checker: `cartTotal()` returns a number either way, only its meaning changes from dollars to cents. Real Claude and Codex agents produced the same clash from two ordinary tasks, and Codex fixed it from the evidence.
+- To repair a change, the agent needs the landed code. Orvyn merges it into the agent's worktree between turns. A text conflict arrives as markers, and work that still has markers can't be submitted.
+- The line holds while a change waits for you, because the next one must be tested on top of it.
+- After two blocked rounds the evidence is no longer sent by itself. You decide.
 
 **Risks:** slow checks make the queue feel stuck. Show the current command and elapsed time; keep the demo suite under 10 seconds.
 **Fallback:** if automatic repair is unreliable, the user sends the evidence to the agent with one click.

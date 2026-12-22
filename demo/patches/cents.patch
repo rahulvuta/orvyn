@@ -1,0 +1,48 @@
+diff --git a/src/cart.ts b/src/cart.ts
+index 5cfa535..c0f828e 100644
+--- a/src/cart.ts
++++ b/src/cart.ts
+@@ -2,7 +2,7 @@ import { findProduct } from './catalog.ts';
+ 
+ export type Line = { productId: string; quantity: number };
+ 
+-/** The price of everything in the cart. */
++/** The price of everything in the cart, in whole cents, so sums are exact. */
+ export function cartTotal(lines: Line[]): number {
+-  return lines.reduce((sum, line) => sum + findProduct(line.productId).price * line.quantity, 0);
++  return lines.reduce((sum, line) => sum + Math.round(findProduct(line.productId).price * 100) * line.quantity, 0);
+ }
+diff --git a/src/checkout.ts b/src/checkout.ts
+index 138af22..47bbcc1 100644
+--- a/src/checkout.ts
++++ b/src/checkout.ts
+@@ -4,5 +4,5 @@ export type Receipt = { charged: number; items: number };
+ 
+ export function checkout(lines: Line[]): Receipt {
+   if (!lines.length) throw new Error('The cart is empty');
+-  return { charged: cartTotal(lines), items: lines.reduce((n, l) => n + l.quantity, 0) };
++  return { charged: cartTotal(lines) / 100, items: lines.reduce((n, l) => n + l.quantity, 0) };
+ }
+diff --git a/src/invoice.ts b/src/invoice.ts
+index 903fd70..d0a71d5 100644
+--- a/src/invoice.ts
++++ b/src/invoice.ts
+@@ -3,5 +3,5 @@ import { findProduct } from './catalog.ts';
+ 
+ export function invoice(lines: Line[]): string {
+   const rows = lines.map((l) => `${l.quantity} x ${findProduct(l.productId).name}`);
+-  return [...rows, `Total: $${cartTotal(lines).toFixed(2)}`].join('\n');
++  return [...rows, `Total: $${(cartTotal(lines) / 100).toFixed(2)}`].join('\n');
+ }
+diff --git a/test/cart.test.ts b/test/cart.test.ts
+index 1493d02..80677bc 100644
+--- a/test/cart.test.ts
++++ b/test/cart.test.ts
+@@ -3,6 +3,6 @@ import { test } from 'node:test';
+ import { cartTotal } from '../src/cart.ts';
+ 
+ test('adds up the cart', () => {
+-  assert.equal(cartTotal([{ productId: 'mug', quantity: 2 }, { productId: 'tee', quantity: 1 }]), 45);
++  assert.equal(cartTotal([{ productId: 'mug', quantity: 2 }, { productId: 'tee', quantity: 1 }]), 4500);
+   assert.equal(cartTotal([]), 0);
+ });

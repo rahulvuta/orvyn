@@ -52,8 +52,8 @@ test('the opening link swaps the key for a cookie scripts cannot read', async ()
 
 test('bad input gets a plain explanation', async () => {
   const post = (path: string, body: unknown) => call('POST', path, good(), body);
-  assert.match((await post('/api/project', { path: '/nope', setupCommand: '' })).body.error, /exists/);
-  assert.match((await post('/api/project', { path: home, setupCommand: '' })).body.error, /not a Git repository/);
+  assert.match((await post('/api/project', { path: '/nope', setupCommand: '', checkCommand: '' })).body.error, /exists/);
+  assert.match((await post('/api/project', { path: home, setupCommand: '', checkCommand: '' })).body.error, /not a Git repository/);
   assert.match((await post('/api/agents', { provider: 'other' })).body.error, /Claude or Codex/);
   assert.match((await post('/api/agents', { provider: 'claude', model: 'fake-model', task: 'x' })).body.error, /from the list/);
   assert.equal((await post('/api/agents/none/stop', {})).status, 400);

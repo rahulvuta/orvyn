@@ -5,7 +5,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Agent, Approval, Change, LiveMessage, LogEvent, Project, Provider, State, Status, Usage } from '../shared/types.ts';
 import type { Adapter, AgentEvent, Ask, Session } from './adapters/adapter.ts';
 import { canMove } from './status.ts';
-import { addWorktree, commitAll, diff, git, head, isDirty, removeIfUnchanged, repoRoot, runSetup } from './worktrees.ts';
+import { addWorktree, commitAll, diff, git, isDirty, merge, removeIfUnchanged, repoRoot, runSetup, target, unresolved } from './worktrees.ts';
 
 /** A problem to show the user as it is, not a fault in Orvyn. */
 export class UserError extends Error {}
@@ -23,11 +23,13 @@ const toAgent = (r: Row): Agent => ({
   usage: r.input === null ? null : { input: r.input, cached: r.cached, output: r.output },
 });
 const toApproval = (r: Row): Approval => ({ id: r.id, agentId: r.agent, kind: r.kind, action: r.action, cwd: r.cwd, reason: r.reason, state: r.state });
-const toChange = (r: Row): Change => ({ id: r.id, agentId: r.agent, summary: r.summary, base: r.base, head: r.head, state: r.state, review: r.review });
+const toChange = (r: Row): Change => ({ id: r.id, agentId: r.agent, summary: r.summary, base: r.base, head: r.head, state: r.state, review: r.review, detail: r.detail, at: r.at });
 const toEvent = (r: Row): LogEvent => ({ id: r.id, agentId: r.agent, type: r.type, at: r.at, data: JSON.parse(r.data) });
 
 /** Owns agents. Nothing changes status except `move`, which also writes the event the screen is drawn from. */
 export class Engine {
+  /** Called when the project or its commands change. */
+  onProject = () => {};
   private sessions = new Map<string, Session>();
   private turns = new Map<string, Turn>();
   private asking = new Map<string, { agentId: string; answer(d: Decision): void }>();
@@ -51,7 +53,7 @@ export class Engine {
 
   project(): Project | null {
     const r = this.db.prepare('SELECT * FROM projects ORDER BY opened_at DESC LIMIT 1').get() as Row | undefined;
-    return r ? { path: r.path, name: basename(r.path), setupCommand: r.setup_command } : null;
+    return r ? { path: r.path, name: basename(r.path), setupCommand: r.setup_command, checkCommand: r.check_command } : null;
   }
 
   async state(): Promise<State> {
@@ -61,8 +63,17 @@ export class Engine {
     const approvals = this.db.prepare("SELECT p.* FROM approvals p JOIN agents a ON a.id = p.agent WHERE a.project = ? AND p.state = 'pending' ORDER BY p.rowid").all(project?.path ?? '') as Row[];
     const changes = this.db.prepare("SELECT c.* FROM changes c JOIN agents a ON a.id = c.agent WHERE a.project = ? AND c.state <> 'replaced' ORDER BY c.id").all(project?.path ?? '') as Row[];
     const last = this.db.prepare('SELECT max(id) AS id FROM events').get() as Row;
-    return { project, dirty, agents: agents.map(toAgent), approvals: approvals.map(toApproval), changes: changes.map(toChange), lastEvent: last.id ?? 0 };
+    return { project, dirty, agents: agents.map(toAgent), approvals: approvals.map(toApproval), changes: changes.map(toChange), target: await this.target(), lastEvent: last.id ?? 0 };
   }
+
+  private async target() {
+    const project = this.project();
+    if (!project) return null;
+    const t = await target(project.path).catch(() => null);
+    return t && { commit: t.commit, landed: t.landed, behind: t.behind };
+  }
+
+  agent(id: string): Agent { return toAgent(this.row(id)); }
 
   history(agentId: string) {
     this.row(agentId);
@@ -82,19 +93,20 @@ export class Engine {
 
   // --- commands ---
 
-  async openProject(path: string, setupCommand: string) {
+  async openProject(path: string, setupCommand: string, checkCommand = '') {
     const root = await repoRoot(path.trim()).catch((e) => { throw new UserError(e.message); });
     if (root !== this.project()?.path && (this.turns.size || this.db.prepare("SELECT 1 FROM agents WHERE status = 'queued'").get()))
       throw new UserError('Agents are still working in the current repository. Stop them before opening another.');
     if (root !== this.project()?.path) { for (const s of this.sessions.values()) s.close(); this.sessions.clear(); }
-    this.db.prepare('INSERT INTO projects VALUES (?, ?, ?) ON CONFLICT(path) DO UPDATE SET setup_command = excluded.setup_command, opened_at = excluded.opened_at').run(root, setupCommand.trim(), Date.now());
+    this.db.prepare('INSERT INTO projects (path, setup_command, opened_at, check_command) VALUES (?, ?, ?, ?) ON CONFLICT(path) DO UPDATE SET setup_command = excluded.setup_command, check_command = excluded.check_command, opened_at = excluded.opened_at').run(root, setupCommand.trim(), Date.now(), checkCommand.trim());
+    this.onProject();
   }
 
   async createAgent(o: { provider: Provider; model: string; task: string }) {
     const project = this.project();
     if (!project) throw new UserError('Open a repository first.');
     if (!o.task.trim()) throw new UserError('Describe the task first.');
-    const base = await head(project.path).catch((e) => { throw new UserError(e.message); });
+    const { commit: base } = await target(project.path).catch((e) => { throw new UserError(e.message); });
     const count = (this.db.prepare('SELECT count(*) AS n FROM agents WHERE project = ? AND provider = ?').get(project.path, o.provider) as Row).n + 1;
     const total = (this.db.prepare('SELECT count(*) AS n FROM agents WHERE project = ?').get(project.path) as Row).n;
     const id = randomUUID();
@@ -112,6 +124,15 @@ export class Engine {
     if (!text.trim()) throw new UserError('The message is empty.');
     if (a.status === 'canceled') throw new UserError('This agent was stopped. Start a new one.');
     this.addMessage(agentId, text.trim());
+    if (!this.turns.has(agentId) && a.status !== 'queued') { this.move(agentId, 'queued', 'Waiting for a free slot'); this.pump(); }
+  }
+
+  /** A message from Orvyn itself. `bringIn` is merged into the worktree first, between turns, so the agent sees that code. */
+  tell(agentId: string, text: string, bringIn?: string) {
+    const a = this.row(agentId);
+    if (a.status === 'canceled') throw new UserError('This agent was stopped, so it cannot fix the change.');
+    if (bringIn) this.patch(agentId, { bring_in: bringIn });
+    this.addMessage(agentId, text, 'Orvyn');
     if (!this.turns.has(agentId) && a.status !== 'queued') { this.move(agentId, 'queued', 'Waiting for a free slot'); this.pump(); }
   }
 
@@ -159,11 +180,13 @@ export class Engine {
     const a = this.row(agentId);
     if (!summary.trim()) throw new UserError('Say what the change does.');
     if (!a.worktree || await diff(a.worktree, a.base) === '') throw new UserError('There is nothing to submit yet.');
+    const marked = await unresolved(a.worktree);
+    if (marked.length) throw new UserError(`Resolve the conflict markers first: ${marked.join(', ')}`);
     const commit = await commitAll(a.worktree, summary.trim());
     const old = this.db.prepare("SELECT * FROM changes WHERE agent = ? AND state NOT IN ('landed', 'canceled', 'replaced') ORDER BY id DESC").all(agentId) as Row[];
     if (old.some((c) => c.head === commit && c.state !== 'blocked')) throw new UserError('This work was already submitted.');
     for (const c of old) this.setChange(c.id, { state: 'replaced' });
-    const id = Number(this.db.prepare('INSERT INTO changes (agent, summary, base, head) VALUES (?, ?, ?, ?)').run(agentId, summary.trim(), a.base, commit).lastInsertRowid);
+    const id = Number(this.db.prepare('INSERT INTO changes (agent, summary, base, head, at) VALUES (?, ?, ?, ?, ?)').run(agentId, summary.trim(), a.base, commit, Date.now()).lastInsertRowid);
     this.log(agentId, 'change', { id, state: 'submitted', detail: summary.trim() });
     return this.change(id);
   }
@@ -175,9 +198,11 @@ export class Engine {
   }
 
   /** The one place a change moves on. The queue passes `state`, review passes `review`. */
-  setChange(id: number, to: { state?: Change['state']; review?: Change['review'] }, detail?: string) {
+  setChange(id: number, to: { state?: Change['state']; review?: Change['review'] }, detail = '') {
     const now = { ...this.change(id), ...to };
-    this.db.prepare('UPDATE changes SET state = ?, review = ? WHERE id = ?').run(now.state, now.review, id);
+    this.db.prepare('UPDATE changes SET state = ?, review = ?, detail = ?, at = ? WHERE id = ?').run(now.state, now.review, detail, Date.now(), id);
+    // What landed is no longer the agent's own difference.
+    if (to.state === 'landed') this.patch(now.agentId, { base: now.head });
     this.log(now.agentId, 'change', { id, ...to, detail });
   }
 
@@ -218,6 +243,11 @@ export class Engine {
     }
     if (signal.aborted) return;
     if (!existsSync(a.worktree)) throw new Error(`Its worktree is missing: ${a.worktree}`);
+    if (a.bring_in) {
+      await commitAll(a.worktree, 'Work in progress');
+      await merge(a.worktree, a.bring_in, 'Bring in the landed code');
+      this.patch(id, { base: a.bring_in, bring_in: null });
+    }
     let session = this.sessions.get(id);
     if (!session) {
       session = await this.connect(a);
@@ -330,9 +360,9 @@ export class Engine {
 
   private approval(id: string) { return toApproval(this.db.prepare('SELECT * FROM approvals WHERE id = ?').get(id) as Row); }
 
-  private addMessage(agentId: string, body: string) {
+  private addMessage(agentId: string, body: string, from?: string) {
     this.db.prepare('INSERT INTO messages (agent, body) VALUES (?, ?)').run(agentId, body);
-    this.log(agentId, 'user', { text: body });
+    this.log(agentId, 'user', { text: body, from });
   }
 
   private move(id: string, to: Status, detail?: string) {

@@ -9,6 +9,7 @@ import { codex } from './adapters/codex.ts';
 import { openDb } from './db.ts';
 import { Engine } from './engine.ts';
 import { createServer } from './http.ts';
+import { Queue } from './queue.ts';
 
 const home = process.env.ORVYN_HOME ?? join(homedir(), '.orvyn');
 const port = Number(process.env.ORVYN_PORT ?? 4317);
@@ -23,10 +24,12 @@ try { lock.exec('BEGIN EXCLUSIVE'); } catch {
   process.exit(1);
 }
 
-const engine = new Engine({ db: openDb(join(home, 'orvyn.db')), home, adapters });
-const server = createServer({ engine, adapters, key, port: () => port, web: join(import.meta.dirname, '../../dist/web') });
+const db = openDb(join(home, 'orvyn.db'));
+const engine = new Engine({ db, home, adapters });
+const queue = new Queue({ engine, db, home });
+const server = createServer({ engine, adapters, key, port: () => port, web: join(import.meta.dirname, '../../dist/web'), routes: [queue.routes] });
 
-const quit = () => { engine.close(); lock.close(); process.exit(0); };
+const quit = async () => { engine.close(); await queue.close(); lock.close(); process.exit(0); };
 process.on('SIGINT', quit);
 process.on('SIGTERM', quit);
 

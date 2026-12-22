@@ -78,7 +78,7 @@ export function createServer(o: { engine: Engine; adapters: Record<Provider, Ada
       if (result) return result;
     }
     if (req.method === 'POST') {
-      if (area === 'project') { await engine.openProject(text(b.path, 'Path'), text(b.setupCommand, 'Setup command')); return engine.state(); }
+      if (area === 'project') { await engine.openProject(text(b.path, 'Path'), text(b.setupCommand, 'Setup command'), text(b.checkCommand, 'Check command')); return engine.state(); }
       if (area === 'agents' && !id) {
         if (b.provider !== 'claude' && b.provider !== 'codex') throw new UserError('Choose Claude or Codex.');
         const info = await provider(b.provider);
