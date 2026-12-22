@@ -1,0 +1,402 @@
+# Orvyn: phase cards
+
+Read with [PLAN.md](PLAN.md), which holds the architecture, contracts and evidence.
+
+## Order
+
+Phase numbers match the original spec. The build order doesn't: the merge queue moves forward so a complete, plain version of the product exists early.
+
+```
+0 Feasibility
+└─ 1 Sessions, canvas, approvals, worktrees
+   ├─ 2 Roles, messages, review ──────┐
+   ├─ 5A Merge queue ─────────────────┼─ CHECKPOINT: thin slice works
+   └─ 4 Graph and context ────────────┤
+                                      ├─ 3 Manager, plans, delegation
+                                      └─ 5B Impact and alerts
+                                           └─ 6 Command center (optional parts)
+                                                └─ 7 Benchmark, hardening, submission
+```
+
+2, 4 and 5A touch different files, so they can be built side by side once Phase 1 is done.
+
+| Phase | Tier |
+|---|---|
+| 0 Feasibility | P0 |
+| 1 Sessions and canvas | P0 |
+| 2 Roles, messages, review | P0 |
+| 5A Merge queue | P0 |
+| 4 Graph and context | P0 |
+| 3 Manager and plans | P0 |
+| 5B Impact and alerts | P0/P1 |
+| 6 Command center | P1/P2 |
+| 7 Benchmark and submission | P0 |
+
+Each phase takes as long as it takes. Move on when its acceptance list passes, not before.
+
+### If scope has to shrink, cut in this order
+
+1. All of Phase 6 except the usage panel
+2. Architecture debate
+3. Custom event triggers beyond "change submitted → review"
+4. Live file watching (update the graph on landing only)
+5. Role editor screen (keep roles as editable JSON)
+6. Benchmark repeats (3 to 2, stated openly)
+
+**Never cut:** worktree isolation, the approval inbox, combined-state checks, real providers, honest status.
+
+---
+
+## Phase 0: Feasibility (done)
+
+**Purpose:** prove the risky parts before building on them.
+
+| Check | Result |
+|---|---|
+| Codex: stream, approve, decline, interrupt, resume, usage, limits | Passed, live |
+| Claude: stream, approve, decline, interrupt, resume, usage | Passed, live |
+| Both call an Orvyn tool and are identified by their token | Passed, live |
+| Neither can reach your personal tool servers or connected apps | Passed, live |
+| TypeScript call graph, one-file re-extract, find callers | Passed on a 300-file fixture |
+| SQLite full-text search, running TypeScript directly in Node | Passed |
+| Two changes merge cleanly but fail together | Passed: each type-checks alone, Git merges cleanly, the combined version fails to type-check |
+
+**Rerun:** `npm test` (offline), `npm run spike:codex` and `npm run spike:claude` (live, uses your plan limits).
+
+**Not covered:** Claude plan limits, which stay "unavailable" until a source is confirmed. Claude's native subagents and Codex's are documented but untested.
+
+---
+
+## Phase 1: Sessions, canvas, approvals and worktrees
+
+**Purpose:** run real agents from two providers, safely, and see the truth about them.
+
+**User stories**
+- I open a repository and start a Claude agent and a Codex agent on different tasks.
+- I see what each is doing, answer its approval requests, and stop it.
+- I close Orvyn, reopen it, and find my canvas intact.
+
+**In scope:** project setup, both adapters, a fake adapter, event log, live updates, canvas, inspector, inbox, worktrees, restart handling.
+**Out of scope:** agents talking to each other, roles, graph, merging.
+**Needs:** Phase 0.
+
+**Approach:** build the service against the fake adapter first, then plug in the real ones. The event log comes before the UI, so the screen can only show things that happened.
+
+**Tasks**
+- [ ] Package, strict TypeScript, Vite UI, one `npm start`
+- [ ] Database, event log, status rules
+- [ ] Local HTTP: session token, Host and Origin checks, SSE that resumes from the last event id
+- [ ] Fake adapter, then Codex, then Claude
+- [ ] Provider check with the exact fix shown; models from the provider's own list
+- [ ] Worktrees: create on first write task, run the setup command, keep if unlanded
+- [ ] Approval inbox, tied to one exact action
+- [ ] Claude write guard: real path must be inside the worktree
+- [ ] Canvas: add, move, select, zoom, saved positions
+- [ ] Inspector: activity, message box, interrupt, stop, diff
+- [ ] Startup: running → `disconnected`, open approvals → `expired`
+
+**Tests**
+- Every allowed and forbidden status change
+- A decision can't apply to a different or expired request
+- Requests with a bad token, Host or Origin are refused
+- Paths using `..` or symlinks can't escape the worktree
+- Killing the service mid-turn and restarting replays nothing
+- Live: one approve and one decline per provider
+
+**Accept when**
+- [ ] Claude and Codex work at the same time in one repository, in separate worktrees
+- [ ] Your own checkout is unchanged, even if it had uncommitted edits
+- [ ] A declined command doesn't run
+- [ ] After a restart, nodes keep their identity and a resumed session remembers its history
+
+**Risks:** the providers differ in small ways. Keep their quirks inside the adapters and show raw provider events in the inspector for debugging.
+**Fallback:** if an adapter can't do something, the UI says so and hides the control.
+
+---
+
+## Phase 2: Roles, messages and cross-model review
+
+**Purpose:** agents with real job descriptions that can talk across providers and review each other.
+
+**User stories**
+- I create a "Security Reviewer" role that can read but not edit.
+- A Codex worker tells a Claude worker about an interface it changed.
+- When a change is submitted, the other provider reviews the actual diff.
+
+**In scope:** roles and templates, Orvyn's MCP server, messages, one event trigger, peer review with revisions.
+**Out of scope:** debate, competing implementations, a visual trigger builder.
+**Needs:** Phase 1.
+
+**Approach:** a role is data, not code. All eight templates use the same runtime. Review is a normal task whose input is the diff.
+
+**Tasks**
+- [ ] Role storage with versions; a running agent keeps the version it started with
+- [ ] Templates: Project Manager, Feature Lead, Git Manager, Architect, QA Manager, Context Manager, Security Reviewer, Documentation Manager; plus a general Worker and Reviewer
+- [ ] Role editor: create, duplicate, edit
+- [ ] MCP endpoint with per-agent tokens and per-role tools
+- [ ] Message queue: deliver between turns, combine, link replies, time out
+- [ ] `submit_change`: commit, record base and head
+- [ ] Trigger: change submitted → review by a different provider
+- [ ] Review findings with file and line; send back; stop after two rounds and ask the user
+- [ ] Message and review links on the canvas
+
+**Tests**
+- A read-only role can't submit a change, whatever it claims
+- The same event delivered twice starts one review
+- Two agents messaging each other hit the limit and stop
+- A message to a busy agent arrives after its turn, once
+- A review of an outdated commit is rejected
+
+**Accept when**
+- [ ] A custom role runs by hand and from a real event
+- [ ] Claude and Codex exchange a task message, visible in full
+- [ ] A review cites real lines, the author revises, and the reviewer checks again
+
+**Risks:** an agent finishes without submitting. Remind it once, then mark the task blocked.
+**Fallback:** if a provider can't use Orvyn's tools, accept a structured final message and label that agent limited.
+
+---
+
+## Phase 5A: Merge queue
+
+**Purpose:** the only way work lands, and it tests the combined result.
+
+**User stories**
+- Two agents finish. Their changes are tested together before anything lands.
+- When something is blocked, I see exactly why.
+
+**In scope:** serial queue, private integration worktree, checks, blocking, approval, landing, audit trail, demo repository.
+**Out of scope:** graph-based impact (5B), pull requests, pushing, parallel validation.
+**Needs:** Phase 1. Works on manually submitted changes, so it doesn't wait for Phase 2.
+
+**Approach:** plain Git commands and exit codes. No model decides whether something may land.
+
+**Tasks**
+- [ ] Build `demo/shop` with tests, plus the two recorded patches that break each other
+- [ ] Queue states and a single queue worker
+- [ ] Merge, check, land only if the target hasn't moved
+- [ ] Record failures already on the target once per commit
+- [ ] Blocked: send command, output and files to the responsible agent
+- [ ] Approval before landing
+- [ ] Merge line at the bottom of the workspace; detail view with diff and evidence
+- [ ] Cancel, and recovery after a crash
+
+**Tests:** in temporary repositories: clean, text conflict, combined failure, existing failure, moved target, dirty user checkout, crash in the middle, cancel.
+
+**Accept when**
+- [ ] The two patches pass alone, merge without conflict, and are **blocked together**
+- [ ] A corrected version passes and lands on `orvyn/integration` after approval
+- [ ] `main` and your checkout are untouched throughout
+
+**Risks:** slow checks make the queue feel stuck. Show the current command and elapsed time; keep the demo suite under 10 seconds.
+**Fallback:** if automatic repair is unreliable, the user sends the evidence to the agent with one click.
+
+### Checkpoint: thin slice
+
+After phases 1, 2 and 5A, this must work live without help: *two providers, two worktrees, one review, one blocked merge, one landed fix.* If it doesn't, stop adding features and fix it.
+
+---
+
+## Phase 4: Graph and context
+
+**Purpose:** a shared, accurate map of the code, so agents don't rediscover it each time.
+
+**User stories**
+- I search for a function and see what calls it, what tests it and where it lives.
+- A new agent starts with the few pieces of code that matter, and I can see what it was given and why.
+
+**In scope:** TypeScript extraction, storage, search, graph view, context packs, notes, incremental updates.
+**Out of scope:** other languages, model-written summaries, runtime tracing.
+**Needs:** Phase 1. Connecting it to agents needs Phase 2's MCP server.
+
+**Approach:** the TypeScript compiler decides relationships. Models never add edges.
+
+**Tasks**
+- [ ] Extract nodes and edges; mark unresolved ones
+- [ ] Store with revision and file hash; full-text search
+- [ ] Update changed files plus their importers; handle deletes and renames
+- [ ] Full rebuild command
+- [ ] Skip ignored files, secrets, generated code and dependencies
+- [ ] `query_graph`, `get_context`, `record_note`
+- [ ] Context pack with budget and reasons; shown in the inspector
+- [ ] Graph view: folders first, expand to symbols, search, filter, details with source location
+
+**Tests**
+- Fixture with known edges, including re-exports, aliases, overloads and a dynamic import
+- Incremental result **equals** a full rebuild after edit, add, delete and rename
+- A pack never exceeds its budget and always includes scoped files
+- An unlanded change never appears in the stored graph
+
+**Accept when**
+- [ ] `demo/shop` is indexed, with every node opening the right file and line
+- [ ] Adding and removing a call updates only the affected area, correctly
+- [ ] A real agent receives a pack and completes its task
+
+**Risks:** large graphs are unreadable. Show folders by default and cap visible nodes.
+**Fallback:** if the visual graph runs late, ship search and the details panel. Agents only need the query tools.
+
+---
+
+## Phase 3: Manager, plans and delegation
+
+**Purpose:** go from a conversation to a coordinated team, with one clear approval.
+
+**User stories**
+- I discuss a feature without any code changing.
+- I get a plan with tasks, dependencies and tests, change it, and approve it.
+- I watch the team form and hear back when it's done.
+
+**In scope:** manager chat, structured plans, approval, scheduling, hierarchy, progress summaries, cancellation.
+**Out of scope:** agents starting agents on their own, debate.
+**Needs:** Phases 2, 4 and 5A.
+
+**Approach:** the manager is a read-only role with graph tools and `propose_plan`. After approval, **ordinary code** creates agents and starts tasks in dependency order. This is easier to test than letting a model run the schedule, and makes limits real. The Feature Lead uses the same tool to refine one task; its refinement needs approval too.
+
+**Tasks**
+- [ ] Manager conversation that survives restarts
+- [ ] Plan format: goal, tasks, roles, dependencies, file scope, acceptance criteria, tests, risks
+- [ ] Reject plans with cycles, unknown roles or too many tasks; return the reason to the manager
+- [ ] Plan review: edit, ask for changes, approve
+- [ ] Scheduler: dependencies, concurrency, reuse of idle agents
+- [ ] Warn when parallel tasks share files
+- [ ] Children report to their parent automatically
+- [ ] Cancel a parent: stop its children, keep finished work, say which is which
+- [ ] Failure: retry once, then blocked, with reassign offered
+- [ ] Hierarchy on the canvas: collapse and expand a team; planned agents look different from running ones
+
+**Tests**
+- Nothing starts before approval
+- Cycles and excess tasks are refused
+- A child can't gain access its parent lacks
+- Canceling a parent leaves no running child
+- A failed dependency holds back what depends on it
+
+**Accept when**
+- [ ] A chat request becomes an approved plan and at least two real agents, under a visible parent
+- [ ] A finished child updates its parent with no copying by you
+- [ ] Discussion alone never changes a file
+
+**Risks:** weak plans. Give the manager graph context and a good example, and let the user edit directly.
+**Fallback:** write a plan by hand in the same screen. Everything after approval is identical.
+
+---
+
+## Phase 5B: Impact and alerts
+
+**Purpose:** connect the graph to the queue. This is what makes Orvyn different.
+
+**User stories**
+- Before a change lands, I see what it could affect.
+- An agent hears that code it relies on has changed.
+
+**In scope:** changed-symbol detection, reverse dependencies, test selection, alerts, graph refresh on landing.
+**Out of scope:** claims of complete accuracy, runtime analysis.
+**Needs:** Phases 4 and 5A.
+
+**Tasks**
+- [ ] Compare symbols before and after: signature changed, body changed, added, removed
+- [ ] Walk dependents: direct, indirect (up to 3 steps), uncertain
+- [ ] Run affected tests first, then always the full suite
+- [ ] Match affected code to active tasks through their scope and context packs
+- [ ] Alert those agents: what changed, old and new signature, where
+- [ ] After landing: update the graph, mark older context packs stale
+- [ ] Highlight the affected area in the graph and on the merge line
+
+**Tests**
+- Fixture with known answers, reporting correct, missed and wrong
+- A body-only change isn't reported as an interface change
+- An alert is sent once per change per agent
+- The full suite still runs when nothing appears affected
+
+**Accept when**
+- [ ] Changing `calculateTotal()` marks its real callers and tests
+- [ ] The worker relying on it is alerted automatically
+- [ ] The blocked merge shows predicted impact beside the actual failure
+- [ ] After the fix lands, the graph matches the new commit
+
+**Risks:** too many alerts. Alert only on signature changes or removals by default.
+**Fallback:** if test selection is unreliable, run everything. Impact becomes explanatory only.
+
+---
+
+## Phase 6: Command center
+
+**Purpose:** useful extras, taken in this order and only while the core is stable.
+
+**Needs:** the full demo path working twice in a row.
+
+| Order | Feature | Accept when |
+|---|---|---|
+| 1 | **Usage panel:** tokens per agent, Codex limits and reset time | Every number shows its source and time; missing data says so |
+| 2 | **Activity log:** filter by agent, task and type | Finds a past approval and its result |
+| 3 | **Notifications** for approvals, blocks and landings | One per event; clicking opens the item |
+| 4 | **GitHub status**, read-only through the user's `gh` | Matches GitHub, or says it's unavailable |
+| 5 | **MCP registry:** add one server by hand, grant it per role | A real tool call works. Existing configs are never imported silently |
+| 6 | **Architecture debate:** two proposals, one critique each, you decide | Ends within its limit |
+| 7 | **Command palette** and saved teams | Every action also exists elsewhere |
+
+**Risks:** half-finished panels weaken the demo. Finish one before starting the next, and remove anything incomplete.
+
+---
+
+## Phase 7: Benchmark, hardening and submission
+
+**Purpose:** evidence, reliability and a submitted entry.
+
+**Needs:** the P0 phases. Not Phase 6.
+
+**Tasks: evidence**
+- [ ] Three benchmark tasks with hidden tests; runner that saves raw results
+- [ ] 18 runs and the impact accuracy fixture
+- [ ] Results page with quality, tokens, time, overhead and limits
+
+**Tasks: reliability**
+- [ ] Disconnect, restart, cancel and usage-limit drills with real providers
+- [ ] Keyboard, contrast and 50-node canvas pass
+- [ ] Security pass against PLAN.md section 6
+- [ ] Fresh clone on a clean folder, following the README
+
+**Tasks: submission**
+- [ ] README: what it does, setup, sign-in, architecture, limits, credits, AI disclosure
+- [ ] MIT licence; check for secrets and personal paths
+- [ ] Practice recording, then final recording
+- [ ] Devpost page in the correct track; you submit it
+
+**Accept when**
+- [ ] The demo works three times in a row from a clean state
+- [ ] Someone else could set it up from the README alone
+- [ ] Every claim in the video has evidence in the repository
+- [ ] Submission confirmed on Devpost
+
+**Risks:** usage limits hit during the benchmark. Run it in batches.
+**Fallback:** fewer repeats, with the real number stated.
+
+---
+
+## Where each spec feature lives
+
+| Spec section | Built in | Later or cut |
+|---|---|---|
+| A. Workspace and sessions | 1; team grouping in 3 | Attaching to outside IDE sessions: P3 |
+| B. Custom roles | 2 | Shareable team templates: 6 |
+| C. Messages, events, canvas links | 2 | Drawing links to create automations: P3 |
+| D. Manager and delegation | 3 | Native provider subagents on the canvas: P2 |
+| E. Cross-model collaboration | Peer review in 2, cooperative work in 3 | Debate: 6. Competing implementations: P3 |
+| F. Knowledge graph | 4 | Other languages, inferred summaries, Obsidian export: P3 |
+| G. Context and shared memory | 4; stale alerts in 5B; measured in 7 | |
+| H. Change impact | 5B | |
+| I. Git integration | 5A | Pull requests and pushing: P3 |
+| J. Approval inbox | 1 | |
+| J. Usage, activity, notifications, GitHub, MCP, palette | 6 | Whatever isn't finished |
+
+---
+
+## Rules for every phase
+
+A phase is done when:
+
+1. Its acceptance list is ticked from a live run, not from reading code.
+2. All tests pass, including earlier phases.
+3. The live smoke test passes for both providers.
+4. Nothing on screen is mocked or hard-coded.
+5. Known limits are written in the README.
