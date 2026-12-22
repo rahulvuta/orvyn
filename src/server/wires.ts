@@ -1,6 +1,6 @@
 import { ts } from 'ts-morph';
 import type { GraphEdge, GraphNode, Wire } from '../shared/graph.ts';
-import { nameOf, strip } from './extract.ts';
+import { handedOut, nameOf, strip } from './extract.ts';
 
 // Some code depends on other code only through a shared name: a request and its route, an event and its listeners. The
 // compiler cannot see that. Each file gives up its ends, and `join` pairs them over all files. A missed link is better than an invented one.
@@ -88,7 +88,8 @@ type Spot = { id: string; line: number };
 /** What a wrapper's parameters are given at one call. */
 type Given = Map<ts.Symbol, ts.Expression>;
 type Sent = { base: string; url: ts.Expression; verb: string; options?: ts.Expression };
-type Route = { router: ts.Symbol | undefined; at: string; spot: Spot; method: string; path: string };
+/** `inline` holds the functions written in the call itself. */
+type Route = { router: ts.Symbol | undefined; at: string; call: ts.CallExpression; by: ts.Node; inline: ts.FunctionLikeDeclaration[]; method: string; path: string };
 type Mount = { onto: ts.Symbol | undefined; at: string; path: string; router: ts.Symbol };
 
 const isFunction = (n: ts.Node | undefined): n is ts.FunctionLikeDeclaration => !!n && ts.isFunctionLike(n) && 'body' in n && !!n.body;
@@ -96,8 +97,16 @@ const isAny = (t: ts.Type) => (t.flags & ts.TypeFlags.Any) !== 0;
 const each = (n: ts.Node, see: (n: ts.Node) => void) => ts.forEachChild(n, (c) => { see(c); each(c, see); });
 const nobody: Given = new Map();
 
+/** A route whose handler is written in place. `start` is where its own part of a chain of calls begins. */
+export type InlineRoute = { call: ts.CallExpression; start: ts.Node; name: string; body: ts.Node };
+type Wiring = {
+  wiresIn(path: string, sf: ts.SourceFile): Wire[];
+  /** Asks only the syntax and the checker, never `declare`, which needs this answer. */
+  inlineRoutes(sf: ts.SourceFile): InlineRoute[];
+};
+
 /** Finds the ends in one file at a time. What it says about a file depends only on that file and what it imports. */
-export function wiring({ checker, declare, symbolAt, targets }: Compiler): (path: string, sf: ts.SourceFile) => Wire[] {
+export function wiring({ checker, declare, symbolAt, targets }: Compiler): Wiring {
   const pathOf = (n: ts.Node) => n.getSourceFile().fileName.slice(1);
   const key = (n: ts.Node) => `${pathOf(n)}:${n.pos}`;
   const lineAt = (n: ts.Node) => { const sf = n.getSourceFile(); return sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1; };
@@ -107,9 +116,18 @@ export function wiring({ checker, declare, symbolAt, targets }: Compiler): (path
     while (at && !owner?.has(at)) at = at.parent;
     return { id: (at && owner?.get(at)) ?? pathOf(n), line: lineAt(n) };
   };
-  const declOf = (n: ts.Node) => { const name = nameOf(n); return name && symbolAt(name)?.declarations?.[0]; };
+  /** What a name stands for, past any `module.exports` that hands it on. */
+  const symbolOf = (name: ts.Node, depth = 0): ts.Symbol | undefined => {
+    const s = symbolAt(name), handed = s?.declarations?.[0] && handedOut(s.declarations[0]);
+    return handed && handed !== name && depth < 5 ? symbolOf(handed, depth + 1) : s;
+  };
+  const declOf = (n: ts.Node) => { const name = nameOf(n); return name && symbolOf(name)?.declarations?.[0]; };
   /** What a name was first set to. */
-  const madeOf = (n: ts.Node) => { const d = declOf(n); return d && (ts.isVariableDeclaration(d) || ts.isPropertyDeclaration(d) || ts.isPropertyAssignment(d)) && d.initializer ? strip(d.initializer) : undefined; };
+  const madeOf = (n: ts.Node) => {
+    const d = declOf(n), set = d && [d, d.parent].find((x): x is ts.BinaryExpression => x && ts.isBinaryExpression(x) && x.operatorToken.kind === ts.SyntaxKind.EqualsToken); // `exports.a = value`
+    if (set) return strip(set.right);
+    return d && (ts.isVariableDeclaration(d) || ts.isPropertyDeclaration(d) || ts.isPropertyAssignment(d)) && d.initializer ? strip(d.initializer) : undefined;
+  };
   const prop = (o: ts.Node | undefined, ...names: string[]) => {
     const p = o && ts.isObjectLiteralExpression(o) ? o.properties.find((x) => x.name && names.includes(x.name.getText())) : undefined;
     return p && (ts.isPropertyAssignment(p) ? p.initializer : ts.isShorthandPropertyAssignment(p) ? p.name : ts.isMethodDeclaration(p) ? p : undefined);
@@ -145,10 +163,10 @@ export function wiring({ checker, declare, symbolAt, targets }: Compiler): (path
   };
   const literal = (n: ts.Node | undefined) => { const t = n && text(n, nobody); return t && !/[\0\x01\x02]/.test(t) ? t : null; };
 
-  /** The code that handles something: the function a name stands for, or the code around one written in place. */
-  const handler = (n: ts.Node, depth = 0): Spot | undefined => {
+  /** The part that handles something: a function written in place, or the name of one. */
+  const handler = (n: ts.Node, depth = 0): ts.Node | undefined => {
     const e = strip(n);
-    if (isFunction(e)) return around(e);
+    if (isFunction(e)) return e;
     if (depth > 5) return;
     const type = checker.getTypeAtLocation(e);
     if (ts.isCallExpression(e)) {
@@ -159,9 +177,15 @@ export function wiring({ checker, declare, symbolAt, targets }: Compiler): (path
     }
     const name = nameOf(e), made = isAny(type) ? madeOf(e) : undefined;
     if (!name || !(type.getCallSignatures().length || (made && ts.isCallExpression(made) && handler(made, depth + 1)))) return;
-    const [found] = targets(name);
-    return found ? { id: found.id, line: found.file === pathOf(n) ? lineAt(name) : found.line } : around(e);
+    return name;
   };
+  /** The code that a handler is part of. */
+  const spotOf = (by: ts.Node): Spot => {
+    const [found] = isFunction(by) ? [] : targets(by);
+    return found ? { id: found.id, line: found.file === pathOf(by) ? lineAt(by) : found.line } : around(by);
+  };
+  /** The functions written in an argument, also inside `wrap(...)`. */
+  const inlineIn = (n: ts.Node): ts.FunctionLikeDeclaration[] => { const e = strip(n); return isFunction(e) ? [e] : ts.isCallExpression(e) ? [e.expression, ...e.arguments].flatMap(inlineIn) : ts.isPropertyAccessExpression(e) ? inlineIn(e.expression) : []; };
 
   // --- routes ---
 
@@ -181,7 +205,7 @@ export function wiring({ checker, declare, symbolAt, targets }: Compiler): (path
     let e = strip(n);
     while (ts.isCallExpression(e) && ts.isPropertyAccessExpression(strip(e.expression))) e = strip((strip(e.expression) as ts.PropertyAccessExpression).expression);
     const name = nameOf(e);
-    if (name) return symbolAt(name);
+    if (name) return symbolOf(name);
     while (e.parent && (ts.isPropertyAccessExpression(e.parent) || ts.isCallExpression(e.parent))) e = e.parent;
     return ts.isVariableDeclaration(e.parent) ? checker.getSymbolAtLocation(e.parent.name) : undefined;
   };
@@ -217,12 +241,15 @@ export function wiring({ checker, declare, symbolAt, targets }: Compiler): (path
       const set = router?.declarations?.[0], made = set && ts.isVariableDeclaration(set) && set.initializer ? strip(set.initializer) : undefined;
       // `new Router({ prefix: '/users' })`
       const own = made && ts.isNewExpression(made) ? literal(prop(made.arguments?.[0], 'prefix')) ?? '' : '';
-      const add = (method: string, path: string | null, by: ts.Node | undefined) => { const spot = by && handler(by); if (spot && path?.startsWith('/')) routes.push({ router, at, spot, method, path: own + path }); };
+      const add = (method: string, path: string | null, handlers: (ts.Node | undefined)[]) => {
+        const given = handlers.filter((h) => h !== undefined), by = given.map((h) => handler(h)).findLast(Boolean);
+        if (by && path?.startsWith('/')) routes.push({ router, at, call: n, by, inline: given.flatMap(inlineIn), method, path: own + path });
+      };
 
       const options = strip(first);
       if (verb === 'route' && ts.isObjectLiteralExpression(options)) {
         const method = prop(options, 'method');
-        for (const m of method && ts.isArrayLiteralExpression(method) ? method.elements : [method]) add(literal(m)?.toUpperCase() ?? 'ANY', literal(prop(options, 'url', 'path')), prop(options, 'handler'));
+        for (const m of method && ts.isArrayLiteralExpression(method) ? method.elements : [method]) add(literal(m)?.toUpperCase() ?? 'ANY', literal(prop(options, 'url', 'path')), [prop(options, 'handler')]);
         return;
       }
       if (verb === 'register') {
@@ -236,12 +263,20 @@ export function wiring({ checker, declare, symbolAt, targets }: Compiler): (path
         for (const r of inner) mounts.push({ onto: router, at, path: own + (path ?? ''), router: r });
         if (inner.length || verb === 'route') return;
       }
-      add(verb === 'all' || verb === 'use' ? 'ANY' : verb.toUpperCase(), path, rest.findLast((a) => handler(a)));
+      add(verb === 'all' || verb === 'use' ? 'ANY' : verb.toUpperCase(), path, rest);
     });
     return scanned.get(sf)!;
   };
 
-  const routeWire = (r: Route, prefix: string, on: string[]): Wire[] => { const name = routeName(r.method, prefix + r.path); return name ? [{ role: 'route', name, from: r.spot.id, line: r.spot.line, on: [r.at, ...on] }] : []; };
+  const inlineRoutes = (sf: ts.SourceFile): InlineRoute[] => [...Map.groupBy(scan(sf).routes.filter((r) => r.inline.length), (r) => r.call)].flatMap(([call, [first, ...more]]) => {
+    const name = routeName([first, ...more].map((r) => r.method).join(','), first.path), callee = strip(call.expression) as ts.PropertyAccessExpression;
+    return name ? [{ call, start: nameOf(callee.expression) ? call : callee.name, name, body: first.inline[0].body! }] : [];
+  });
+
+  const routeWire = (r: Route, prefix: string, on: string[]): Wire[] => {
+    const name = routeName(r.method, prefix + r.path), spots = [r.by, ...r.inline.slice(0, 1)].map(spotOf); // what runs before a named handler counts too
+    return name ? [...new Map(spots.map((s) => [s.id, s])).values()].map(({ id, line }) => ({ role: 'route', name, from: id, line, on: [r.at, ...on] })) : [];
+  };
   /** What a mounted router answers. It is told by the file that mounts it, which imports it and so is read again when it changes. */
   const under = (m: Mount, prefix: string, on: string[]): Wire[] => {
     const sf = m.router.declarations?.[0]?.getSourceFile();
@@ -365,7 +400,8 @@ export function wiring({ checker, declare, symbolAt, targets }: Compiler): (path
       said = event && ts.isNewExpression(event) && /^(Custom)?Event$/.test(event.expression.getText()) ? event.arguments?.[0] : undefined;
     } else if (/^(on|once|addListener|prependListener|addEventListener)$/.test(verb)) {
       role = 'listen';
-      spot = rest.map((a) => handler(a)).findLast(Boolean);
+      const by = rest.map((a) => handler(a)).findLast(Boolean);
+      spot = by && spotOf(by);
     } else if (verb !== 'emit') return [];
     const name = spot && literal(said);
     if (!name) return [];
@@ -373,7 +409,7 @@ export function wiring({ checker, declare, symbolAt, targets }: Compiler): (path
     return [{ role, name, from: spot!.id, line: spot!.line, ...(on.length && { on }) }];
   };
 
-  return (path, sf) => {
+  const wiresIn = (path: string, sf: ts.SourceFile) => {
     const { routes, mounts } = scan(sf);
     const found = [...nextRoutes(path, sf), ...routes.flatMap((r) => routeWire(r, '', [])),
       // A test that mounts a router somewhere else does not move it.
@@ -386,4 +422,5 @@ export function wiring({ checker, declare, symbolAt, targets }: Compiler): (path
     });
     return found;
   };
+  return { wiresIn, inlineRoutes };
 }

@@ -341,7 +341,7 @@ export function GraphView({ marks, onClear }: Props) {
           </ul>}
         </div>
         <select aria-label="Show" value={kind} onChange={(e) => setKind(e.target.value as NodeKind | '')}><option value="">Everything</option>{KINDS.map(([k, name]) => <option key={k} value={k}>Files with {name.toLowerCase()}</option>)}</select>
-        {focus && <button onClick={() => { sky.fit = true; setFocus(''); }}>Around {focus.split(/[#/]/).at(-1)} <X /></button>}
+        {focus && <button onClick={() => { sky.fit = true; setFocus(''); }}>Around {focus.includes('#') ? focus.slice(focus.indexOf('#') + 1) : focus.split('/').at(-1)} <X /></button>}
         {!focus && open.length > 0 && !marks && <button onClick={() => setOpen([])}>Close {plural(open.length, 'file')} <X /></button>}
         {marks && <button className="marked" aria-label={`Stop marking ${marks.title}`} onClick={() => { onClear(); setOpen([]); }}>What {marks.title} <i data-mark="changed" /> changes and <i data-mark="affected" /> reaches <X /></button>}
       </div>

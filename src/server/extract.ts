@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { posix } from 'node:path';
 import { Project, ts } from 'ts-morph';
 import type { EdgeKind, GraphEdge, GraphNode, NodeKind, Wire } from '../shared/graph.ts';
-import { join, wiring } from './wires.ts';
+import { join, wiring, type InlineRoute } from './wires.ts';
 
 /** What an earlier run stored about a file, to see what has to be read again. */
 export type Known = { hash: string; deps: string; global: boolean; wires: Wire[] };
@@ -96,7 +96,7 @@ export function extract({ repo, commit, known }: Input, onProgress: (p: Progress
   type Declared = { nodes: Map<string, GraphNode>; owner: Map<ts.Node, string> };
   const declared = new Map<ts.SourceFile, Declared | null>();
   const declare = (sf: ts.SourceFile): Declared | null => {
-    if (!declared.has(sf)) { const path = sf.fileName.slice(1); declared.set(sf, indexed.has(path) ? declarations(sf, path, isRunner) : null); }
+    if (!declared.has(sf)) { const path = sf.fileName.slice(1); declared.set(sf, indexed.has(path) ? declarations(sf, path, isRunner, inlineRoutes(sf)) : null); }
     return declared.get(sf)!;
   };
 
@@ -123,7 +123,7 @@ export function extract({ repo, commit, known }: Input, onProgress: (p: Progress
     return [...found.values()];
   };
 
-  const wiresIn = wiring({ checker, declare, symbolAt, targets });
+  const { wiresIn, inlineRoutes } = wiring({ checker, declare, symbolAt, targets });
 
   // --- how it connects ---
 
@@ -338,7 +338,7 @@ function exportOf(n: ts.Node): { name: string; value: ts.Expression } | undefine
 }
 
 /** The name that stands for the real thing, if this declaration only hands it out: `exports.a = b` or `module.exports = { a: b }`. */
-function handedOut(d: ts.Node): ts.Identifier | undefined {
+export function handedOut(d: ts.Node): ts.Identifier | undefined {
   if (ts.isSourceFile(d) || !isJs(d.getSourceFile().fileName)) return;
   const inExports = ts.isObjectLiteralExpression(d.parent) && ts.isBinaryExpression(d.parent.parent) && exportOf(d.parent.parent);
   if (ts.isShorthandPropertyAssignment(d)) return inExports ? d.name : undefined;
@@ -348,7 +348,7 @@ function handedOut(d: ts.Node): ts.Identifier | undefined {
 }
 
 /** Finds the nodes of one file, and which syntax belongs to which node. */
-function declarations(sf: ts.SourceFile, path: string, isRunner: (name: ts.Identifier) => boolean) {
+function declarations(sf: ts.SourceFile, path: string, isRunner: (name: ts.Identifier) => boolean, routes: InlineRoute[]) {
   const nodes = new Map<string, GraphNode>();
   const owner = new Map<ts.Node, string>();
   nodes.set(path, { id: path, file: path, kind: 'file', name: posix.basename(path), line: 1, endLine: lineOf(sf, sf.end), signature: '', doc: '', exported: true });
@@ -453,5 +453,15 @@ function declarations(sf: ts.SourceFile, path: string, isRunner: (name: ts.Ident
     ts.forEachChild(n, (c) => findTests(c, group));
   };
   if (/\b(test|it)\b/.test(sf.text)) findTests(sf, '');
+
+  // A handler written in place has no name of its own, so its route is its name. Inside a function or a test it is part of that.
+  for (const { call, start, name, body } of routes) {
+    if (ts.findAncestor(call, (n) => ['function', 'class', 'test'].includes(nodes.get(owner.get(n) ?? '')?.kind ?? ''))) continue;
+    let unique = name;
+    for (let i = 2; nodes.has(`${path}#${unique}`); i++) unique = `${name} (${i})`;
+    const id = `${path}#${unique}`;
+    nodes.set(id, { id, file: path, kind: 'function', name: unique, line: lineOf(sf, start.getStart(sf)), endLine: lineOf(sf, call.end), signature: sf.text.slice(start.getStart(sf), body.getStart(sf)).replace(/\s+/g, ' ').trim().slice(0, 300), doc: '', exported: false });
+    for (const a of call.arguments) owner.set(a, id); // not the call, which holds the ones before it in a chain
+  }
   return { nodes, owner };
 }

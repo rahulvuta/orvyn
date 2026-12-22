@@ -1,4 +1,4 @@
-import { byName, type EdgeKind, type GraphEdge, type GraphNode } from '../shared/graph.ts';
+import { byName, shortName, type EdgeKind, type GraphEdge, type GraphNode } from '../shared/graph.ts';
 import type { Affected, Impact, SymbolChange } from '../shared/impact.ts';
 import { extract, gitText, type FileFacts, type Known } from './extract.ts';
 
@@ -94,8 +94,8 @@ export function predict(o: { repo: string; base: string; target: string; head: s
 
   const own = compare(o.repo, base, head), edited = new Set(own.map((c) => c.id));
   const all = dependents(own, [target, head], edited);
-  const names = new Set(own.filter((c) => c.change !== 'added' && c.kind !== 'test').map((c) => c.name.split('.').at(-1)));
-  const lost = new Map([...landed.values(), ...head.facts.values()].flatMap((f) => f.edges).filter((e) => !e.to && e.kind !== 'imports' && names.has(/([\w$]+)\W*$/.exec(e.text)?.[1])).map((e) => [`${e.file}:${e.line} ${e.text}`, { text: e.text, file: e.file, line: e.line }]));
+  const names = new Set(own.filter((c) => c.change !== 'added' && c.kind !== 'test').map((c) => shortName(c.name)));
+  const lost = new Map([...landed.values(), ...head.facts.values()].flatMap((f) => f.edges).filter((e) => !e.to && e.kind !== 'imports' && names.has(/([\w$]+)\W*$/.exec(e.text)?.[1] ?? '')).map((e) => [`${e.file}:${e.line} ${e.text}`, { text: e.text, file: e.file, line: e.line }]));
 
   const since = compare(o.repo, base, target).filter((c) => c.kind !== 'test' && c.change !== 'added');
   const mine = dependents(since, [head], edited).filter((a) => a.edited);

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { byName, type AgentPack } from '../shared/graph.ts';
+import { byName, shortName, type AgentPack } from '../shared/graph.ts';
 import { isContract, type Alert, type Impact, type SymbolChange } from '../shared/impact.ts';
 import type { Agent, Change } from '../shared/types.ts';
 import { asData } from './data.ts';
@@ -14,7 +14,6 @@ import { changedFiles, target } from './worktrees.ts';
 /** How long evidence waits for the prediction before it goes out without it. */
 const WAIT_MS = 20_000;
 
-const last = (name: string) => name.split('.').at(-1)!;
 const names = (words: string, name: string) => new RegExp(`(?<![\\w$])${name.replace(/[^\w]/g, '\\$&')}(?![\\w$])`).test(words);
 
 const describe = (c: SymbolChange) => c.change === 'removed' ? `${c.name} in ${c.file} was removed. It was:\n${c.before}`
@@ -128,7 +127,7 @@ export class Impacts {
     if (!contract.length || !this.active(agent)) return;
     const own = agent.access === 'write' && agent.worktree && existsSync(agent.worktree) ? await changedFiles(agent.worktree, agent.base) : [];
     // shortcut: finds names as text, since unlanded work is not in the graph. A common name can match by chance; read the worktree with the compiler if that annoys.
-    const uses = contract.flatMap((c) => { const f = own.find((o) => names(o.text, last(c.name))); return f ? [{ c, why: `your unlanded ${f.path} names ${c.name}` }] : []; });
+    const uses = contract.flatMap((c) => { const f = own.find((o) => names(o.text, shortName(c.name))); return f ? [{ c, why: `your unlanded ${f.path} names ${c.name}` }] : []; });
     const touches = contract.flatMap((c) => {
       const a = impact.affected.find((x) => x.via === c.name && x.steps === 1 && !x.edited && (own.some((o) => o.path === x.file) || names(agent.task, x.file)));
       return a && !uses.some((u) => u.c === c) ? [{ c, why: `${a.name} in ${a.file}, which you work on, uses ${c.name}${byName(a.link)}` }] : [];

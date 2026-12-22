@@ -190,9 +190,9 @@ test('a listener leads to what sends the event, unless they are known to be diff
 });
 
 test('an update equals a full rebuild, also when neither end imports the other', () => {
-  const repo = newRepo({ ...shop, ...bus });
+  const repo = newRepo({ ...shop, ...bus, ...inline });
   let { changed: facts, wired } = read(repo);
-  assert.deepEqual(lines(wired), [...shopLinks, ...busLinks].sort());
+  assert.deepEqual(lines(wired), [...shopLinks, ...busLinks, ...inlineLinks].sort());
   const step = (what: string, files: Files) => {
     commit(repo, files);
     const next = read(repo, facts), full = read(repo);
@@ -205,11 +205,18 @@ test('an update equals a full rebuild, also when neither end imports the other',
   assert.deepEqual(step('nothing changed', {}), { reread: [], now: lines(wired) });
   let r = step('a route changes in a file nobody imports', { 'server/app.ts': shop['server/app.ts']!.replace("'/api/users', list", "'/api/people', list") });
   assert.deepEqual(r.reread, ['server/app.ts']);
-  assert(!r.now.some((l) => l.includes('#users requests')));
+  assert(!r.now.some((l) => l.startsWith('web/page.ts#users ')));
   r = step('and back', { 'server/app.ts': shop['server/app.ts']! });
   assert(r.now.includes(shopLinks[4]));
   r = step('a router is mounted elsewhere', { 'server/app.ts': shop['server/app.ts']!.replace('/api/orders', '/orders') });
   assert(!r.now.some((l) => l.includes('server/orders.ts')));
+  r = step('a handler written in place moves to another path', { 'server.js': inline['server.js']!.replace("get('/v1.0/items', (req, res) => {", "get('/v3', (req, res) => {") });
+  assert(r.now.includes('client.js#items requests server.js#GET /v1.0/items GET /v1.0/items'), 'the second of that name is now the only one');
+  r = step('what makes the router changes in another file', { 'made.ts': "import express from 'express';\nexport const thing = express();\n", 'uses.ts': "import { thing } from './made.ts';\nthing.get('/thing', () => 1);\nexport const ask = () => fetch('/thing');\n" });
+  assert(r.now.includes('uses.ts#ask requests uses.ts#GET /thing GET /thing'));
+  r = step('and it is no router any more', { 'made.ts': 'export const thing = new Map<string, unknown>();\n' });
+  assert(r.reread.includes('uses.ts') && !r.now.some((l) => l.startsWith('uses.ts')));
+  assert(!facts['uses.ts'].nodes.some((n) => n.name === 'GET /thing'));
   step('lines move', { 'server/app.ts': shop['server/app.ts']!, 'server/orders.ts': `\n\n${shop['server/orders.ts']}` });
   r = step('the wrapper changes', { 'web/api.ts': shop['web/api.ts']!.replace("'/api'", "'/v2'") });
   assert.deepEqual(r.reread, ['web/api.ts', 'web/page.ts']);
@@ -217,7 +224,7 @@ test('an update equals a full rebuild, also when neither end imports the other',
   step('a handler is renamed and its users do not follow', { 'server/users.ts': shop['server/users.ts']!.replace('list', 'all') });
   step('the router is deleted', { 'server/orders.ts': null });
   step('the sender is deleted', { 'send.ts': null });
-  assert.deepEqual(step('the server is deleted', { 'server/app.ts': null }).now, busLinks.filter((l) => l.includes('bus.ts')));
+  assert.deepEqual(step('the server is deleted', { 'server/app.ts': null }).now, [...busLinks.filter((l) => l.includes('bus.ts')), ...r.now.filter((l) => l.startsWith('client.js'))].sort());
 });
 
 test('a changed handler affects the code that fetches it, in another file', () => {
@@ -228,6 +235,86 @@ test('a changed handler affects the code that fetches it, in another file', () =
   // A route that is taken away is still in the landed code.
   const gone = commit(repo, { 'server/app.ts': shop['server/app.ts']!.replace("  app.get('/api/users', list);\n", ''), 'server/users.ts': shop['server/users.ts']!.replace(/.*\n/, '') });
   assert(predict({ repo, base, target: base, head: gone }).affected.some((a) => a.name === 'users'));
+});
+
+const inline: Files = {
+  'server.js': `const express = require('express');
+const ctrl = require('./ctrl.js');
+const { helper } = require('./helper.js');
+const app = express();
+const FEE = 5;
+app.get('/v1.0/users', ctrl.list);
+app.get('/v1.0/items', (req, res) => {
+  res.json(helper());
+});
+app.post('/v1.0/items', (req, res, next) => next(), ctrl.wrap(async (req, res) => {
+  res.json(FEE);
+}));
+app.get('/v1.0/items', (req, res) => res.json(2));
+app.route({ method: ['PUT', 'PATCH'], url: '/v1.0/both/:id', handler(req, res) { res.json(3); } });
+app.get('/named', (req, res, next) => { next(); }, ctrl.list);
+app.get('/files/a.json', (req, res) => res.json(4));
+module.exports = function (extra) { extra.get('/kept', () => 1); extra.app.get('/kept', () => 1); };
+`,
+  'ctrl.js': 'exports.list = (req, res) => { res.json([]); };\nexports.wrap = (fn) => fn;\n',
+  'helper.js': 'exports.helper = () => 1;\n',
+  'hono.ts': `import { Hono } from 'hono';
+export const chain = new Hono()
+  .get('/one', (c) => c.text('1'))
+  .get('/two', (c) => c.text('2'));
+`,
+  'client.js': `export const users = () => fetch('/v1.0/users');
+export const items = () => fetch('/v1.0/items');
+export const add = () => fetch('/v1.0/items', { method: 'POST' });
+export const both = (id) => fetch('/v1.0/both/' + id, { method: 'PATCH' });
+export const named = () => fetch('/named');
+export const kept = () => fetch('/kept');
+export const file = () => fetch('/files/a.json');
+export const one = () => fetch('/one');
+export const two = () => fetch('/two');
+`,
+};
+const inlineLinks = [
+  'client.js#add requests server.js#POST /v1.0/items POST /v1.0/items', 'client.js#both requests server.js#PUT,PATCH /v1.0/both/:param PATCH /v1.0/both/:param',
+  'client.js#file requests server.js#GET /files/a.json GET /files/a.json', 'client.js#items requests server.js#GET /v1.0/items (2) GET /v1.0/items', 'client.js#items requests server.js#GET /v1.0/items GET /v1.0/items',
+  'client.js#kept requests server.js#default GET /kept', 'client.js#named requests ctrl.js#list GET /named', 'client.js#named requests server.js#GET /named GET /named',
+  'client.js#one requests hono.ts#GET /one GET /one', 'client.js#two requests hono.ts#GET /two GET /two', 'client.js#users requests ctrl.js#list GET /v1.0/users',
+];
+
+test('a handler written in place is a node of its own, named by its route', () => {
+  const { changed, wired } = read(newRepo(inline));
+  assert.deepEqual(lines(wired), inlineLinks);
+  assert.deepEqual(changed['server.js'].nodes.slice(1).map((n) => [n.kind, n.name, n.line, n.endLine, n.signature, n.exported]), [
+    ['function', 'default', 17, 17, 'module.exports = function (extra)', true],
+    ['function', 'GET /v1.0/items', 7, 9, "app.get('/v1.0/items', (req, res) =>", false],
+    ['function', 'POST /v1.0/items', 10, 12, "app.post('/v1.0/items', (req, res, next) =>", false],
+    ['function', 'GET /v1.0/items (2)', 13, 13, "app.get('/v1.0/items', (req, res) =>", false],
+    ['function', 'PUT,PATCH /v1.0/both/:param', 14, 14, "app.route({ method: ['PUT', 'PATCH'], url: '/v1.0/both/:id', handler(req, res)", false],
+    ['function', 'GET /named', 15, 15, "app.get('/named', (req, res, next) =>", false],
+    ['function', 'GET /files/a.json', 16, 16, "app.get('/files/a.json', (req, res) =>", false],
+  ]);
+  assert.deepEqual(changed['hono.ts'].nodes.slice(2).map((n) => [n.name, n.line, n.endLine, n.signature]), [['GET /two', 4, 4, "get('/two', (c) =>"], ['GET /one', 3, 3, "get('/one', (c) =>"]]);
+  assert.deepEqual(changed['server.js'].edges.filter((e) => e.kind !== 'imports' && e.to).map((e) => `${e.from} ${e.kind} ${e.to}`), [
+    'server.js uses ctrl.js#list', 'server.js#GET /v1.0/items calls helper.js#helper', 'server.js#POST /v1.0/items calls ctrl.js#wrap', 'server.js#GET /named uses ctrl.js#list',
+  ]);
+});
+
+test('an edited handler reaches only what requests it, and a moved route is a removed one', () => {
+  const repo = newRepo(inline), base = git(repo, 'rev-parse', 'HEAD').trim();
+  const reach = (file: string, from: string, to: string) => {
+    git(repo, 'reset', '-q', '--hard', base);
+    assert(inline[file]!.includes(from));
+    const p = predict({ repo, base, target: base, head: commit(repo, { [file]: inline[file]!.replace(from, to) }) });
+    return [p.changes.map((c) => `${c.change} ${c.name}`), p.affected.map((a) => a.name), p.uncertain];
+  };
+  assert.deepEqual(reach('server.js', 'res.json(helper())', 'res.json([helper()])'), [['body GET /v1.0/items'], ['items'], []]);
+  assert.deepEqual(reach('server.js', 'res.json(4)', 'res.json(5)'), [['body GET /files/a.json'], ['file'], []], '"json" is not the name of a method that changed');
+  assert.deepEqual(reach('server.js', 'next(); }', 'next(1); }'), [['body GET /named'], ['named'], []]);
+  assert.deepEqual(reach('server.js', 'FEE = 5', 'FEE = 6'), [['body POST /v1.0/items'], ['add'], []]);
+  assert.deepEqual(reach('server.js', "app.post('/v1.0/items'", "app.post('/v2/items'"), [['removed POST /v1.0/items', 'added POST /v2/items'], ['add'], []]);
+  assert.deepEqual(reach('server.js', "['PUT', 'PATCH']", "'PUT'"), [['removed PUT,PATCH /v1.0/both/:param', 'added PUT /v1.0/both/:param'], ['both'], []]);
+  assert.deepEqual(reach('helper.js', '() => 1', '() => 2'), [['body helper'], ['GET /v1.0/items', 'items'], []]);
+  assert.deepEqual(reach('hono.ts', "text('1')", "text('one')")[1], ['one']);
 });
 
 test('the stored graph follows a route, and agents are told that the link is by name', async (t) => {
@@ -248,6 +335,14 @@ test('the stored graph follows a route, and agents are told that the link is by 
   assert.match(await tools.query_graph.run(agent, { id: 'list' }) as string, /<- requests web\/page\.ts#users at web\/page\.ts:3 \(by route name\)/);
   const reasons = (await getContext({ graph, db }, { task: 'x', scope: ['server/users.ts'] })).items.map((i) => `${i.name}: ${i.reason}`);
   assert(reasons.includes('users: Requests list (by route name)'), reasons.join('\n'));
+
+  commit(repo, { 'v.ts': "import express from 'express';\nconst app = express();\napp.get('/v1.0/x', () => 1);\nexport const ask = () => fetch('/v1.0/x');\n" });
+  await graph.refresh();
+  for (const id of ['v.ts#GET /v1.0/x', 'GET /v1.0/x']) assert.match(await tools.query_graph.run(agent, { id }) as string, /function v\.ts#GET \/v1\.0\/x \(v\.ts:3\)\n\napp\.get[^]*<- requests v\.ts#ask at v\.ts:4/);
+  assert.deepEqual(graph.view({ open: ['v.ts'], files: true }).edges.filter((e) => e.from.startsWith('v.ts')), [{ from: 'v.ts#ask', to: 'v.ts#GET /v1.0/x', kinds: ['requests'], count: 1 }]);
+  assert.deepEqual(graph.view({ open: [], focus: 'v.ts#GET /v1.0/x' }).nodes.map((n) => n.name), ['GET /v1.0/x', 'ask']);
+  commit(repo, { 'v.ts': null });
+  await graph.refresh();
 
   commit(repo, { 'server/app.ts': shop['server/app.ts']!.replace("'/api/users', list", "'/api/people', list") });
   await graph.refresh();

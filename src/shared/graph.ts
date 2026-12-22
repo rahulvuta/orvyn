@@ -12,8 +12,11 @@ export type Wire = { role: 'route' | 'request' | 'emit' | 'listen'; name: string
 /** Said wherever such a link is listed, since it is likely but not proven. */
 export const byName = (kind: EdgeKind | undefined) => (kind === 'requests' ? ' (by route name)' : kind === 'listens' ? ' (by event name)' : '');
 
+/** `total` for the method `Cart.total`. A route such as `GET /v1.0/x` has no shorter name. */
+export const shortName = (name: string) => (/[\s/]/.test(name) ? name : name.split('.').at(-1)!);
+
 export type GraphNode = {
-  /** `path` for a file, `path#name` for what it declares. Methods are functions named `Class.method`. */
+  /** `path` for a file, `path#name` for what it declares. Methods are functions named `Class.method`, and handlers written in place are named by their route, `GET /users/:param`. */
   id: string;
   file: string;
   kind: NodeKind;
