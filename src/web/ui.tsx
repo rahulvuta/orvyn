@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type CSSProperties, type ReactNode } from 'react';
 import { FolderGit2, SlidersHorizontal, Palette, ShieldCheck, Plug } from 'lucide-react';
 import type { Provider, ProviderInfo, Project } from '../shared/types.ts';
 import { get } from './api.ts';
 import { OpenProject, useAction } from './panels.tsx';
 import { Alerts } from './notify.tsx';
+import { Brand } from './brand.tsx';
 
 /** Three wires that close into an O: chat, review and subagent. They turn while an agent works. */
 export function Ring({ busy = false, size = 24 }: { busy?: boolean; size?: number }) {
@@ -34,20 +35,16 @@ export function ago(at: number) {
 }
 export function Mark({ provider }: { provider: Provider }) {
   return (
-    <span className={'mark-icon ' + provider} aria-label={provider}>
-      {provider === 'claude' ? (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-          {Array.from({ length: 12 }, (_, i) => (
-            <path key={i} d="M12 12 L12 2" transform={'rotate(' + i * 30 + ' 12 12)'} />
-          ))}
-        </svg>
-      ) : (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.55">
-          {Array.from({ length: 6 }, (_, i) => (
-            <path key={i} d="M9 13.7V6.5C9 1.2 17.2.6 18.4 6" transform={'rotate(' + i * 60 + ' 12 12)'} />
-          ))}
-        </svg>
-      )}
+    <span className={'mark-icon ' + provider} role="img" aria-label={provider}>
+      <Brand name={provider} />
+    </span>
+  );
+}
+/** An icon on a tile of one hue. */
+export function Tile({ hue, children }: { hue: string; children: ReactNode }) {
+  return (
+    <span className="icon-tile" style={{ '--hue': hue } as CSSProperties}>
+      {children}
     </span>
   );
 }

@@ -1,4 +1,3 @@
-import { Server as ServerIcon, ShieldCheck, Plus } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { ListedServer, OutsideTool } from '../shared/outside.ts';
 import type { Role } from '../shared/types.ts';
@@ -17,65 +16,6 @@ export const Reach = ({ server: s }: { server: Pick<ListedServer, 'command' | 'a
 
 const EMPTY = { name: '', kind: 'command', command: '', args: '', url: '', key: '' };
 
-export function OutsidePanel({ roles, onClose }: { roles: Role[]; onClose(): void }) {
-  const [servers, setServers] = useState<ListedServer[] | null>(null);
-  const [adding, setAdding] = useState(false);
-  const { run, error } = useAction();
-  const load = () => run(async () => setServers(await get('servers')));
-  useEffect(() => {
-    void load();
-  }, []);
-  const [selected, select] = useState('');
-  const current = servers?.find((s) => s.id === selected) ?? servers?.[0];
-  if (adding)
-    return (
-      <section className="surface column narrow">
-        <Add
-          onClose={() => {
-            setAdding(false);
-            void load();
-          }}
-        />
-      </section>
-    );
-  return (
-    <>
-      <section className="side scroll">
-        <button className="primary" onClick={() => setAdding(true)}>
-          <Plus />
-          Add a server
-        </button>
-        {error}
-        {servers?.map((s) => (
-          <button key={s.id} className="pick" aria-pressed={current === s} onClick={() => select(s.id)}>
-            <ServerIcon />
-            {s.name}
-          </button>
-        ))}
-      </section>
-      <section className="surface scroll grow">
-        {current ? (
-          <Server key={current.id} server={current} roles={roles.filter((r) => r.servers.includes(current.id))} onRemoved={load} />
-        ) : (
-          <div className="placeholder">
-            <ServerIcon />
-            {servers ? 'No servers configured' : 'Loading servers…'}
-          </div>
-        )}
-      </section>
-      <section className="scroll context">
-        <h3 className="row">
-          <ShieldCheck />
-          Tool permissions
-        </h3>
-        <p>Roles grant access to individual servers. Each tool call requires your approval, including calls from read-only agents.</p>
-        <button onClick={onClose}>Manage roles</button>
-        <p className="muted">Orvyn only starts servers you add here. Claude Code and Codex settings stay separate.</p>
-      </section>
-    </>
-  );
-}
-
 const Key = ({ server: s }: { server: ListedServer }) =>
   s.key ? (
     <p className={s.keyMissing ? 'error' : 'muted'}>
@@ -84,7 +24,7 @@ const Key = ({ server: s }: { server: ListedServer }) =>
     </p>
   ) : null;
 
-function Server({ server: s, roles, onRemoved }: { server: ListedServer; roles: Role[]; onRemoved(): void }) {
+export function Server({ server: s, roles, onRemoved }: { server: ListedServer; roles: Role[]; onRemoved(): void }) {
   const [tools, setTools] = useState<OutsideTool[] | null>(null);
   const { busy, run, error } = useAction();
   return (
@@ -147,7 +87,7 @@ function Server({ server: s, roles, onRemoved }: { server: ListedServer; roles: 
   );
 }
 
-function Add({ onClose }: { onClose(): void }) {
+export function Add({ onClose }: { onClose(): void }) {
   const [d, setD] = useState(EMPTY);
   const [review, setReview] = useState<ListedServer | null>(null);
   const { busy, run, error } = useAction();

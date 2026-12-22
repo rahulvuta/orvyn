@@ -14,6 +14,10 @@ export async function git(cwd: string, args: string[], env: Record<string, strin
   return stdout;
 }
 
+/** A diff with headers the page can parse, whatever the user's git settings say. */
+export const diffText = (cwd: string, args: string[], env: Record<string, string> = {}) =>
+  git(cwd, ['-c', 'core.quotePath=false', 'diff', '--no-ext-diff', '--no-textconv', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', ...args], env);
+
 export async function repoRoot(path: string) {
   if (!isAbsolute(path) || !existsSync(path)) throw new Error('Enter the full path of a folder that exists.');
   const root = await git(path, ['rev-parse', '--show-toplevel']).catch(() => { throw new Error('That folder is not a Git repository.'); });
@@ -39,7 +43,7 @@ export async function diff(worktree: string, base: string) {
   try {
     await git(worktree, ['read-tree', base], env);
     await git(worktree, ['add', '-A'], env);
-    return await git(worktree, ['diff', '--cached', '--no-ext-diff', '--no-textconv', base], env);
+    return await diffText(worktree, ['--cached', base], env);
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
 

@@ -1,6 +1,6 @@
 import { usePast, PastRecords } from './recovery.tsx';
 import { Sessions, useLibrary, keyOf } from './sessions.tsx';
-import { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, type CSSProperties } from 'react';
 import { flushSync } from 'react-dom';
 import {
   Waypoints,
@@ -20,22 +20,22 @@ import {
   ArrowLeft,
 } from 'lucide-react';
 import { Canvas } from './canvas.tsx';
-import { Logo, moves, Ring, Settings, defaults, useSaved } from './ui.tsx';
+import { Logo, moves, Ring, Settings, defaults, Tile, useSaved } from './ui.tsx';
 import { Tasks } from './tasks.tsx';
-import { changeLabel } from './merge.tsx';
 import type { Agent, Approval } from '../shared/types.ts';
 import { ActivityPanel } from './activity.tsx';
 import { post, useOrvyn } from './api.ts';
 import { GitHubPanel } from './github.tsx';
+import { haltedAgents, Inbox as ApprovalInbox } from './inbox.tsx';
+import { Integrations } from './integrations.tsx';
 import { GraphView } from './graph.tsx';
 import type { Marks } from './impact.tsx';
-import { ChangePanel, LandCard, MergeLine } from './merge.tsx';
+import { ChangesPage, Commits, MergeLine } from './merge.tsx';
 
 import type { News } from './news.ts';
-import { needsYou, PlanCards, PlanPanel } from './plans.tsx';
-import { Alerts, notify } from './notify.tsx';
-import { ApprovalCard, Inspector, NewAgent, OpenProject } from './panels.tsx';
-import { ReviewCard } from './review.tsx';
+import { needsYou, PlanPanel } from './plans.tsx';
+import { notify } from './notify.tsx';
+import { Inspector, NewAgent, OpenProject } from './panels.tsx';
 import { RolesPanel } from './roles.tsx';
 import { UsagePanel } from './usage.tsx';
 
@@ -64,18 +64,19 @@ export function label(a: Agent, approvals: Approval[]): Label {
   }
 }
 
+/** Key, name, icon and the hue that marks the page. */
 const menu = [
-  ['canvas', 'Canvas', Waypoints],
-  ['sessions', 'Sessions', MessagesSquare],
-  ['tasks', 'Tasks', SquareKanban],
-  ['graph', 'Knowledge graph', Share2],
-  ['git', 'Changes', GitMerge],
-  ['inbox', 'Approvals', Inbox],
-  ['roles', 'Agent library', Bot],
-  ['mcp', 'Integrations', Plug],
-  ['usage', 'Usage', Gauge],
-  ['activity', 'Activity', History],
-  ['settings', 'Settings', Gear],
+  ['canvas', 'Canvas', Waypoints, '#5aa2ff'],
+  ['sessions', 'Sessions', MessagesSquare, '#3ecfc0'],
+  ['tasks', 'Tasks', SquareKanban, '#a78bfa'],
+  ['graph', 'Knowledge graph', Share2, '#ec7fd0'],
+  ['git', 'Integration queue', GitMerge, '#ff9a4d'],
+  ['inbox', 'Approvals', Inbox, '#ffc857'],
+  ['roles', 'Agent library', Bot, '#ff8b9c'],
+  ['mcp', 'Integrations', Plug, '#4fd08a'],
+  ['usage', 'Usage', Gauge, '#8b9bff'],
+  ['activity', 'Activity', History, '#a8d65c'],
+  ['settings', 'Settings', Gear, '#aeb3bc'],
 ] as const;
 type Page = (typeof menu)[number][0] | 'project' | 'github' | 'plan' | 'new';
 /** Which menu entry a page belongs to. */
@@ -103,7 +104,6 @@ export function App() {
   const [notice, setNotice] = useState('');
   const [marks, setMarks] = useState<Marks | null>(null);
   const [template, copy] = useState<number>();
-  const [filter, filterBy] = useState('All');
   // The marker in the menu slides to the page you are on.
   const rail = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -133,7 +133,6 @@ export function App() {
       setSearch(null);
       copy(undefined);
       setRoute({ show, id, role });
-      filterBy('All');
     };
     if (show === route.show) return update();
     // The card you open grows into its page.
@@ -209,23 +208,23 @@ export function App() {
   const ready = state.changes.filter((c) => c.state === 'awaiting');
   const stuck = state.changes.filter((c) => c.state === 'submitted' && c.review === 'stuck');
   const asking = plans.filter(needsYou);
-  // A reviewer that stopped is already named on the card of its review.
-  const blocked = agents.filter(
-    (a) =>
-      a.status === 'blocked' &&
-      !stuck.some((c) => c.detail.startsWith(`${a.name} `)) &&
-      !asking.some((p) => p.tasks.some((t) => t.agentId === a.id && t.state === 'blocked')),
-  );
-  const paused = agents.filter((a) => a.status === 'waiting' && a.activity.startsWith('Interrupted after')); // by Orvyn's step limit, not by the user
-  const needs = approvals.length + ready.length + stuck.length + blocked.length + paused.length + asking.length;
+  const halted = haltedAgents(state);
+  const needs = approvals.length + ready.length + stuck.length + halted.length + asking.length;
   const active = section(show);
-  const title = { new: 'New agent', plan: 'Plan', github: 'GitHub', project: 'Repository' }[show as string] ?? menu[place(active)][1];
+  const [, name, Symbol, hue] = menu[place(active)];
+  const title =
+    { new: 'New agent', plan: 'Plan', github: 'GitHub', project: 'Repository', inbox: 'Approval inbox' }[show as string] ?? name;
+  const about = {
+    tasks: 'Plan and track work across agents.',
+    git: 'Changes are tested together before anything lands.',
+    mcp: 'The agents, code hosting and tools Orvyn works with.',
+    usage: 'Plan limits and token use for this project.',
+  }[show as string];
   const p = plans.find((p) => p.id === id);
   const hasHistory = ['activity', 'git', 'tasks', 'mcp'].includes(show) && id !== 'approval';
   const empty = show === 'git' ? !changes.length : show === 'tasks' ? !plans.length : show === 'activity' && !agents.length;
   const history = hasHistory && (historical ?? empty);
   const choices = changes.toReversed();
-  const c = id === undefined ? choices[0] : choices.find((c) => c.id === id);
   const commands: [string, () => void][] = [
     ...menu.map(([key, name]): [string, () => void] => [name, () => go(key)]),
     ['New agent', () => add()],
@@ -250,57 +249,11 @@ export function App() {
     />
   );
   const lead = agents.find((a) => a.id === p?.agentId);
-  const tasks = [...blocked, ...paused];
   const done = () => {
     home();
     setMarks(null);
     reload();
   };
-  const pending = [
-    ...approvals.map((item) => ({
-      group: 'Permissions',
-      name: item.action,
-      agent: item.agentId,
-      key: item.id,
-      body: <ApprovalCard approval={item} agent={agents.find((x) => x.id === item.agentId)} />,
-    })),
-    ...asking.map((item) => ({
-      group: 'Plans',
-      name: item.goal,
-      agent: item.agentId,
-      key: 'p' + item.id,
-      body: <PlanCards plans={[item]} agents={agents} onOpen={plan} />,
-    })),
-    ...[...stuck, ...ready].map((item) => ({
-      group: 'Git',
-      name: item.summary,
-      agent: item.agentId,
-      key: 'c' + item.id,
-      body:
-        item.state === 'awaiting' ? (
-          <LandCard change={item} onOpen={() => git(item.id)} />
-        ) : (
-          <ReviewCard change={item} onOpen={() => git(item.id)} />
-        ),
-    })),
-    ...tasks.map((item) => ({
-      group: 'Agents',
-      name: item.name,
-      agent: item.id,
-      key: 'a' + item.id,
-      body: (
-        <article className="tile">
-          <strong>
-            {item.name} {item.status === 'blocked' ? 'is blocked' : 'is paused'}
-          </strong>
-          <p className="muted">{item.activity}</p>
-          <button onClick={() => focus(item.id)}>Open conversation</button>
-        </article>
-      ),
-    })),
-  ].filter((r) => filter === 'All' || r.group === filter);
-  const request = pending.find((r) => r.key === id) ?? pending[0];
-  const actor = agents.find((a) => a.id === request?.agent);
   const working = agents.some((a) => a.status === 'running');
   return (
     <div className="app" data-motion={prefs.motion} data-compact={prefs.compact}>
@@ -336,9 +289,15 @@ export function App() {
       <div className="split">
         <nav aria-label="Pages">
           <div className="rail" ref={rail}>
-            <i className="here" />
-            {menu.map(([page, name, Symbol]) => (
-              <button key={page} aria-label={name} aria-current={page === active ? 'page' : undefined} onClick={() => go(page)}>
+            <i className="here" style={{ '--hue': hue } as CSSProperties} />
+            {menu.map(([page, name, Symbol, hue]) => (
+              <button
+                key={page}
+                style={{ '--hue': hue } as CSSProperties}
+                aria-label={name}
+                aria-current={page === active ? 'page' : undefined}
+                onClick={() => go(page)}
+              >
                 <Symbol />
                 <span>{name}</span>
                 {page === 'inbox' && needs > 0 && <b>{needs}</b>}
@@ -362,12 +321,19 @@ export function App() {
                   <ArrowLeft />
                 </button>
               )}
-              <h1>{title}</h1>
+              <Tile hue={hue}>
+                <Symbol />
+              </Tile>
+              <div className="titles">
+                <h1>{title}</h1>
+                {about && <small>{about}</small>}
+              </div>
+              {show === 'inbox' && needs > 0 && <span className="pending">{needs} pending</span>}
               <span className="grow" />
               {hasHistory && (
                 <div className="views">
                   <button aria-pressed={!history} onClick={() => chooseHistory(false)}>
-                    {show === 'git' ? 'Queue' : show === 'mcp' ? 'Servers' : 'Orvyn'}
+                    {show === 'git' ? 'Queue' : show === 'mcp' ? 'Connections' : 'Orvyn'}
                   </button>
                   <button aria-pressed={history} onClick={() => chooseHistory(true)}>
                     {show === 'git' ? 'Commits' : 'History'}
@@ -375,7 +341,7 @@ export function App() {
                 </div>
               )}
               {active === 'git' && (
-                <button onClick={() => go(show === 'github' ? 'git' : 'github')}>{show === 'github' ? 'Changes' : 'GitHub'}</button>
+                <button onClick={() => go(show === 'github' ? 'git' : 'github')}>{show === 'github' ? 'Queue' : 'GitHub'}</button>
               )}
               {show === 'tasks' && (
                 <>
@@ -464,93 +430,36 @@ export function App() {
                   </>
                 )}
                 {show === 'inbox' && (
-                  <>
-                    <section className="scroll side">
-                      <select aria-label="Filter requests" value={filter} onChange={(e) => filterBy(e.target.value)}>
-                        {['All', 'Permissions', 'Plans', 'Git', 'Agents'].map((g) => (
-                          <option key={g}>{g}</option>
-                        ))}
-                      </select>
-                      {pending.map((r) => (
-                        <button className="pick" key={r.key} aria-pressed={request === r} onClick={() => setRoute({ show, id: r.key })}>
-                          <span>
-                            <small>{r.group}</small>
-                            {r.name.slice(0, 100)}
-                          </span>
-                        </button>
-                      ))}
-                    </section>
-                    <section className="surface scroll grow">
-                      {request ? (
-                        <div className="request" key={request.key}>
-                          {request.body}
-                        </div>
-                      ) : (
-                        <div className="placeholder">
-                          <Ring size={56} />
-                          Nothing is waiting for you.
-                        </div>
-                      )}
-                    </section>
-                    <section className="scroll context">
-                      {actor && (
-                        <>
-                          <h2>{actor.name}</h2>
-                          <p>{actor.task}</p>
-                          <small>{actor.branch}</small>
-                          <button onClick={() => focus(actor.id)}>Open conversation</button>
-                        </>
-                      )}
-                      <button onClick={() => go('activity', 'approval')}>Decision history</button>
-                      <Alerts />
-                    </section>
-                  </>
+                  <ApprovalInbox
+                    state={state}
+                    selected={id === undefined ? undefined : String(id)}
+                    select={(key) => setRoute({ show, id: key })}
+                    focus={focus}
+                    plan={plan}
+                    git={git}
+                    history={() => go('activity', 'approval')}
+                    tasks={() => go('tasks')}
+                  />
                 )}
                 {show === 'git' && (
-                  <>
-                    <section className="side scroll">
-                      {choices.map((x) => (
-                        <button className="pick" key={x.id} aria-pressed={x === c} onClick={() => git(x.id)}>
-                          <span className="grow">
-                            <strong>{x.summary}</strong>
-                            <small>
-                              #{x.id} by {agents.find((a) => a.id === x.agentId)?.name}
-                            </small>
-                          </span>
-                          <span className="status" data-tone={changeLabel(x).tone}>
-                            {changeLabel(x).text}
-                          </span>
-                        </button>
-                      ))}
-                    </section>
-                    <section className="surface column grow">
-                      {c ? (
-                        <ChangePanel
-                          focus={focus}
-                          key={c.id}
-                          change={c}
-                          agent={agents.find((a) => a.id === c.agentId)}
-                          agents={agents}
-                          onShow={(m) => {
-                            setMarks(m);
-                            go('graph');
-                          }}
-                        />
-                      ) : (
-                        <div className="placeholder">
-                          <Ring size={56} />
-                          {id ? 'This change is no longer here.' : 'Nothing has been handed in yet.'}
-                          <button onClick={() => go('sessions')}>Open sessions</button>
-                        </div>
-                      )}
-                    </section>
-                  </>
+                  <ChangesPage
+                    state={state}
+                    id={typeof id === 'number' ? id : undefined}
+                    select={git}
+                    focus={focus}
+                    onShow={(m) => {
+                      setMarks(m);
+                      go('graph');
+                    }}
+                  />
                 )}
-                {(show === 'roles' || show === 'mcp') && (
-                  <RolesPanel
-                    hub={show === 'mcp'}
-                    onHub={() => go(show === 'roles' ? 'mcp' : 'roles')}
-                    start={(role) => go('new', undefined, role)}
+                {show === 'roles' && <RolesPanel start={(role) => go('new', undefined, role)} />}
+                {show === 'mcp' && (
+                  <Integrations
+                    project={project}
+                    onRepository={() => go('project')}
+                    onRoles={() => go('roles')}
+                    start={() => add()}
                   />
                 )}
                 {show === 'github' && (
@@ -576,7 +485,12 @@ export function App() {
                 )}
               </div>
             )}
-            {show === 'git' && !history && <MergeLine state={state} onOpen={git} onSettings={() => go('project')} />}
+            {show === 'git' && !history && (
+              <div className="queue-foot">
+                <MergeLine state={state} onOpen={git} onSettings={() => go('project')} />
+                <Commits commits={past.commits} all={() => chooseHistory(true)} />
+              </div>
+            )}
           </main>
         )}
       </div>

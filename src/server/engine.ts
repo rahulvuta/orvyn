@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Agent, Approval, Change, Link, LiveMessage, LogEvent, Project, Provider, Role, State, Status, Usage } from '../shared/types.ts';
+import { MAX_RUNNING } from '../shared/types.ts';
 import type { Adapter, AgentEvent, Ask, OpenOptions, Session } from './adapters/adapter.ts';
 import type { Plan } from '../shared/plan.ts';
 import { asData } from './data.ts';
@@ -63,7 +64,7 @@ export class Engine {
   private maxRunning: number;
 
   constructor(o: { db: DatabaseSync; home: string; adapters: Record<Provider, Adapter>; maxRunning?: number }) {
-    this.db = o.db; this.home = o.home; this.adapters = o.adapters; this.maxRunning = o.maxRunning ?? 4;
+    this.db = o.db; this.home = o.home; this.adapters = o.adapters; this.maxRunning = o.maxRunning ?? MAX_RUNNING;
     this.recover();
   }
 

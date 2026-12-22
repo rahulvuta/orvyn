@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type { ListedServer } from '../shared/outside.ts';
 import type { Provider, ProviderInfo, Role } from '../shared/types.ts';
 import { get, post } from './api.ts';
-import { OutsidePanel, Reach } from './outside.tsx';
+import { Reach } from './outside.tsx';
 import { NAMES, useAction } from './panels.tsx';
 import { Mark } from './ui.tsx';
 import { Eye, PencilLine, Plus, Wrench } from 'lucide-react';
@@ -20,7 +20,7 @@ const BLANK: Draft = {
   servers: [],
 };
 
-export function RolesPanel({ hub, onHub, start }: { hub: boolean; onHub(): void; start(id: string): void }) {
+export function RolesPanel({ start }: { start(id: string): void }) {
   const [roles, setRoles] = useState<Role[]>([]);
   const [reviewer, setReviewer] = useState<string | null>(null);
   const [tools, setTools] = useState<ToolInfo[]>([]);
@@ -42,13 +42,6 @@ export function RolesPanel({ hub, onHub, start }: { hub: boolean; onHub(): void;
   useEffect(() => {
     void run(load);
   }, []);
-  if (hub)
-    return (
-      <>
-        {error}
-        <OutsidePanel roles={roles} onClose={onHub} />
-      </>
-    );
   if (draft)
     return (
       <Editor

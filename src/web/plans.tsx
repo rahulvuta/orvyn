@@ -73,36 +73,6 @@ export function teamOf(id: string, plans: Plan[], links: Link[]): Set<string> {
 
 // --- the panel ---
 
-/** Every plan as one tile: what it is for and how far it is. */
-export function PlanStrip({ plans, agents, onOpen }: { plans: Plan[]; agents: Agent[]; onOpen(id: number): void }) {
-  if (!plans.length) return null;
-  return (
-    <div className="plans" role="list" aria-label="Plans">
-      {plans.toReversed().map((p) => {
-        const tag = planLabel(p), done = p.tasks.filter((t) => t.state === 'done').length;
-        return (
-          <button role="listitem" className="plan" key={p.id} data-tone={tag.tone} onClick={() => onOpen(p.id)}>
-            <strong>{p.goal}</strong>
-            <span className="track" aria-hidden="true"><i style={{ width: `${(done / Math.max(1, p.tasks.length)) * 100}%` }} /></span>
-            <span className="row"><small className="grow">{done} of {p.tasks.length} done, by {agents.find((a) => a.id === p.agentId)?.name ?? 'you'}</small><span className="status" data-tone={tag.tone}>{tag.text}</span></span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-/** What is waiting for the user in a plan. */
-export function PlanCards({ plans, agents, onOpen }: { plans: Plan[]; agents: Agent[]; onOpen(id: number): void }) {
-  return plans.map((p) => (
-    <article key={p.id} className="approval">
-      <p>{p.state === 'proposed' ? p.agentId ? <><strong>{agents.find((a) => a.id === p.agentId)?.name}</strong> proposed a plan</> : 'Your plan has not started' : p.state === 'paused' ? 'A plan is paused, because Orvyn was closed or another repository was open' : 'A plan is blocked'}</p>
-      <p>{p.goal}</p>
-      {p.tasks.filter((t) => t.state === 'blocked').map((t) => <p key={t.id} className="muted">{t.title}: {t.detail}</p>)}
-      <div className="row"><button className="needs" onClick={() => onOpen(p.id)}>Open the plan</button></div>
-    </article>
-  ));
-}
 export const needsYou = (p: Plan) => p.state === 'proposed' || p.state === 'paused' || (p.state === 'running' && p.tasks.some((t) => t.state === 'blocked'));
 
 export function PlanPanel({ template, plan, agents, onAgent, onSaved, onCopy }: { onCopy(id: number): void; template?: Plan; plan: Plan | null; agents: Agent[]; onAgent(id: string): void; onSaved(id: number): void }) {

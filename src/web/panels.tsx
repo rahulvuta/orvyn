@@ -1,7 +1,8 @@
 import { memo, type ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import gfm from 'remark-gfm';
-import { ArrowUp, Square } from 'lucide-react';
+import { ArrowUp, FileCode2, Square } from 'lucide-react';
+import { parseDiff, type DiffFile } from './diff.ts';
 import { Mark } from './ui.tsx';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { Agent, Approval, Change, LogEvent, Project, Provider, ProviderInfo, Role, State } from '../shared/types.ts';
@@ -255,17 +256,10 @@ export function NewAgent({ role: first = 'worker', onDone }: { role?: string; on
 
 const KIND = { command: 'wants to run', files: 'wants to change', tool: 'wants to use', outside: 'wants to use an outside tool' };
 
-export function ApprovalCard({ approval: p, agent }: { approval: Approval; agent?: Agent }) {
-  const { busy, run, error } = useAction();
-  const decide = (allow: boolean) => run(() => post(`approvals/${p.id}`, { allow }));
+/** What allowing it means, in words. */
+export function Consequence({ approval: p, agent }: { approval: Approval; agent?: Agent }) {
   return (
-    <article className="approval">
-      <p>
-        <strong>{agent?.name}</strong> {KIND[p.kind]}
-      </p>
-      <pre>{p.action}</pre>
-      {p.reason && <p>Its reason: {p.reason}</p>}
-      <p className="muted">
+    <>
         {p.kind === 'outside' ? (
           <>
             The tool runs outside Orvyn and can do whatever its server can.
@@ -282,6 +276,22 @@ export function ApprovalCard({ approval: p, agent }: { approval: Approval; agent
             )}
           </>
         )}
+    </>
+  );
+}
+
+export function ApprovalCard({ approval: p, agent }: { approval: Approval; agent?: Agent }) {
+  const { busy, run, error } = useAction();
+  const decide = (allow: boolean) => run(() => post(`approvals/${p.id}`, { allow }));
+  return (
+    <article className="approval">
+      <p>
+        <strong>{agent?.name}</strong> {KIND[p.kind]}
+      </p>
+      <pre>{p.action}</pre>
+      {p.reason && <p>Its reason: {p.reason}</p>}
+      <p className="muted">
+        <Consequence approval={p} agent={agent} />
       </p>
       {error}
       <div className="row">
@@ -703,26 +713,49 @@ function Changes({ agent, busy, submitted }: { agent: Agent; busy: boolean; subm
   );
 }
 
-export function Diff({ diff }: { diff: string }) {
-  const lines = diff.split('\n');
+/** One file's part of a diff, with the line numbers of both sides. */
+export function FileDiff({ file }: { file: DiffFile }) {
   const LIMIT = 3000;
   return (
     <>
       <pre className="diff">
-        {lines.slice(0, LIMIT).map((l, i) => (
-          <span
-            key={i}
-            data-line={l.startsWith('diff ') ? 'file' : /^(\+\+\+|---|index |new file|deleted file)/.test(l) ? 'meta' : l[0]}
-          >
-            {l + '\n'}
+        {file.lines.slice(0, LIMIT).map((l, i) => (
+          <span key={i} data-line={l.kind}>
+            <i>{l.old}</i>
+            <i>{l.new}</i>
+            <b>{l.kind === '+' || l.kind === '-' ? l.kind : ''}</b>
+            {(l.kind === '@' ? l.text || '⋯' : l.text) + '\n'}
           </span>
         ))}
       </pre>
-      {lines.length > LIMIT && (
+      {file.lines.length > LIMIT && (
         <p className="muted">
-          Showing the first {count(LIMIT)} of {count(lines.length)} lines.
+          Showing the first {count(LIMIT)} of {count(file.lines.length)} lines.
         </p>
       )}
+    </>
+  );
+}
+
+export const Stat = ({ added, removed }: { added: number; removed: number }) => (
+  <span className="stat">
+    <span>+{added}</span> <span>−{removed}</span>
+  </span>
+);
+
+export function Diff({ diff }: { diff: string }) {
+  return (
+    <>
+      {parseDiff(diff).map((file) => (
+        <section className="file-diff" key={file.path}>
+          <h4>
+            <FileCode2 />
+            <span className="grow">{file.path}</span>
+            <Stat added={file.added} removed={file.removed} />
+          </h4>
+          <FileDiff file={file} />
+        </section>
+      ))}
     </>
   );
 }

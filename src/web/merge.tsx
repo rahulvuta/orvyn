@@ -3,7 +3,10 @@ import type { Agent, Change, CheckResult, State, Validation } from '../shared/ty
 import type { Label } from './App.tsx';
 import { get, post } from './api.ts';
 import { Cause, Reach, type Found, type Marks } from './impact.tsx';
-import { Diff, useAction } from './panels.tsx';
+import { FileDiff, Stat, useAction } from './panels.tsx';
+import { parseDiff, type DiffFile } from './diff.ts';
+import { ago, Mark, Ring } from './ui.tsx';
+import { CheckCircle2, FileCode2, FlaskConical, GitBranch, GitMerge, History, XCircle } from 'lucide-react';
 import { ReviewActions, Reviews } from './review.tsx';
 
 export function changeLabel(c: Change): Label {
@@ -52,7 +55,31 @@ export function MergeLine({ state, onOpen, onSettings }: { state: State; onOpen(
   );
 }
 
-const result = (r: CheckResult | null, waiting = 'Not run') => !r ? { text: waiting, tone: 'idle' } : r.code === 0 ? { text: `Passes, ${(r.ms / 1000).toFixed(1)} s`, tone: 'done' } : { text: `Fails, ${(r.ms / 1000).toFixed(1)} s`, tone: 'bad' };
+export function Commits({ commits, all }: { commits: { hash: string; subject: string; author: string; at: number }[]; all(): void }) {
+  if (!commits.length) return null;
+  return (
+    <section className="commits" aria-label="Recent commits">
+      <h2>
+        <History />
+        Recent commits
+      </h2>
+      <ol>
+        {commits.slice(0, 3).map((c) => (
+          <li key={c.hash}>
+            <code>{c.hash.slice(0, 7)}</code>
+            <span>
+              <strong>{c.subject}</strong>
+              <small>
+                {c.author} · {ago(c.at)}
+              </small>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <button onClick={all}>View history</button>
+    </section>
+  );
+}
 
 export function LandCard({ change: c, onOpen }: { change: Change; onOpen(): void }) {
   const { busy, run, error } = useAction();
@@ -67,9 +94,131 @@ export function LandCard({ change: c, onOpen }: { change: Change; onOpen(): void
   );
 }
 
-export function ChangePanel({ focus,change: c, agent, agents, onShow }: {focus(id:string):void; change: Change; agent?: Agent; agents: Agent[]; onShow(marks: Marks): void }) {
+/** Each listed change's files, read once per version. */
+function useDiffs(changes: Change[]) {
+  const [found, setFound] = useState<Record<string, DiffFile[]>>({});
+  const wanted = changes.slice(0, 30).map((c) => `${c.id}:${c.head}`);
+  useEffect(() => {
+    for (const key of wanted)
+      if (!found[key])
+        void get<{ diff: string }>(`changes/${key.split(':')[0]}`).then(
+          (r) => setFound((old) => ({ ...old, [key]: parseDiff(r.diff) })),
+          () => {},
+        );
+  }, [wanted.join()]);
+  return (c: Change) => found[`${c.id}:${c.head}`];
+}
+
+const open = (c: Change) => !['landed', 'canceled'].includes(c.state);
+
+/** The queue: every handed-in change, the selected one's code, and the evidence for or against landing it. */
+export function ChangesPage({
+  state,
+  id,
+  select,
+  focus,
+  onShow,
+}: {
+  state: State;
+  id: number | undefined;
+  select(id: number): void;
+  focus(id: string): void;
+  onShow(marks: Marks): void;
+}) {
+  const [filter, filterBy] = useState('All');
+  const choices = state.changes.toReversed().filter((c) => filter === 'All' || open(c) === (filter === 'Open'));
+  // The one you picked stays, even when it lands out of the filtered list.
+  const c = state.changes.find((c) => c.id === id) ?? choices[0];
+  const filesOf = useDiffs(choices);
+  return (
+    <>
+      <section className="surface proposals">
+        <header className="row">
+          <h2 className="grow">
+            Proposals <span>{choices.length}</span>
+          </h2>
+          <select aria-label="Filter changes" value={filter} onChange={(e) => filterBy(e.target.value)}>
+            <option>All</option>
+            <option>Open</option>
+            <option>Closed</option>
+          </select>
+        </header>
+        <div className="scroll">
+          {choices.map((x) => {
+            const agent = state.agents.find((a) => a.id === x.agentId);
+            const files = filesOf(x);
+            const tag = changeLabel(x);
+            return (
+              <button className="proposal" key={x.id} aria-pressed={x === c} onClick={() => select(x.id)}>
+                {agent && <Mark provider={agent.provider} />}
+                <span className="proposal-text">
+                  <span className="proposal-who">
+                    <strong>{agent?.name}</strong>
+                    <span className="chip" data-tone={tag.tone}>
+                      {tag.text}
+                    </span>
+                  </span>
+                  <span className="proposal-what">{x.summary}</span>
+                  <span className="proposal-meta">
+                    <GitBranch />
+                    {agent?.branch}
+                  </span>
+                  {files && (
+                    <span className="proposal-meta">
+                      <FileCode2 />
+                      {files.length} {files.length === 1 ? 'file' : 'files'}
+                      <Stat added={files.reduce((n, f) => n + f.added, 0)} removed={files.reduce((n, f) => n + f.removed, 0)} />
+                    </span>
+                  )}
+                </span>
+              </button>
+            );
+          })}
+          {!choices.length && <p className="muted">No changes here.</p>}
+        </div>
+      </section>
+      {c ? (
+        <ChangePanel
+          key={c.id}
+          change={c}
+          agent={state.agents.find((a) => a.id === c.agentId)}
+          agents={state.agents}
+          focus={focus}
+          onShow={onShow}
+        />
+      ) : (
+        <section className="surface column grow">
+          <div className="placeholder">
+            <Ring size={56} />
+            Nothing has been handed in yet.
+          </div>
+        </section>
+      )}
+    </>
+  );
+}
+
+function Check({ name, result: r }: { name: string; result: CheckResult }) {
+  const passed = r.code === 0;
+  return (
+    <details className="check" data-passed={passed} open={!passed}>
+      <summary>
+        {passed ? <CheckCircle2 /> : <XCircle />}
+        <span className="grow">{name}</span>
+        <small>
+          {passed ? 'Passed' : 'Failed'}, {(r.ms / 1000).toFixed(1)} s
+        </small>
+      </summary>
+      <p className="code">{r.command}</p>
+      <pre className="output">{r.output || 'No output.'}</pre>
+    </details>
+  );
+}
+
+function ChangePanel({ focus, change: c, agent, agents, onShow }: {focus(id:string):void; change: Change; agent?: Agent; agents: Agent[]; onShow(marks: Marks): void }) {
   const [found, setFound] = useState<{ validation: Validation | null; diff: string } | null>(null);
   const [reach, setReach] = useState<Found | null>(null);
+  const [shown, show] = useState('');
   const loading = useAction();
   const { busy, run, error } = useAction();
   const load = () => loading.run(async () => { const [change, impact] = await Promise.all([get<NonNullable<typeof found>>(`changes/${c.id}`), get<Found>(`changes/${c.id}/impact`)]); setFound(change); setReach(impact); });
@@ -77,40 +226,70 @@ export function ChangePanel({ focus,change: c, agent, agents, onShow }: {focus(i
   const v = c.state === 'validating' || c.state === 'submitted' ? null : found?.validation;
   const tag = changeLabel(c);
   const act = (action: string) => run(async () => { await post(`changes/${c.id}/${action}`); await load(); });
-  const rows: [string, CheckResult | null][] = v ? [['This change by itself', v.alone], ['The landed code by itself', v.before], ['Both together', v.together]] : [];
+  const files = found ? parseDiff(found.diff) : [];
+  const file = files.find((f) => f.path === shown) ?? files[0];
+  const rows = v ? ([['This change by itself', v.alone], ['The landed code by itself', v.before], ['Both together', v.together]] as const).filter(([, r]) => r) : [];
   return (
     <>
-      <section className="head pad">
-        <h2>{c.summary} <span className="status" data-tone={tag.tone}>{tag.text}</span></h2>
-        <p className="muted">#{c.id} by {agent?.name}{c.detail && <>. {c.detail}</>}{c.state === 'validating' && <>, <Seconds since={c.at} /></>}</p>
-        <div className="row">
-          {agent&&<button onClick={()=>focus(agent.id)}>Open {agent.name}</button>}
-          {c.state === 'awaiting' && <button className="needs" disabled={busy} onClick={() => act('land')}>Land it</button>}
-          {c.state === 'blocked' && v && !v.sentAt && agent?.status !== 'canceled' && <button className="primary" disabled={busy} onClick={() => act('send')}>Send to {agent?.name}</button>}
-          {['submitted', 'validating', 'awaiting', 'blocked'].includes(c.state) && <button disabled={busy} onClick={() => act('cancel')}>Cancel change</button>}
+      <section className="surface column grow diff-panel">
+        <header className="change-head">
+          <h2 className="grow">{c.summary}</h2>
+          <span className="chip" data-tone={tag.tone}>{tag.text}</span>
+          <p className="muted">#{c.id} by {agent?.name}{c.detail && <>. {c.detail}</>}{c.state === 'validating' && <>, <Seconds since={c.at} /></>}. <span className="code">{c.base.slice(0,8)} → {c.head.slice(0,8)}</span></p>
+        </header>
+        {files.length > 0 && (
+          <div className="file-tabs" role="tablist" aria-label="Changed files">
+            {files.map((f) => (
+              <button role="tab" key={f.path} aria-selected={f === file} title={f.path} onClick={() => show(f.path)}>
+                <FileCode2 />
+                {f.path.split('/').at(-1)}
+              </button>
+            ))}
+          </div>
+        )}
+        {file && (
+          <div className="file-bar">
+            <span className="grow code">{file.path}</span>
+            <Stat added={file.added} removed={file.removed} />
+          </div>
+        )}
+        <div className="diff-body">
+          {file ? <FileDiff file={file} /> : <p className="muted pad">{loading.busy ? 'Reading the change…' : 'No difference to show.'}</p>}
+          {loading.error}
         </div>
-        <ReviewActions change={c} author={agent?.name} />
-        {error}
+        {c.state === 'blocked' && (
+          <div className="callout">
+            <XCircle />
+            <span>
+              <strong>Why it is blocked</strong>
+              {c.detail}
+              {c.impact && `. It ${c.impact}.`}
+            </span>
+          </div>
+        )}
       </section>
-      <div className="split evidence">
-      <div className="scroll">
-        <h3>Proposed changes</h3>
-        <small className="code">{c.base.slice(0,8)} → {c.head.slice(0,8)}</small>
-        {found && <Diff diff={found.diff} />}
-        {loading.error}
-      </div>
-      <div className="scroll">
-        <h3>Validation</h3>
-        {!v?.together&&<p className="muted">{c.state==='validating'?'Running checks…':'No combined test result available.'}</p>}
-        {v?.sentAt && c.state === 'blocked' && <p className="muted">{agent?.name} has this evidence and the landed code, and can hand in a fixed version.</p>}
-        {v && v.conflicts.length > 0 && <div><h3>Git could not merge</h3>{v.conflicts.map((f) => <p key={f} className="code">{f}</p>)}</div>}
-        {v?.together && <table><tbody>{rows.filter(([, r]) => r).map(([name, r]) => { const t = result(r); return <tr key={name}><th scope="row">{name}</th><td><span className="status" data-tone={t.tone}>{t.text}</span></td></tr>; })}</tbody></table>}
-        {c.state === 'blocked' && <Cause impact={reach?.impact ?? null} output={v?.together?.output ?? ''} />}
-        {v?.together && <details open={v.together.code !== 0}><summary>Output of <span className="code">{v.together.command}</span></summary><pre className="output">{v.together.output || 'No output.'}</pre></details>}
-        <Reach change={c} found={reach} agents={agents} output={v?.together?.output ?? ''} onShow={onShow} />
-        <Reviews focus={focus} change={c} agents={agents} />
-      </div>
-      </div>
+      <aside className="surface validation">
+        <div className="scroll">
+          <h2><FlaskConical />Validation</h2>
+          {!v?.together && <p className="muted">{c.state === 'validating' ? 'Running checks…' : 'No combined test result available.'}</p>}
+          {v?.sentAt && c.state === 'blocked' && <p className="muted">{agent?.name} has this evidence and the landed code, and can hand in a fixed version.</p>}
+          {v && v.conflicts.length > 0 && <div><h3>Git could not merge</h3>{v.conflicts.map((f) => <p key={f} className="code">{f}</p>)}</div>}
+          {rows.map(([name, r]) => <Check key={name} name={name} result={r!} />)}
+          {c.state === 'blocked' && <Cause impact={reach?.impact ?? null} output={v?.together?.output ?? ''} />}
+          <Reach change={c} found={reach} agents={agents} output={v?.together?.output ?? ''} onShow={onShow} />
+          <Reviews focus={focus} change={c} agents={agents} />
+        </div>
+        <footer>
+          <ReviewActions change={c} author={agent?.name} />
+          {error}
+          <div className="row">
+            {agent && <button onClick={() => focus(agent.id)}>Open {agent.name}</button>}
+            {c.state === 'blocked' && v && !v.sentAt && agent?.status !== 'canceled' && <button className="primary" disabled={busy} onClick={() => act('send')}>Request a fix</button>}
+            {c.state === 'awaiting' && <button className="primary" disabled={busy} onClick={() => act('land')}><GitMerge />Land it</button>}
+            {['submitted', 'validating', 'awaiting', 'blocked'].includes(c.state) && <button className="quiet danger" disabled={busy} onClick={() => act('cancel')}>Cancel change</button>}
+          </div>
+        </footer>
+      </aside>
     </>
   );
 }

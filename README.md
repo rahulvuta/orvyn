@@ -86,6 +86,8 @@ Git tells you when two agents edited the same line. It says nothing when one age
 4. If it passes, you decide whether it lands on `orvyn/integration`. Your own branch never moves.
 5. If it fails, Orvyn also tests each side by itself, shows you which combination broke, and gives the agent the evidence.
 
+The **Integration queue** shows every change with its diff, test results and what it could affect.
+
 To see it, make the demo shop and open it with the check command `npm test`:
 
 ```bash
@@ -114,12 +116,14 @@ A new agent gets the pieces that matter for its task with its first message, up 
 
 - **Usage** shows tokens per agent and your plan limits, each with its source and time. Claude's limits use an experimental call and may be missing.
 - **Activity** lists what happened. Filter it by agent, type and task, or search it.
-- **GitHub** shows your branch, open pull requests and their checks. It needs the `gh` tool, signed in with `gh auth login`, and only reads.
-- **Notifications** for approvals, blocked changes and landings are turned on under **Approvals**. They work while Orvyn is open in a tab.
+- **GitHub** shows your branch, open pull requests and their checks, under **Integrations** and in the **Integration queue**. It needs the `gh` tool, signed in with `gh auth login`, and only reads.
+- **Notifications** for approvals, blocked changes and landings are turned on under **Approvals** or **Integrations**. They work while Orvyn is open in a tab.
 
-## Outside tool servers
+## Integrations and outside tool servers
 
-Under **Integrations** you can add an MCP server by hand, test it, and grant it to roles. Orvyn never takes servers from your Claude or Codex settings.
+**Integrations** lists what Orvyn connects to: Claude Code, Codex, GitHub, your repository, MCP servers and browser notifications. Gemini CLI is listed but not supported yet.
+
+There you can add an MCP server by hand, test it, and grant it to roles. Orvyn never takes servers from your Claude or Codex settings.
 
 A server runs with your full access, even for a read-only role. Orvyn asks you before each tool call, but Codex can read a server's resources without asking. Keys stay in your environment: Orvyn stores only their names.
 
@@ -167,7 +171,7 @@ npm test
 
 Orvyn is built for GenHacks 2026. AI tools were used throughout: Claude Code wrote most of the code, tests and documents from the author's direction and decisions, and Codex and Claude Code are the agents Orvyn runs.
 
-It stands on the [Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-typescript), the [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk), [React](https://react.dev), [React Flow](https://reactflow.dev), [dagre](https://github.com/dagrejs/dagre), [ts-morph](https://ts-morph.com), [Zod](https://zod.dev), [Vite](https://vite.dev) and [TypeScript](https://www.typescriptlang.org). They keep their own licenses; the Claude Agent SDK is not open source.
+It stands on the [Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-typescript), the [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk), [React](https://react.dev), [React Flow](https://reactflow.dev), [dagre](https://github.com/dagrejs/dagre), [ts-morph](https://ts-morph.com), [Zod](https://zod.dev), [Vite](https://vite.dev) and [TypeScript](https://www.typescriptlang.org). They keep their own licenses; the Claude Agent SDK is not open source. The Claude and Gemini marks come from [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) (MIT) and the GitHub mark from [Octicons](https://github.com/primer/octicons) (MIT). Product names and logos belong to their owners.
 
 ## License
 

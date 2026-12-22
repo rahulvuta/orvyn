@@ -7,7 +7,7 @@ import { UserError, type Engine } from './engine.ts';
 import type { Route } from './http.ts';
 import { tool, type Tool } from './mcp.ts';
 import type { Roles } from './roles.ts';
-import { git } from './worktrees.ts';
+import { diffText } from './worktrees.ts';
 
 /** How many reviews may ask for changes before the user decides. */
 const ROUNDS = 2;
@@ -152,7 +152,7 @@ export class Reviews {
 
   private async lines(change: Change) {
     const repo = this.engine.project()!.path;
-    return readDiff(await git(repo, ['-c', 'core.quotePath=false', 'diff', '--no-ext-diff', '--no-textconv', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', `${change.base}...${change.head}`]));
+    return readDiff(await diffText(repo, [`${change.base}...${change.head}`]));
   }
 
   // --- the verdict ---

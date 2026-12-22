@@ -5,7 +5,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Change, CheckResult, Validation } from '../shared/types.ts';
 import { UserError, type Engine } from './engine.ts';
 import type { Route } from './http.ts';
-import { git, head, merge, moveTarget, runCommand, target } from './worktrees.ts';
+import { git, head, merge, moveTarget, runCommand, target, diffText } from './worktrees.ts';
 
 /** How often a blocked change goes back to its agent before the user has to step in. */
 const AUTOMATIC_ROUNDS = 2;
@@ -159,7 +159,7 @@ export class Queue {
   private async details(id: number) {
     const change = this.engine.change(id);
     const repo = this.engine.project()?.path;
-    const diff = repo ? await git(repo, ['diff', '--no-ext-diff', '--no-textconv', `${change.base}...${change.head}`]) : '';
+    const diff = repo ? await diffText(repo, [`${change.base}...${change.head}`]) : '';
     return { validation: this.validation(id), diff };
   }
 

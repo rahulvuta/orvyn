@@ -108,7 +108,7 @@ const Card = memo(function Card({ id, selected, data }: NodeProps<SessionNode>) 
     name = a?.name ?? NAMES[provider];
   return (
     <>
-      <div className="session column" data-tone={tag.tone} data-open={open}>
+      <div className="session column" data-provider={provider} data-tone={tag.tone} data-open={open}>
         <header className="session-title">
           <Mark provider={provider} />
           <strong>{name}</strong>

@@ -2,6 +2,9 @@ import type { Plan } from './plan.ts';
 
 export type Provider = 'claude' | 'codex';
 
+/** How many agents work at once. The rest wait. */
+export const MAX_RUNNING = 4;
+
 export type Status = 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'canceled' | 'disconnected' | 'blocked';
 
 export type Usage = { input: number; cached: number; output: number };

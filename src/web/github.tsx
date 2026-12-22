@@ -24,11 +24,19 @@ function checksLabel(checks: PullRequest['checks']): Label {
 const ORDER = ['failed', 'pending', 'passed'];
 
 /** Read-only. Asked when it opens and when you press Refresh. */
-export function GitHubPanel() {
+export function useGitHub() {
   const [found, setFound] = useState<GitHub | null>(null);
   const { busy, run, error } = useAction();
   const load = () => run(async () => { setFound(null); setFound(await get('github')); });
   useEffect(() => { void load(); }, []);
+  return { found, busy, error, load };
+}
+
+export function GitHubPanel() {
+  return <GitHubView {...useGitHub()} />;
+}
+
+export function GitHubView({ found, busy, error, load }: ReturnType<typeof useGitHub>) {
   return (
     <section className="scroll">
       <div className="row"><button disabled={busy} onClick={load}>Refresh</button>
