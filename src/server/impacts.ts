@@ -14,6 +14,8 @@ import { changedFiles, snapshot, target } from './worktrees.ts';
 
 /** How long evidence waits for the prediction before it goes out without it. */
 const WAIT_MS = 20_000;
+/** How long a test waits to hear which tests to run first. */
+const TESTS_WAIT_MS = 2000;
 
 const names = (words: string, name: string) => new RegExp(`(?<![\\w$])${name.replace(/[^\w]/g, '\\$&')}(?![\\w$])`).test(words);
 
@@ -38,6 +40,7 @@ export class Impacts {
     `);
     o.engine.impact = (id) => this.label(id);
     o.queue.cause = (id, failing) => this.cause(id, failing);
+    o.queue.affected = (id, target) => this.testsOf(id, target);
     o.engine.subscribe((m) => {
       if (m.kind !== 'event' || m.event.type !== 'change' || !m.change) return;
       const { change } = m, { state } = m.event.data;
@@ -83,11 +86,24 @@ export class Impacts {
     return [i.relies.changes.length && `relies on changed ${i.relies.changes.slice(0, 2).map((c) => c.name).join(', ')}`, open.length && `affects ${open.length}`].filter(Boolean).join(', ');
   }
 
+  /** Until all predictions asked for so far are done, or this time is over. */
+  private async wait(ms: number) {
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([this.line, new Promise((ok) => { timer = setTimeout(ok, ms); })]);
+    clearTimeout(timer);
+  }
+
+  /** The test files that a change affects, and its own that use what landed meanwhile. */
+  private async testsOf(id: number, target: string): Promise<string[]> {
+    if (this.get(id)?.target !== target) await this.wait(TESTS_WAIT_MS);
+    const i = this.get(id), repo = this.engine.project()?.path;
+    if (!i || i.problem || !repo) return [];
+    return [...new Set([...i.tests, ...moreTests(this.db, repo, i.changes, i.tests), ...i.relies.affected.filter((a) => a.kind === 'test')].map((a) => a.file))];
+  }
+
   /** What likely makes a change fail, for its agent: landed code it relies on, or else its own edits that the failing tests run. Empty if the graph does not know. */
   private async cause(id: number, failing: string[]) {
-    let timer: NodeJS.Timeout | undefined;
-    await Promise.race([this.line, new Promise((ok) => { timer = setTimeout(ok, WAIT_MS); })]);
-    clearTimeout(timer);
+    await this.wait(WAIT_MS);
     const found = this.get(id), relies = found?.relies;
     if (!relies?.changes.length) {
       const run = found?.tests.filter((t) => failing.some((f) => f.includes(t.name))) ?? [];

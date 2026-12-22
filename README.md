@@ -87,6 +87,8 @@ Git tells you when two agents edited the same line. It says nothing when one age
 4. If it passes, you decide whether it lands on `orvyn/integration`. Your own branch never moves.
 5. If it fails, Orvyn also tests each side by itself, shows you which combination broke, and gives the agent the evidence.
 
+Unless your check is known to pass in under 10 seconds, Orvyn first runs only the tests that the change affects, so a broken change is blocked sooner. That run can only say no: nothing lands before your full check command has passed on the combined code. It works when the check is `node --test`, `vitest run`, `jest` or `pytest`, directly or as a script in `package.json`, without `&&` or other shell operators. With any other command, or when it can't tell which test failed, only the full check runs.
+
 The **Integration queue** shows every change with its diff, test results and what it could affect, and below them the recent commits of your repository.
 
 To see it, make the demo shop and open it with the check command `npm test`:
@@ -119,7 +121,7 @@ Agents get the same answer while they work. Before they hand in, `check_change` 
 
 After your check passes, Orvyn runs it once more in the background to record which functions each test really calls. A test that reaches changed code in a way the compiler cannot see is then listed too. This works with `node --test`, and by file with vitest's `threads` pool.
 
-This is a prediction. It can miss things, so it never decides what lands: your full check command always runs.
+This is a prediction. It can miss things, so it never decides what lands: your full check command always runs before that. A change that already fails the tests it affects is blocked without it.
 
 A new agent gets the pieces that matter for its task with its first message, up to about 4,000 tokens. Files you name in the task are always included. Its **Context** tab shows each piece and why it was chosen.
 

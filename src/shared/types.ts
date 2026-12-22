@@ -108,6 +108,8 @@ export type Validation = {
   together: CheckResult | null;
   alone: CheckResult | null;
   before: CheckResult | null;
+  /** These results are of the tests that the change affects. They failed, so the whole check did not run. */
+  early?: boolean;
   /** Landed code that likely explains a failure, from the code graph. */
   cause?: string;
   /** When the evidence was sent to the agent. */

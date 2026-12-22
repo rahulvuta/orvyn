@@ -74,7 +74,7 @@ export function Reach({ change, found, agents, output, onShow }: { change: Chang
         {i.uncertain.length > 0 && <><p>Maybe also here. The compiler cannot tell where these lead:</p><ul className="places">{i.uncertain.map((u) => <li key={`${u.file}:${u.line}`}><span className="code">{u.text} {u.file}:{u.line}</span></li>)}</ul></>}
         {told.map((a) => <p key={a.agentId}>{agents.find((x) => x.id === a.agentId)?.name} was told, because {a.reason}.</p>)}
         {Object.keys(marks.ids).length > 0 && <div className="row"><button onClick={() => onShow(marks)}>Show in graph</button></div>}
-        <p className="muted">A prediction from the code graph. All checks run either way.</p>
+        <p className="muted">A prediction from the code graph. It never replaces your check command.</p>
       </>}
     </div>
   );

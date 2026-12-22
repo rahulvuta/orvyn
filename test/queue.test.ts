@@ -41,7 +41,7 @@ async function setup(repo: string, checkCommand: string) {
   const reach = (c: Change, state: Change['state']) => until(`#${c.id} to be ${state}, it is ${engine.change(c.id).state}`, () => engine.change(c.id).state === state);
   const details = async (id: number) => await queue.routes('GET', ['changes', String(id)], {}) as any;
   const landed = () => git(repo, 'rev-parse', 'orvyn/integration').trim();
-  return { engine, queue, start, worker, reach, details, landed, sent, finish, repo, home };
+  return { db, engine, queue, start, worker, reach, details, landed, sent, finish, repo, home };
 }
 
 const newShop = () => {
@@ -229,6 +229,75 @@ test('replacing work before it was tested does not use up the automatic rounds',
   for (const n of [1, 2, 3]) { write('bad.txt', String(n))(t.engine.agent(a).worktree!); await t.engine.submitChange(a, `try ${n}`); }
   await t.engine.openProject(t.repo, '', '! test -f bad.txt');
   await until('the evidence', () => t.sent(a).length === 2);
+});
+
+/** A repository whose three tests run at different times. `log` tells which command ran, and how often. */
+async function tested(files: Record<string, string>, check = 'env -u NODE_TEST_CONTEXT npm test') {
+  const log = join(realpathSync(mkdtempSync(join(tmpdir(), 'orvyn-log-'))), 'log');
+  const body = (name: string, code: string) => `import { appendFileSync } from 'node:fs';\nimport assert from 'node:assert';\nimport { test } from 'node:test';\nimport { value } from './value.mjs';\nappendFileSync('${log}', '${name} ');\ntest('${name}', () => { ${code} });\n`;
+  const t = await setup(realpathSync(tempRepo({
+    'package.json': JSON.stringify({ scripts: { test: "node --test '*.test.mjs'" } }), 'value.mjs': 'export const value = 1;\n', 'needed.mjs': 'export const ok = true;\n',
+    'a b.test.mjs': body('a', 'assert.equal(value, 1)'), 'c.test.mjs': body('c', 'assert(value)'), 'd.test.mjs': body('d', 'assert(value)'), ...Object.fromEntries(Object.entries(files).map(([f, code]) => [f, f.endsWith('.test.mjs') ? body(f[0], code) : code])),
+  })), check);
+  t.queue.affected = async () => ['a b.test.mjs', 'gone.test.mjs'];
+  const run = async (work: (dir: string) => void, state: Change['state']) => {
+    writeFileSync(log, '');
+    const agent = await t.worker('claude', work), change = await t.engine.submitChange(agent, 'work');
+    await t.reach(change, state);
+    const { validation } = await t.details(change.id), ran = readFileSync(log, 'utf8').trim().split(' ').sort().join('');
+    return { agent, change, v: validation, ran, why: t.engine.change(change.id).detail };
+  };
+  return { ...t, run, stored: () => (t.db.prepare("SELECT data ->> 'command' AS c FROM checks").all() as { c: string }[]).map((r) => r.c) };
+}
+const EARLY = "env -u NODE_TEST_CONTEXT node --test 'a b.test.mjs'";
+
+test('an affected test that fails blocks the change before the whole check runs', async () => {
+  const t = await tested({});
+  const { agent, v, ran, why } = await t.run(write('value.mjs', 'export const value = 2;\n'), 'blocked');
+  assert.equal(ran, 'aaa', 'together and each side, and nothing else');
+  assert.deepEqual([v.early, v.together.command, v.together.code, v.before.code, v.alone.code, why], [true, EARLY, 1, 0, 1, 'This change fails by itself']);
+  assert.deepEqual(t.stored(), [], 'no part of a check counts as a check');
+  await until('the evidence', () => t.sent(agent).length === 2);
+  assert.match(t.sent(agent)[1], /`env -u NODE_TEST_CONTEXT node --test 'a b\.test\.mjs'` fails with exit code 1\..* The full check, `env -u NODE_TEST_CONTEXT npm test`, has not run on it yet\./);
+});
+
+test('affected tests that pass land nothing: the whole check still decides', async () => {
+  const good = await tested({});
+  const { v, ran } = await good.run(write('value.mjs', 'export const value = 1; // same\n'), 'awaiting');
+  assert.deepEqual([v.early, v.together.command, good.stored()], [undefined, 'env -u NODE_TEST_CONTEXT npm test', ['env -u NODE_TEST_CONTEXT npm test']]);
+  assert.match(ran, /^aa+c+d+$/);
+  const set = await tested({}), setupLog = join(realpathSync(mkdtempSync(join(tmpdir(), 'orvyn-setup-'))), 'log');
+  await set.engine.openProject(set.repo, `echo s >> '${setupLog}'`, 'env -u NODE_TEST_CONTEXT npm test');
+  assert.match((await set.run(write('value.mjs', 'export const value = 1; // same\n'), 'awaiting')).ran, /^aa+c+d+$/);
+  assert.equal(readFileSync(setupLog, 'utf8'), 's\ns\n', 'once for the agent and once for both runs');
+  assert.deepEqual(set.db.prepare('SELECT command FROM checks').all().map((r: any) => r.command), [`echo s >> '${setupLog}'\nenv -u NODE_TEST_CONTEXT npm test`]);
+  const bad = await tested({ 'c.test.mjs': 'assert(value !== 1.5)', 'a b.test.mjs': 'assert(value < 2)' });
+  const b = await bad.run(write('value.mjs', 'export const value = 1.5;\n'), 'blocked');
+  assert.deepEqual([b.v.early, b.v.together.command, b.v.before.code, b.v.alone.code, bad.stored()], [undefined, 'env -u NODE_TEST_CONTEXT npm test', 0, 1, ['env -u NODE_TEST_CONTEXT npm test']], 'only the landed code passed');
+});
+
+test('an affected test that fails without the change, or only once, is not blamed on it', async () => {
+  const old = await tested({ 'a b.test.mjs': 'assert.equal(value, 7)' });
+  const { v, why } = await old.run(write('value.mjs', 'export const value = 3;\n'), 'blocked');
+  assert.deepEqual([v.early, v.together.command, why], [undefined, 'env -u NODE_TEST_CONTEXT npm test', 'The landed code already fails without this change']);
+  const flag = join(realpathSync(mkdtempSync(join(tmpdir(), 'orvyn-flag-'))), 'failed');
+  const flaky = await tested({ 'a b.test.mjs': `if (value === 3 && !existsSync('${flag}')) { writeFileSync('${flag}', ''); assert.fail('once'); }` .replace(/^/, "const { existsSync, writeFileSync } = process.getBuiltinModule('node:fs'); ") });
+  const f = await flaky.run(write('value.mjs', 'export const value = 3;\n'), 'awaiting');
+  assert.equal(f.v.together.command, 'env -u NODE_TEST_CONTEXT npm test');
+});
+
+test('with a command it does not know, a failure it cannot read or a quick check, only the whole check counts', async () => {
+  const other = await tested({}, 'env -u NODE_TEST_CONTEXT npm test; true');
+  const o = await other.run(write('value.mjs', 'export const value = 3;\n'), 'awaiting');
+  assert.deepEqual([o.v.early, o.v.together.command], [undefined, 'env -u NODE_TEST_CONTEXT npm test; true']);
+  const t = await tested({});
+  const first = await t.run(write('value.mjs', 'export const value = 3;\n'), 'blocked');
+  assert.equal(first.v.early, true);
+  // No test ran, so the short run says nothing that can be read.
+  const broken = await t.run(write('value.mjs', 'export const value = ;\n'), 'blocked');
+  assert.deepEqual([broken.v.early, broken.v.together.command], [undefined, 'env -u NODE_TEST_CONTEXT npm test']);
+  const later = await t.run(write('value.mjs', 'export const value = 4;\n'), 'blocked');
+  assert.deepEqual([later.v.early, later.v.together.command], [undefined, 'env -u NODE_TEST_CONTEXT npm test'], 'the check is known to be quick now');
 });
 
 test('data from before the merge queue still opens', () => {

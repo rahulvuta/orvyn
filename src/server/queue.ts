@@ -1,19 +1,24 @@
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Change, CheckResult, Validation } from '../shared/types.ts';
 import { learn } from './coverage.ts';
 import { asData } from './data.ts';
+import { earlyRun } from './early.ts';
 import { UserError, type Engine } from './engine.ts';
 import { failures, report } from './failures.ts';
 import type { Route } from './http.ts';
-import { changeWorktrees, git, head, merge, moveTarget, runCommand, target, diffText } from './worktrees.ts';
+import { changeWorktrees, git, head, isDirty, merge, moveTarget, runCommand, target, diffText } from './worktrees.ts';
 
 /** How often a blocked change goes back to its agent before the user has to step in. */
 const AUTOMATIC_ROUNDS = 2;
 /** A check that takes longer is not run again to learn from it: that is several times slower and would be stopped after 10 minutes. */
 const MAX_LEARN_MS = 2 * 60_000;
+/** A check that is faster than this gains nothing from an early run. */
+const FAST_MS = 10_000;
+/** An early run of more of the test files than this is as slow as the check. */
+const MOST = 0.8;
 
 /**
  * The only way work lands. One change at a time is merged onto the landed code in a private worktree and
@@ -25,6 +30,8 @@ export class Queue {
   private home: string;
   /** Set by whoever can say why a change fails, given the names of the failing tests. It must not throw. */
   cause: (id: number, failing: string[]) => Promise<string> = async () => '';
+  /** Set by whoever can say which test files a change affects on top of this landed commit. Empty if that is not known soon. It must not throw. */
+  affected: (id: number, target: string) => Promise<string[]> = async () => [];
   private closed = false;
   private current: { id: number; abort: AbortController; done: Promise<void> } | null = null;
   /** Finds out what each test runs while the line waits for the user. It uses the same worktree, so it stops as soon as that is needed. */
@@ -74,8 +81,10 @@ export class Queue {
     if (v.conflicts.length) return this.block(change, v, signal, `Conflicts with landed code in ${v.conflicts.join(', ')}`);
     v.merged = await head(place);
 
+    const early = await this.early(change, v, repo, place, setupCommand, checkCommand, signal, step);
+    if (early.why) return this.block(change, v, signal, early.why);
     step(`Testing together: ${checkCommand}`);
-    v.together = await this.check(place, v.merged, setupCommand, checkCommand, signal);
+    v.together = await this.check(place, v.merged, setupCommand, checkCommand, signal, early.ready);
     if (v.together.code !== 0) {
       step('It fails together. Testing each side by itself');
       v.before = await this.check(await this.checkout(repo, commit), commit, setupCommand, checkCommand, signal);
@@ -90,6 +99,48 @@ export class Queue {
     if (this.closed || v.together.ms > MAX_LEARN_MS) return;
     const abort = new AbortController();
     this.learning = { abort, done: learn(this.db, { place, repo, commit: v.merged }, checkCommand, abort.signal) };
+  }
+
+  /**
+   * Runs only the tests that the change affects, to fail sooner than the whole check would. It fills in `v` and says why if they
+   * block the change. Anything else, a pass too, is left to the check. `ready` means the setup command need not run again.
+   */
+  private async early(change: Change, v: Validation, repo: string, place: string, setup: string, command: string, signal: AbortSignal, step: (detail: string) => void): Promise<{ why?: string; ready?: boolean }> {
+    const tests = earlyRun(command, (f) => { try { return readFileSync(join(place, f), 'utf8'); } catch { return ''; } });
+    if (!tests || await this.fast(repo, v.target, command)) return {};
+    const filesOf = async (commit: string) => new Set((await git(repo, ['ls-tree', '-r', '-z', '--name-only', commit])).split('\0').filter(tests.runs));
+    const all = await filesOf(v.merged!);
+    const picked = (await this.affected(change.id, v.target)).filter((f) => all.has(f));
+    if (!picked.length || picked.length > all.size * MOST) return {};
+
+    /** Null if this commit has none of the tests. */
+    const run = async (commit: string) => {
+      const has = await filesOf(commit), files = picked.filter((f) => has.has(f));
+      return files.length ? this.run(await this.checkout(repo, commit), setup, tests.command(files), signal) : null;
+    };
+    // A test must have failed. A runner that found no tests or did not start says nothing about the change.
+    const fails = (r: CheckResult | null) => !!r?.code && !(setup && r.command === setup) && failures(r.output).length > 0;
+    step(`Testing first what it affects: ${picked.length} of ${all.size} test files`);
+    const together = await run(v.merged!);
+    if (fails(together)) {
+      step('An affected test fails. Testing each side by itself');
+      const before = await run(v.target);
+      const alone = before && before.code !== 0 ? null : await run(change.head);
+      // It must fail twice, or it may just be a flaky test.
+      if ((!before || before.code === 0) && fails(alone && alone.code !== 0 ? alone : await run(v.merged!))) {
+        Object.assign(v, { together, before, alone, early: true });
+        return { why: !alone ? 'Fails with the landed code' : alone.code !== 0 ? 'This change fails by itself' : 'Passes by itself, fails with the landed code' };
+      }
+    } else if (together!.code === 0 && !await isDirty(place)) return { ready: true };
+    await this.checkout(repo, v.merged!); // the check starts as clean as without an early run
+    return {};
+  }
+
+  /** Whether the whole check was quick when it last passed on landed code. */
+  private async fast(repo: string, commit: string, command: string) {
+    const landed = (await git(repo, ['rev-list', '-n', '200', commit])).trim().split('\n');
+    const last = this.db.prepare("SELECT data ->> 'ms' AS ms FROM checks WHERE commit_id IN (SELECT value FROM json_each(?)) AND data ->> 'command' = ? ORDER BY rowid DESC LIMIT 1").get(JSON.stringify(landed), command) as { ms: number } | undefined;
+    return !!last && last.ms < FAST_MS;
   }
 
   private stopLearning() { this.learning.abort.abort(); return this.learning.done; }
@@ -107,17 +158,23 @@ export class Queue {
     return place;
   }
 
-  /** A commit that passed is not tested again. A failure is, since it may have been a timeout or a flaky test. */
-  private async check(place: string, commit: string, setup: string, command: string, signal: AbortSignal): Promise<CheckResult> {
+  /** A commit that passed is not tested again. A failure is, since it may have been a timeout or a flaky test. `ready`: the setup command has just run. */
+  private async check(place: string, commit: string, setup: string, command: string, signal: AbortSignal, ready = false): Promise<CheckResult> {
     signal.throwIfAborted();
     const key = `${setup}\n${command}`;
     const known = this.db.prepare('SELECT data FROM checks WHERE commit_id = ? AND command = ?').get(commit, key) as { data: string } | undefined;
     if (known) return JSON.parse(known.data);
+    const result = await this.run(place, ready ? '' : setup, command, signal);
+    if (result.code === 0) this.db.prepare('INSERT INTO checks VALUES (?, ?, ?)').run(commit, key, JSON.stringify(result));
+    return result;
+  }
+
+  private async run(place: string, setup: string, command: string, signal: AbortSignal): Promise<CheckResult> {
+    signal.throwIfAborted();
     let result: CheckResult | undefined;
     if (setup) result = await runCommand(setup, place, signal);
     if (!result || result.code === 0) result = await runCommand(command, place, signal);
     signal.throwIfAborted();
-    if (result.code === 0) this.db.prepare('INSERT INTO checks VALUES (?, ?, ?)').run(commit, key, JSON.stringify(result));
     return result;
   }
 
@@ -128,7 +185,7 @@ export class Queue {
     this.engine.setChange(change.id, { state: 'blocked' }, why);
     const rounds = (this.db.prepare(`SELECT count(*) AS n FROM changes c JOIN validations v ON v.change = c.id WHERE c.agent = ? AND v.data ->> 'sentAt' IS NOT NULL
       AND c.id > coalesce((SELECT max(id) FROM changes WHERE agent = ? AND state = 'landed'), 0)`).get(change.agentId, change.agentId) as { n: number }).n;
-    const theirs = v.conflicts.length > 0 || v.before?.code === 0;
+    const theirs = v.conflicts.length > 0 || v.early || v.before?.code === 0;
     if (theirs && rounds < AUTOMATIC_ROUNDS && this.engine.agent(change.agentId).status !== 'canceled') this.send(change.id);
   }
 
@@ -156,7 +213,7 @@ export class Queue {
     const failed = v.together ? report(failures(v.together.output), v.before?.code ? failures(v.before.output).map((f) => f.name) : []) : '';
     const evidence = v.conflicts.length
       ? `Git could not merge these files, which now contain conflict markers: ${v.conflicts.join(', ')}. Resolve every marker and keep the intent of both sides.`
-      : `\`${v.together!.command}\` fails with exit code ${v.together!.code ?? 'none (it was stopped)'}. ${change.detail}.\n\n${failed ? asData('What fails. Run the command for its whole output', failed) : asData('The end of its output', v.together!.output.slice(-6000))}`;
+      : `\`${v.together!.command}\` fails with exit code ${v.together!.code ?? 'none (it was stopped)'}. ${change.detail}.${v.early ? ` These are only the tests your change affects. The full check, \`${this.engine.project()?.checkCommand}\`, has not run on it yet.` : ''}\n\n${failed ? asData('What fails. Run the command for its whole output', failed) : asData('The end of its output', v.together!.output.slice(-6000))}`;
     this.engine.tell(change.agentId, `Your change #${id} "${change.summary}" is blocked and did not land.\n\nOrvyn has merged the landed code into your worktree, so you can see and test both together.\n\n${evidence}${v.cause ? `\n\n${v.cause}` : ''}\n\nFix the cause in your worktree. Do not weaken or delete tests to make them pass. Then say what you changed.`, v.target);
     this.save(id, { ...v, sentAt: Date.now() });
   }

@@ -382,6 +382,7 @@ function ChangePanel({ focus, change: c, agent, agents, onShow }: {focus(id:stri
           {!v?.together && <p className="muted">{c.state === 'validating' ? 'Running checks…' : 'No combined test result available.'}</p>}
           {v?.sentAt && c.state === 'blocked' && <p className="muted">{agent?.name} has this evidence and the landed code, and can hand in a fixed version.</p>}
           {v && v.conflicts.length > 0 && <div><h3>Git could not merge</h3>{v.conflicts.map((f) => <p key={f} className="code">{f}</p>)}</div>}
+          {v?.early && <p className="muted">Only the tests it affects ran, to fail sooner. Your full check runs once they pass.</p>}
           {rows.map(([name, r]) => <Check key={name} name={name} result={r!} />)}
           {c.state === 'blocked' && <Cause impact={reach?.impact ?? null} output={v?.together?.output ?? ''} />}
           <Reach change={c} found={reach} agents={agents} output={v?.together?.output ?? ''} onShow={onShow} />

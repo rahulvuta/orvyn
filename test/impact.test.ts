@@ -155,6 +155,7 @@ test('an agent whose own edit fails is told only what fails and which of its edi
   await t.heard(a, 2);
   assert.match(t.sent(a)[1], /This change fails by itself[\s\S]*What fails\. [\s\S]*AssertionError[\s\S]*The failing tests run this code, which you changed: cartTotal \(src\/cart\.ts:\d+\)/);
   assert.doesNotMatch(t.sent(a)[1], /duration_ms|node:internal|worktrees\/integration/, 'nothing it cannot use');
+  assert.deepEqual((await t.queue.affected(change, git(t.repo, 'rev-parse', 'HEAD').trim())).sort(), ['test/cart.test.ts', 'test/checkout.test.ts'], 'which tests to run first');
   assert.match((await t.queue.routes('GET', ['changes', String(change)], {}) as any).validation.together.output, /duration_ms[\s\S]*node:internal/, 'the user still sees all of it');
 });
 
