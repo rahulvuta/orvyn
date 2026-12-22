@@ -1,3 +1,4 @@
+import {commits,commitFiles} from './recovery.ts';
 import { sessionLibrary } from './sessions.ts';
 import { timingSafeEqual } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -82,6 +83,23 @@ export function createServer(o: { engine: Engine; adapters: Record<Provider, Ada
       if (result) return result;
     }
     if (req.method === 'POST') {
+      if(area==='repository-history'){
+        const path=engine.project()?.path
+        if(!path||b.project!==path)throw new UserError('The project changed.')
+        if(b.provider==='git'){
+          if(b.hash!==undefined){
+            const files=await commitFiles(path,text(b.hash,'Commit'))
+            if(engine.project()?.path!==path)throw new UserError('The project changed.')
+            return {files}
+          }
+          const rows=await commits(path)
+          if(engine.project()?.path!==path)throw new UserError('The project changed.')
+          return {rows}
+        }
+        if(b.provider!=='claude'&&b.provider!=='codex')throw new UserError('Unknown provider.')
+        if(!Number.isInteger(b.offset)||b.offset<0||b.offset>=100)throw new UserError('Invalid page.')
+        return lookup(b.provider,path,undefined,false,undefined,b.offset)
+      }
       if (area === 'sessions') {
         if (b.provider !== 'claude' && b.provider !== 'codex') throw new UserError('Unknown provider.');
         return lookup(b.provider, text(b.project,'Project'), b.id === undefined ? undefined : text(b.id,'Session'), true, b.child===undefined?undefined:text(b.child,'Subagent'));

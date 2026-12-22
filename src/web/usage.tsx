@@ -1,3 +1,4 @@
+import { PastUsage, usePast } from './recovery.tsx';
 import { useEffect, useState } from 'react';
 import type { Agent, AgentUsage, Limits, Provider } from '../shared/types.ts';
 import { get } from './api.ts';
@@ -6,7 +7,7 @@ import { count, NAMES, useAction } from './panels.tsx';
 const when = (at: number) =>
   new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-export function UsagePanel({ agents }: { agents: Agent[] }) {
+export function UsagePanel({ agents, past, open }: { agents: Agent[]; past: ReturnType<typeof usePast>; open(id: string): void }) {
   const [rows, setRows] = useState<AgentUsage[] | null>(null);
   const { run, error } = useAction();
   const reported = agents.filter((a) => a.usage);
@@ -20,7 +21,8 @@ export function UsagePanel({ agents }: { agents: Agent[] }) {
   return (
     <>
       <section className="scroll surface grow">
-        <h2>Reported tokens</h2>
+        <PastUsage past={past} open={open} />
+        <h2>Orvyn-managed usage</h2>
         {known.length > 0 && (
           <div className="metrics">
             {(['input', 'cached', 'output'] as const).map((k) => (
@@ -34,7 +36,7 @@ export function UsagePanel({ agents }: { agents: Agent[] }) {
         )}
         <h3>Tokens in this project</h3>
         {error}
-        {rows && !rows.length && <p className="muted">No agents yet.</p>}
+        {rows && !rows.length && <p className="muted">No Orvyn-managed agents yet.</p>}
         {rows && rows.length > 0 && (
           <table className="usage">
             <thead>

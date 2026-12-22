@@ -1,3 +1,5 @@
+import { claudeSummary, codexSummary, rollout } from './recovery.ts';
+import type { Summary } from '../shared/recovery.ts';
 import { listSessions, getSessionMessages, listSubagents, getSubagentMessages } from '@anthropic-ai/claude-agent-sdk';
 import { realpathSync } from 'node:fs';
 import type { Provider } from '../shared/types.ts';
@@ -89,6 +91,8 @@ const claude: Reader = {
     return { ...transcript(messages), subagents };
   },
 };
+// Paths stay server-side and expire with the listing.
+const logs = new WeakMap<SavedSession, string>();
 const codex: Reader = {
   async list(paths) {
     const c = await quiet();
@@ -106,20 +110,24 @@ const codex: Reader = {
         more: !!result.nextCursor,
         sessions: result.data
           .filter((r: Item) => !r.ephemeral)
-          .map((r: Item) => ({
-            id: r.id,
-            provider: 'codex',
-            title: clean(r.name || r.agentNickname || r.preview) || 'Codex thread',
-            origin:
-              clean(r.originator) ||
-              ({ cli: 'Codex CLI', vscode: 'VS Code', appServer: 'App Server' } as Record<string, string>)[r.source] ||
-              (r.parentThreadId ? 'Codex subagent' : 'Codex'),
-            cwd: r.cwd,
-            branch: clean(r.gitInfo?.branch),
-            model: clean(r.model),
-            updated: r.updatedAt * 1000,
-            active: r.status?.type === 'active',
-          })),
+          .map((r: Item) => {
+            const session: SavedSession = {
+              id: r.id,
+              provider: 'codex',
+              title: clean(r.name || r.agentNickname || r.preview) || 'Codex thread',
+              origin:
+                clean(r.originator) ||
+                ({ cli: 'Codex CLI', vscode: 'VS Code', appServer: 'App Server' } as Record<string, string>)[r.source] ||
+                (r.parentThreadId ? 'Codex subagent' : 'Codex'),
+              cwd: r.cwd,
+              branch: clean(r.gitInfo?.branch),
+              model: clean(r.model),
+              updated: r.updatedAt * 1000,
+              active: r.status?.type === 'active',
+            };
+            if (typeof r.path === 'string') logs.set(session, r.path);
+            return session;
+          }),
       };
     } finally {
       c.close();
@@ -141,7 +149,7 @@ const codex: Reader = {
 
 // Recheck membership on every read and fork. No caller-supplied path reaches a provider.
 export function sessionLibrary(engine: Engine, readers: Record<Provider, Reader> = { claude, codex }) {
-  return async function lookup(provider: Provider, project: string, id?: string, history = false, child?: string) {
+  return async function lookup(provider: Provider, project: string, id?: string, history = false, child?: string, offset?: number) {
     if (!project || engine.project()?.path !== project) throw new UserError('Reopen the current project before browsing sessions.');
     const managed = new Set(engine.agents().map((a) => a.worktree && canonical(a.worktree)));
     const trees = await git(project, ['worktree', 'list', '--porcelain', '-z']);
@@ -166,6 +174,33 @@ export function sessionLibrary(engine: Engine, readers: Record<Provider, Reader>
         paths.includes(canonical(s.cwd)) &&
         !engine.ownsSession(provider, s.id),
     );
+    if (offset !== undefined) {
+      const batch = sessions.slice(offset, offset + 5);
+      const rows: Summary[] = [];
+      const c = provider === 'codex' && batch.length ? await quiet() : undefined;
+      try {
+        for (const s of batch) {
+          if (engine.project()?.path !== project) throw new UserError('The project changed.');
+          try {
+            if (c) {
+              const page = await c.request('thread/turns/list', {
+                threadId: s.id,
+                itemsView: 'full',
+                limit: 30,
+                sortDirection: 'desc',
+              });
+              rows.push(codexSummary(s.id, page.data.toReversed(), !!page.nextCursor, await rollout(s.id, logs.get(s))));
+            } else rows.push(claudeSummary(s.id, await getSessionMessages(s.id, { dir: s.cwd })));
+          } catch {
+            rows.push({ id: s.id, actions: [], partial: true, unavailable: true });
+          }
+        }
+      } finally {
+        c?.close();
+      }
+      if (engine.project()?.path !== project) throw new UserError('The project changed.');
+      return { rows, more: offset + batch.length < sessions.length };
+    }
     const session = sessions.find((s) => s.id === id);
     if (id !== undefined && !session) throw new UserError('This session is no longer available in this repository.');
     if (session && !history && session.active) throw new UserError('Wait for the provider to finish its turn.');
