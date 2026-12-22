@@ -144,6 +144,20 @@ test('an agent in the middle of its work hears once what changed under it, with 
   assert.deepEqual((await t.predicted(shipping)).relies.changes, [], 'it was written on top of the new code');
 });
 
+test('an agent whose own edit fails is told only what fails and which of its edits that runs', async () => {
+  const t = await shop();
+  const a = await t.add('claude');
+  const file = join(t.engine.agent(a).worktree!, 'src/cart.ts');
+  writeFileSync(file, readFileSync(file, 'utf8').replace(/return /, 'return 1 + '));
+  const change = await t.submit(a, 'Break the total');
+  t.finish(a);
+  await t.reach(change, 'blocked');
+  await t.heard(a, 2);
+  assert.match(t.sent(a)[1], /This change fails by itself[\s\S]*What fails\. [\s\S]*AssertionError[\s\S]*The failing tests run this code, which you changed: cartTotal \(src\/cart\.ts:\d+\)/);
+  assert.doesNotMatch(t.sent(a)[1], /duration_ms|node:internal|worktrees\/integration/, 'nothing it cannot use');
+  assert.match((await t.queue.routes('GET', ['changes', String(change)], {}) as any).validation.together.output, /duration_ms[\s\S]*node:internal/, 'the user still sees all of it');
+});
+
 test('a blocked change carries the likely cause, and an idle agent gets one turn for alert and evidence', async () => {
   const t = await shop();
   const [a, b] = [await t.add('claude'), await t.add('codex')];

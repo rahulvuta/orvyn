@@ -110,6 +110,8 @@ The graph always describes the landed code, never an agent's unfinished work, an
 
 Open a change in the merge line to see which functions it changes, what depends on them and which tests cover them. What the TypeScript compiler now rejects comes first, then code that may break because something it uses was removed or has a new signature, then code that still fits but may behave differently. **Show in graph** marks those places. When a change is blocked, you also see which landed code it relies on that changed since it was started.
 
+The agent of a blocked change is sent only the tests that fail, their errors and the likely cause. This reads the output of `node --test`, Vitest, Jest, pytest and `tsc`; from other tools it gets the end of the output. You always see all of it.
+
 When a change lands with a different signature or description, agents whose own edits use that code are told once, between their turns, and get the new code. A change inside a function alerts nobody.
 
 Agents get the same answer while they work. Before they hand in, `check_change` tells them what their edits could break, with the lines to look at and the tests to run, so they need not search for callers.

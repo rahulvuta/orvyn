@@ -37,7 +37,7 @@ export class Impacts {
       CREATE TABLE IF NOT EXISTS alerts (change INTEGER NOT NULL REFERENCES changes(id), agent TEXT NOT NULL REFERENCES agents(id), reason TEXT NOT NULL, PRIMARY KEY (change, agent));
     `);
     o.engine.impact = (id) => this.label(id);
-    o.queue.cause = (id) => this.cause(id);
+    o.queue.cause = (id, failing) => this.cause(id, failing);
     o.engine.subscribe((m) => {
       if (m.kind !== 'event' || m.event.type !== 'change' || !m.change) return;
       const { change } = m, { state } = m.event.data;
@@ -83,13 +83,17 @@ export class Impacts {
     return [i.relies.changes.length && `relies on changed ${i.relies.changes.slice(0, 2).map((c) => c.name).join(', ')}`, open.length && `affects ${open.length}`].filter(Boolean).join(', ');
   }
 
-  /** What landed code a failing change relies on, for its agent. Empty if the graph does not know. */
-  private async cause(id: number) {
+  /** What likely makes a change fail, for its agent: landed code it relies on, or else its own edits that the failing tests run. Empty if the graph does not know. */
+  private async cause(id: number, failing: string[]) {
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([this.line, new Promise((ok) => { timer = setTimeout(ok, WAIT_MS); })]);
     clearTimeout(timer);
-    const relies = this.get(id)?.relies;
-    if (!relies?.changes.length) return '';
+    const found = this.get(id), relies = found?.relies;
+    if (!relies?.changes.length) {
+      const run = found?.tests.filter((t) => failing.some((f) => f.includes(t.name))) ?? [];
+      const own = found?.changes.filter((c) => c.change !== 'added' && run.some((t) => t.via === c.name)).slice(0, 8) ?? [];
+      return own.length ? `The code graph shows a likely cause. The failing tests run this code, which you changed: ${own.map((c) => `${c.name} (${c.file}:${c.line})`).join(', ')}.` : '';
+    }
     const users = relies.affected.map((a) => `${a.name} (${a.file}:${a.line})${byName(a.link)}`).slice(0, 10).join(', ');
     return `The code graph shows a likely cause. Since you started, this landed:\n\n${asData('What changed', relies.changes.slice(0, 8).map(describe).join('\n\n'))}\n\nYour change relies on it here: ${users}.`;
   }
