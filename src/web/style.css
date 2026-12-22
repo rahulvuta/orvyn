@@ -584,3 +584,5 @@ svg.inline { width: 14px; height: 14px; vertical-align: -2px; }
 .history-list .mark-icon{display:grid;place-items:center}
 .usage .pick{white-space:normal;padding:4px 0}
 .usage .pick small{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.session-arrival { background: var(--raised); color: var(--ink); }
+.session-arrival span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

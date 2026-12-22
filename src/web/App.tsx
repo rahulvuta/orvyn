@@ -279,6 +279,16 @@ export function App() {
           {!problem && <button onClick={() => setNotice('')}>Dismiss</button>}
         </div>
       )}
+      {library.arrival && id !== keyOf(library.arrival) && (
+        <div className="banner session-arrival" role="status">
+          <span className="grow">New session in {library.arrival.origin} · {library.arrival.title}</span>
+          <button onClick={() => {
+            focus(keyOf(library.arrival!));
+            library.dismiss();
+          }}>View session</button>
+          <button className="quiet" onClick={library.dismiss}>Dismiss</button>
+        </div>
+      )}
       <div className="split">
         <nav aria-label="Pages">
           <div className="rail">

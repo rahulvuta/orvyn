@@ -1,3 +1,4 @@
+import { busyClaude, codexActivity } from './session-watch.ts';
 import { claudeSummary, codexSummary, rollout } from './recovery.ts';
 import type { Summary } from '../shared/recovery.ts';
 import { listSessions, getSessionMessages, listSubagents, getSubagentMessages } from '@anthropic-ai/claude-agent-sdk';
@@ -65,6 +66,7 @@ export function transcript(items: Item[], more = false): Transcript {
 
 const claude: Reader = {
   async list(paths) {
+    const busy = await busyClaude();
     const rows = await listSessions({ dir: paths[0], includeWorktrees: true, includeProgrammatic: false, limit: limit + 1 });
     return {
       sessions: rows
@@ -76,7 +78,7 @@ const claude: Reader = {
           origin: 'Claude Code',
           cwd: r.cwd!,
           updated: r.lastModified,
-          active: false,
+          active: busy.has(r.sessionId),
           title: clean(r.customTitle || r.summary || r.firstPrompt) || 'Claude session',
           branch: clean(r.gitBranch),
         })),
@@ -176,6 +178,11 @@ export function sessionLibrary(engine: Engine, readers: Record<Provider, Reader>
         paths.includes(canonical(s.cwd)) &&
         !engine.ownsSession(provider, s.id),
     );
+    if (provider === 'codex' && offset === undefined) {
+      const recent = sessions.filter((s) => id ? s.id === id : Date.now() - s.updated < 3600000 || s.active);
+      for (let i = 0; i < recent.length; i += 8)
+        await Promise.all(recent.slice(i, i + 8).map((s) => codexActivity(s, logs.get(s))));
+    }
     if (offset !== undefined) {
       const batch = [...sessions.filter((s) => !s.helper), ...sessions.filter((s) => s.helper)].slice(offset, offset + 5);
       const rows: Summary[] = [];

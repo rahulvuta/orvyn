@@ -1,3 +1,4 @@
+import { watchSessions } from './session-watch.ts';
 import {commits,commitDiff} from './recovery.ts';
 import { sessionLibrary } from './sessions.ts';
 import { timingSafeEqual } from 'node:crypto';
@@ -72,6 +73,14 @@ export function createServer(o: { engine: Engine; adapters: Record<Provider, Ada
     const [, , area, id, action] = url.pathname.split('/');
     if (req.method === 'GET') {
       if (area === 'state') return engine.state();
+      if (area === 'session-events') {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
+        res.write(': connected\n\n');
+        const stop = watchSessions((provider) => res.write('data: ' + provider + '\n\n'));
+        const beat = setInterval(() => res.write(': \n\n'), 20000);
+        res.on('close', () => { stop(); clearInterval(beat); });
+        return;
+      }
       if (area === 'events') return stream(req, res, url);
       if (area === 'providers') return Promise.all([provider('claude'), provider('codex')]);
       if (area === 'agents' && action === 'history') return engine.history(id);

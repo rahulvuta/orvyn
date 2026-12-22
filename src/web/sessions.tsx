@@ -29,50 +29,99 @@ type Library = { project: string; results: Partial<Record<Provider, Result>> };
 
 export function useLibrary(project: string) {
   const [store, set] = useState<Library>({ project: '', results: {} });
-  const [version, refresh] = useState(0);
   const [enabled, enable] = useState(() => readPreference('orvyn:discovery') !== 'off');
   const [pins, pin] = useState<Record<string, boolean>>({});
   const [loading, busy] = useState(false);
   const prefix = project + '|';
+  const [arrival, announce] = useState('');
+  const [connected, connect] = useState(false);
+  const refresh = useRef(() => {});
   useEffect(() => {
+    announce('');
     if (!project || !enabled) return;
     let stale = false;
+    const started = Date.now();
+    const initial = new Set<Provider>(providers);
+    const previous = new Map<Provider, SessionList>();
+    const running = new Set<Provider>();
+    const queued = new Set<Provider>();
+    const timers = new Map<Provider, number>();
     busy(true);
-    const tasks = providers.map(async (provider) => {
-      const result = await post<SessionList>('sessions', { project, provider }).catch((e) => ({
-        sessions: [],
-        more: false,
-        problem: e.message,
-      }));
+    async function scan(provider: Provider) {
       if (stale) return;
-      pin((prev) => {
-        const next = { ...prev };
-        for (const s of result.sessions) {
-          const id = prefix + keyOf(s);
-          const value = readPreference('orvyn:link:' + id);
-          if (value !== null) next[id] = value === '1';
+      if (running.has(provider)) {
+        queued.add(provider);
+        return;
+      }
+      running.add(provider);
+      const last = previous.get(provider);
+      try {
+        const result = await post<SessionList>('sessions', { project, provider });
+        if (stale) return;
+        if (last) {
+          const added = result.sessions.find(
+            (s) => !last.sessions.some((r) => r.id === s.id) && (s.active || s.updated >= started - 2000),
+          );
+          if (added) announce(keyOf(added));
         }
-        return next;
-      });
+        previous.set(provider, result);
+        if (JSON.stringify(result) === JSON.stringify(last)) return;
+        pin((prev) => {
+          const next = { ...prev };
+          for (const s of result.sessions) {
+            const id = prefix + keyOf(s);
+            const value = readPreference('orvyn:link:' + id);
+            if (value !== null) next[id] = value === '1';
+          }
+          return next;
+        });
+        update(provider, result);
+      } catch (e) {
+        if (stale) return;
+        const result = { ...(last ?? { sessions: [], more: false }), problem: (e as Error).message };
+        previous.set(provider, result);
+        update(provider, result);
+      } finally {
+        initial.delete(provider);
+        if (!stale && !initial.size) busy(false);
+        if (!stale)
+          timers.set(
+            provider,
+            window.setTimeout(() => {
+              running.delete(provider);
+              if (queued.delete(provider)) void scan(provider);
+            }, 850),
+          );
+      }
+    }
+    function update(provider: Provider, result: Result) {
       set((prev) => ({ project, results: { ...(prev.project === project ? prev.results : {}), [provider]: result } }));
-    });
-    Promise.all(tasks).then(() => {
-      if (!stale) busy(false);
-    });
+    }
+    const check = () => providers.forEach((p) => void scan(p));
+    refresh.current = check;
+    const source = new EventSource('/api/session-events');
+    source.onmessage = ({ data }) => {
+      if (data === 'claude' || data === 'codex') void scan(data);
+    };
+    let first = true;
+    source.onopen = () => {
+      connect(true);
+      if (!first) check();
+      first = false;
+    };
+    source.onerror = () => connect(false);
+    check();
+    const fallback = window.setInterval(check, 20000);
+    window.addEventListener('focus', check);
     return () => {
       stale = true;
+      source.close();
+      connect(false);
+      window.removeEventListener('focus', check);
+      clearInterval(fallback);
+      timers.forEach((timer) => clearTimeout(timer));
     };
-  }, [project, version, enabled]);
-  // Refresh metadata on return from another app, not on each streaming event.
-  useEffect(() => {
-    if (!enabled || !project || loading) return;
-    const checked = Date.now();
-    const onFocus = () => {
-      if (Date.now() - checked > 30000) refresh((n) => n + 1);
-    };
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, [enabled, project, loading]);
+  }, [project, enabled]);
   const results = store.project === project && enabled ? store.results : {};
   const all = providers.flatMap((p) => results[p]?.sessions ?? []).filter((s) => !s.helper).sort((a, b) => b.updated - a.updated);
   const preference = (s: SavedSession) => pins[prefix + keyOf(s)];
@@ -100,7 +149,10 @@ export function useLibrary(project: string) {
     pinned,
     toggle,
     hide,
-    refresh: () => refresh((x) => x + 1),
+    arrival: all.find((s) => keyOf(s) === arrival),
+    dismiss: () => announce(''),
+    connected,
+    refresh: () => refresh.current(),
     switchDiscovery: () => {
       savePreference('orvyn:discovery', enabled ? 'off' : 'on');
       set({ project: '', results: {} });
@@ -125,11 +177,21 @@ export function SavedChat({ s, l, onContinue }: { s: SavedSession; l: LibrarySta
   const [role, setRole] = useState('worker');
   const [model, setModel] = useState(s.model ?? '');
   const log = useRef<HTMLDivElement>(null);
-  const linked = l.pinned(s);
+  const revision = useRef('');
+  const reread = useRef<() => void>(() => {});
   useEffect(() => {
     let stale = false;
     let timer: number | undefined;
+    let reading = false;
+    let queued = false;
     async function read() {
+      if (stale) return;
+      if (reading) {
+        queued = true;
+        return;
+      }
+      reading = true;
+      clearTimeout(timer);
       try {
         const result = await post<Transcript>('sessions', { project: l.project, provider: s.provider, id: s.id, child });
         if (stale) return;
@@ -145,14 +207,25 @@ export function SavedChat({ s, l, onContinue }: { s: SavedSession; l: LibrarySta
       } catch (e) {
         if (!stale) fail((e as Error).message);
       }
-      if (!stale && linked) timer = window.setTimeout(read, 30000);
+      reading = false;
+      if (!stale) timer = window.setTimeout(read, queued ? 250 : 20000);
+      queued = false;
     }
+    reread.current = read;
+    revision.current = s.updated + ':' + s.active;
     void read();
     return () => {
       stale = true;
       clearTimeout(timer);
     };
-  }, [s.id, s.provider, s.updated, l.project, linked, generation, child]);
+  }, [s.id, s.provider, l.project, generation, child]);
+  useEffect(() => {
+    const next = s.updated + ':' + s.active;
+    if (revision.current !== next) {
+      revision.current = next;
+      reread.current();
+    }
+  }, [s.updated, s.active]);
   /** Starting the provider's program takes a moment, so it is asked only when you are about to write. */
   async function options() {
     const [found, r] = await Promise.all([get<ProviderInfo[]>('providers'), get<{ roles: Role[] }>('roles')]);
@@ -212,7 +285,7 @@ export function SavedChat({ s, l, onContinue }: { s: SavedSession; l: LibrarySta
             ? `Still working in ${s.origin}. You can reply when it finishes.`
             : child
               ? 'Go back to the main conversation to reply.'
-              : 'Continue this session in its own worktree'
+              : 'Continue as a copy in a new worktree'
         }
         disabled={s.active || !!child || !data}
         onFocus={() => void options().then(setModel, () => {})}
@@ -290,7 +363,9 @@ export function Sessions({
       tag: s.active ? { text: 'Working', tone: 'working' } : { text: ago(s.updated), tone: 'idle' },
     })),
   ].filter((r) => (!filter || r.provider === filter) && `${r.title} ${r.meta}`.toLowerCase().includes(query.toLowerCase()));
-  const key = id ?? rows[0]?.key;
+  const [selected, remember] = useState<string>();
+  const key = id ?? (rows.some((r) => r.key === selected) ? selected : rows[0]?.key);
+  useEffect(() => remember(key), [key]);
   const agent = agents.find((a) => a.id === key);
   const s = l.all.find((s) => keyOf(s) === key);
   return (
@@ -324,6 +399,9 @@ export function Sessions({
           ))}
           {!rows.length && !l.loading && <small>{query || filter ? 'Nothing matches.' : 'No conversations yet.'}</small>}
         </div>
+        {l.enabled && !l.loading && (
+          <small role="status">{l.connected ? 'Watching for local sessions' : 'Checking periodically'}</small>
+        )}
         {l.loading && <small>Looking for sessions on this Mac…</small>}
         {providers.map((p) => {
           const result = l.results[p];
@@ -340,7 +418,13 @@ export function Sessions({
             <input type="checkbox" checked={l.enabled} onChange={l.switchDiscovery} />
             Find sessions on this Mac
           </label>
-          <button className="quiet" title="Look again" aria-label="Look again" disabled={!l.enabled || l.loading} onClick={l.refresh}>
+          <button
+            className="quiet"
+            title="Look again"
+            aria-label="Look again"
+            disabled={!l.enabled || l.loading}
+            onClick={l.refresh}
+          >
             <RefreshCw />
           </button>
         </div>
@@ -366,6 +450,11 @@ export function Sessions({
             <SavedChat s={s} l={l} onContinue={select} />
           </section>
           <aside className="context scroll">
+            <h3>Live preview</h3>
+            <p>
+              Messages appear as the provider saves them. Replying creates a separate session and worktree. Unsaved edits stay in
+              the original folder.
+            </p>
             <h3>Started in</h3>
             <p>
               {s.origin}, {new Date(s.updated).toLocaleString()}
@@ -396,7 +485,11 @@ export function Sessions({
       ) : (
         <section className="surface grow placeholder">
           <Emblem size={56} busy={l.loading} />
-          {l.loading ? 'Looking for sessions…' : id ? 'This conversation is starting, or is no longer here.' : 'No conversations yet.'}
+          {l.loading
+            ? 'Looking for sessions…'
+            : id
+              ? 'This conversation is starting, or is no longer here.'
+              : 'No conversations yet.'}
           {!l.loading && <button onClick={add}>Start an agent</button>}
         </section>
       )}
