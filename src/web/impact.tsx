@@ -32,7 +32,7 @@ const Contract = ({ of: c }: { of: SymbolChange }) => (
 
 const Places = ({ list, output = '' }: { list: Affected[]; output?: string }) => (
   <ul className="places">{list.map((a) => (
-    <li key={a.id}><strong>{a.name}</strong> {a.kind === 'test' && failed(output, a.name) && <span className="status" data-tone="bad">Failed</span>} <span className="muted">{a.edited && a.kind !== 'test' ? 'also edited here' : a.steps > 1 ? `${a.steps} steps away` : ''} <span className="code">{a.file}:{a.usedAt ?? a.line}</span></span></li>
+    <li key={a.id}><strong>{a.name}</strong> {a.kind === 'test' && failed(output, a.name) && <span className="status" data-tone="bad">Failed</span>} <span className="muted">{a.edited && a.kind !== 'test' ? 'also edited here' : a.steps > 1 ? `${a.steps} steps away` : a.ran ? 'ran this code last time' : ''} <span className="code">{a.file}:{a.usedAt ?? a.line}</span></span></li>
   ))}</ul>
 );
 

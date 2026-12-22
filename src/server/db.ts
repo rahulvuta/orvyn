@@ -36,6 +36,7 @@ export function openDb(file: string) {
       state TEXT NOT NULL DEFAULT 'submitted', review TEXT NOT NULL DEFAULT 'none',
       detail TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL DEFAULT 0
     );
+    CREATE TABLE IF NOT EXISTS coverage (project TEXT NOT NULL, node TEXT NOT NULL, commit_id TEXT NOT NULL, tests TEXT NOT NULL, PRIMARY KEY (project, node)) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS events (
       id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL REFERENCES agents(id),
       type TEXT NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL

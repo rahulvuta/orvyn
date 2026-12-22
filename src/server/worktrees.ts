@@ -161,9 +161,9 @@ export function writesInside(root: string, path: string) {
 }
 
 /** Runs a command the user typed in the project settings, through their shell. Stops everything it started. */
-export const runCommand = (command: string, cwd: string, signal: AbortSignal) => new Promise<CheckResult>((ok, fail) => {
+export const runCommand = (command: string, cwd: string, signal: AbortSignal, env: Record<string, string> = {}) => new Promise<CheckResult>((ok, fail) => {
   const started = Date.now();
-  const child = spawn(command, { cwd, shell: true, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI: '1', NO_COLOR: '1', FORCE_COLOR: '0' } });
+  const child = spawn(command, { cwd, shell: true, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI: '1', NO_COLOR: '1', FORCE_COLOR: '0', ...env } });
   let output = '';
   const stop = () => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ } };
   const timer = setTimeout(() => { output += '\nStopped after 10 minutes.'; stop(); }, 10 * 60_000);

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { byName, type GraphNode } from '../shared/graph.ts';
 import type { Affected, Impact, SymbolChange } from '../shared/impact.ts';
 import { getContext, recordNote } from './context.ts';
+import { moreTests, testsThatRan } from './coverage.ts';
 import { asData } from './data.ts';
 import { redact, UserError } from './engine.ts';
 import { queryGraph, type Graph } from './graph.ts';
@@ -31,7 +32,7 @@ function report(i: Impact) {
     list('Landed since you started, and your code relies on it', i.relies.changes.map((c) => `${c.id}: ${HOW[c.change]}. Used by ${i.relies.affected.filter((a) => a.via === c.name).slice(0, 3).map((a) => a.name).join(', ')}`), 10),
     list('Calls the compiler cannot follow, with a name you changed', i.uncertain.map((u) => `${u.text} at ${u.file}:${u.line}`), 10),
     list('Still fits, but may behave differently', open.filter((a) => a.risk !== 'break').map((a) => `${place(a)}${a.steps > 1 ? `, ${a.steps} steps away` : ''}`), 12),
-    list('Tests to run', [...files].map(([file, tests]) => `${file}: ${tests.length > 2 ? `${tests.length} tests` : tests.map((t) => t.name).join(', ')}`), 15),
+    list('Tests to run', [...files].map(([file, tests]) => `${file}: ${tests.length > 2 ? `${tests.length} tests` : tests.map((t) => (t.ran ? 'ran this code last time' : t.name)).join(', ')}`), 15),
     list('You changed', [...altered.map((c) => `${c.id}: ${HOW[c.change]}`), ...added ? [`${added} new`] : []], 30),
   ];
   if (!i.changes.length && !i.breaks?.length) parts.unshift('Your edits change no function, type or exported constant that Orvyn can read, so it knows of nothing that depends on them.');
@@ -42,6 +43,14 @@ function report(i: Impact) {
 /** The code graph, as tools for agents. */
 export function graphTools({ graph, db }: { graph: Graph; db: DatabaseSync }): Record<string, Tool> {
   const answer = (revision: string, text: string) => asData(`The code graph at commit ${revision.slice(0, 7)}`, redact(text));
+  /** The tests that ran some code though no link leads there from them. */
+  const ranLastTime = (nodes: GraphNode[], found: GraphNode[]) => {
+    const linked = new Set([nodes[0], ...found.filter((n) => n.kind === 'test')].map((n) => n.file));
+    const ran = testsThatRan(db, graph.read((project) => project), nodes.map((n) => n.id)).filter((r) => !linked.has(r.test));
+    const { known } = graph.users(ran.map((r) => r.test));
+    const tests = ran.filter((r) => known.includes(r.test)).map((r) => r.test);
+    return tests.length ? `Tests that ran it last time, at commit ${ran[0].commit.slice(0, 7)}, though the compiler sees no link:\n${tests.slice(0, MAX_LINKS).join('\n')}${tests.length > MAX_LINKS ? `\n${tests.length - MAX_LINKS} more are not shown.` : ''}` : '';
+  };
   return {
     query_graph: tool({
       description: 'Look up code by meaning or by name. Use "search" to find functions, types and files, or "id" to see the source of one and everything that calls, uses or tests it. The compiler found the links, except those marked as found by a route or event name, which are likely but not proven. It describes the landed code, not your unsubmitted edits.',
@@ -81,7 +90,7 @@ export function graphTools({ graph, db }: { graph: Graph; db: DatabaseSync }): R
           front = [...next.values()];
           if (front.length) steps.push(front);
         }
-        return answer(revision, steps.map((found, i) => `${i ? `${i + 1} steps away` : 'Uses it directly'}:\n${found.slice(0, MAX_LINKS).map((n) => at(n) + (how.get(n.id) ?? '')).join('\n')}${found.length > MAX_LINKS ? `\n${found.length - MAX_LINKS} more are not shown.` : ''}`).join('\n\n') || `Nothing landed that the compiler can follow uses ${node.name}.`);
+        return answer(revision, [steps.map((found, i) => `${i ? `${i + 1} steps away` : 'Uses it directly'}:\n${found.slice(0, MAX_LINKS).map((n) => at(n) + (how.get(n.id) ?? '')).join('\n')}${found.length > MAX_LINKS ? `\n${found.length - MAX_LINKS} more are not shown.` : ''}`).join('\n\n') || `Nothing landed that the compiler can follow uses ${node.name}.`, ranLastTime([node, ...declares], steps.flat())].filter(Boolean).join('\n\n'));
       },
     }),
     check_change: tool({
@@ -96,6 +105,7 @@ export function graphTools({ graph, db }: { graph: Graph; db: DatabaseSync }): R
         const head = await snapshot(worktree, base);
         if (!await git(worktree, ['diff', '--name-only', base, head])) return 'You have not changed anything yet.';
         const found = await graph.predict(base, head).catch((e) => { throw new UserError(`This could not be worked out, so go on without it: ${(e as Error).message}`); });
+        if (found.changes.length) found.tests.push(...moreTests(db, graph.read((project) => project), found.changes, found.tests));
         return asData('What your edits could affect', redact(report(found)));
       },
     }),

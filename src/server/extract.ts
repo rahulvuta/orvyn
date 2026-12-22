@@ -27,7 +27,7 @@ const git = (repo: string, args: string[], input?: string) => execFileSync('git'
 export const gitText = (repo: string, commit: string, path: string) => git(repo, ['show', `${commit}:${path}`]).toString();
 
 /** Reads a commit straight from Git, so nobody's working copy can leak in. Ignored files are not in a commit. */
-function readCommit(repo: string, commit: string) {
+export function readCommit(repo: string, commit: string) {
   const tree = new Map<string, string>();
   const wanted: string[] = [];
   for (const entry of git(repo, ['ls-tree', '-r', '-z', '-l', commit]).toString().split('\0')) {
@@ -350,7 +350,7 @@ export function handedOut(d: ts.Node): ts.Identifier | undefined {
 }
 
 /** Finds the nodes of one file, and which syntax belongs to which node. */
-function declarations(sf: ts.SourceFile, path: string, isRunner: (name: ts.Identifier) => boolean, routes: InlineRoute[]) {
+export function declarations(sf: ts.SourceFile, path: string, isRunner: (name: ts.Identifier) => boolean, routes: InlineRoute[] = []) {
   const nodes = new Map<string, GraphNode>();
   const owner = new Map<ts.Node, string>();
   nodes.set(path, { id: path, file: path, kind: 'file', name: posix.basename(path), line: 1, endLine: lineOf(sf, sf.end), signature: '', doc: '', exported: true });

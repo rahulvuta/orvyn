@@ -23,6 +23,8 @@ export type Affected = {
   link?: EdgeKind;
   /** Where it uses `via`, in its own file. Only for a direct use. */
   usedAt?: number;
+  /** A test file that ran `via` in the last check that passed, though the compiler sees no link. */
+  ran?: boolean;
 };
 
 /** A type error that the change causes. `id` is the code it is in. */

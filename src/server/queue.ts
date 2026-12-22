@@ -3,12 +3,15 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Change, CheckResult, Validation } from '../shared/types.ts';
+import { learn } from './coverage.ts';
 import { UserError, type Engine } from './engine.ts';
 import type { Route } from './http.ts';
 import { changeWorktrees, git, head, merge, moveTarget, runCommand, target, diffText } from './worktrees.ts';
 
 /** How often a blocked change goes back to its agent before the user has to step in. */
 const AUTOMATIC_ROUNDS = 2;
+/** A check that takes longer is not run again to learn from it: that is several times slower and would be stopped after 10 minutes. */
+const MAX_LEARN_MS = 2 * 60_000;
 
 /**
  * The only way work lands. One change at a time is merged onto the landed code in a private worktree and
@@ -22,6 +25,8 @@ export class Queue {
   cause: (id: number) => Promise<string> = async () => '';
   private closed = false;
   private current: { id: number; abort: AbortController; done: Promise<void> } | null = null;
+  /** Finds out what each test runs while the line waits for the user. It uses the same worktree, so it stops as soon as that is needed. */
+  private learning = { abort: new AbortController(), done: Promise.resolve() };
 
   constructor(o: { engine: Engine; db: DatabaseSync; home: string }) {
     this.engine = o.engine; this.db = o.db; this.home = o.home;
@@ -60,6 +65,7 @@ export class Queue {
     const { path: repo, checkCommand, setupCommand } = this.engine.project()!;
     const step = (detail: string) => { signal.throwIfAborted(); this.engine.setChange(id, { state: 'validating' }, detail); };
     step('Merging onto the landed code');
+    await this.stopLearning();
     const { commit } = await target(repo);
     const place = await this.checkout(repo, commit);
     const v: Validation = { target: commit, merged: null, conflicts: await merge(place, change.head, `Land #${id}: ${change.summary}`), together: null, alone: null, before: null, sentAt: null };
@@ -79,7 +85,12 @@ export class Queue {
     signal.throwIfAborted();
     this.save(id, v);
     this.engine.setChange(id, { state: 'awaiting' }, 'Passed together with the landed code');
+    if (this.closed || v.together.ms > MAX_LEARN_MS) return;
+    const abort = new AbortController();
+    this.learning = { abort, done: learn(this.db, { place, repo, commit: v.merged }, checkCommand, abort.signal) };
   }
+
+  private stopLearning() { this.learning.abort.abort(); return this.learning.done; }
 
   /** Orvyn's private worktree for this repository, set to exactly one commit. */
   private async checkout(repo: string, commit: string) {
@@ -169,6 +180,7 @@ export class Queue {
     const run = this.current;
     run?.abort.abort();
     await run?.done;
+    await this.stopLearning();
   }
 
   routes: Route = async (method, [area, id, action]) => {

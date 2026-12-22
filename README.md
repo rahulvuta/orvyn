@@ -98,15 +98,23 @@ Give one agent "make `cartTotal()` return whole cents and update its callers" an
 
 ## The code graph
 
-**Knowledge graph** shows every file of your TypeScript code as a dot: the more connections, the bigger, with one color per folder. Point at a file to light up what it touches, and double-click it to see its functions, classes, types, constants and tests. Search for a name to see what calls it, what tests it and where it lives.
+**Knowledge graph** shows every file of your TypeScript, JavaScript and Python code as a dot: the more connections, the bigger, with one color per folder. Point at a file to light up what it touches, and double-click it to see its functions, classes, types, constants and tests. Search for a name to see what calls it, what tests it and where it lives.
 
-The TypeScript compiler finds every link; no model guesses. What it cannot follow, such as `import(name)` or a value typed `any`, is shown as unresolved. The graph always describes the landed code, never an agent's unfinished work, and it updates when a change lands.
+No model guesses at links. For TypeScript and JavaScript the TypeScript compiler finds them. For Python, Orvyn reads the code with your own `python3`, without running it. What neither can follow, such as `import(name)` or a value of unknown type, is shown as unresolved.
+
+Two kinds of link are matched by name, and marked as such: a request such as `fetch('/users')` to the route that answers it, also from a page in TypeScript to a server in Python, and an event listener to the code that sends the event.
+
+The graph always describes the landed code, never an agent's unfinished work, and it updates when a change lands.
 
 ## What a change affects
 
-Open a change in the merge line to see which functions it changes, what depends on them and which tests cover them. **Show in graph** marks those places. When a change is blocked, you also see which landed code it relies on that changed since it was started.
+Open a change in the merge line to see which functions it changes, what depends on them and which tests cover them. What the TypeScript compiler now rejects comes first, then code that may break because something it uses was removed or has a new signature, then code that still fits but may behave differently. **Show in graph** marks those places. When a change is blocked, you also see which landed code it relies on that changed since it was started.
 
-When a change lands with a different signature or description, agents whose work uses that code are told once, between their turns, and get the new code. A change inside a function alerts nobody.
+When a change lands with a different signature or description, agents whose own edits use that code are told once, between their turns, and get the new code. A change inside a function alerts nobody.
+
+Agents get the same answer while they work. Before they hand in, `check_change` tells them what their edits could break, with the lines to look at and the tests to run, so they need not search for callers.
+
+After your check passes, Orvyn runs it once more in the background to record which functions each test really calls. A test that reaches changed code in a way the compiler cannot see is then listed too. This works with `node --test`, and by file with vitest's `threads` pool.
 
 This is a prediction. It can miss things, so it never decides what lands: your full check command always runs.
 
@@ -145,7 +153,11 @@ A server runs with your full access, even for a read-only role. Orvyn asks you b
 - Stopping an agent is final. Its worktree and branch stay if it changed anything.
 - Task names are written by a small model of the provider that did the work, from what you asked in that conversation. Codex conversations keep their own name if they have one, to spare its limits. Without an answer the first words of your request are used.
 - Any number of agents can work at once. They share your plan limits, so many at a time use them up sooner.
-- The code graph reads TypeScript only. In other repositories agents work as usual, without context from Orvyn.
+- The code graph reads TypeScript, JavaScript and Python. In other repositories agents work as usual, without context from Orvyn.
+- JavaScript and Python without type annotations leave more calls unresolved. Python syntax newer than your `python3` is not read, nor are pytest fixtures followed.
+- The compiler check covers TypeScript, and JavaScript that asks for it with `checkJs` or `@ts-check`. Your packages are not part of it, so it leaves out errors it cannot be sure of.
+- Routes are recognized in Express, Fastify, Hono, Koa, Next.js, Flask and FastAPI style code with literal paths. Django's `urlpatterns` are not.
+- Your check command runs a second time after it passes, unless it took more than two minutes. The result of that run decides nothing.
 - The graph does not follow a function that is passed in and called through a parameter, or packages: a package that lives in the same repository shows as unresolved.
 - Folders named `dist`, `build`, `out`, `coverage` or `vendor` outside `src` are left out, and so are generated files.
 - A very large repository takes a while to read the first time: about 11 seconds and 1 GB of memory for 2,400 files. Orvyn stays usable meanwhile.
