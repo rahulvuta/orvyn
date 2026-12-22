@@ -1,6 +1,7 @@
 import { byName, shortName, type EdgeKind, type GraphEdge, type GraphNode } from '../shared/graph.ts';
 import type { Affected, Impact, SymbolChange } from '../shared/impact.ts';
 import { extract, gitText, type FileFacts, type Known } from './extract.ts';
+import { assigned, statements } from './python.ts';
 
 type Facts = Map<string, FileFacts>;
 type Code = { commit: string; facts: Facts; wired: GraphEdge[] };
@@ -24,11 +25,13 @@ function compare(repo: string, old: Code, now: Code): SymbolChange[] {
       const nodes = new Map(c.facts.get(file)?.nodes.map((n) => [n.id, n]));
       return { nodes, lines: nodes.size ? gitText(repo, c.commit, file).split('\n') : [] };
     });
-    const text = (side: typeof before, n: GraphNode) => squash(side.lines.slice(n.line - 1, n.endLine).join('\n'));
+    const python = file.endsWith('.py');
+    const text = (side: typeof before, n: GraphNode) => { const s = side.lines.slice(n.line - 1, n.endLine).join('\n'); return python ? statements(s).join('\n') : squash(s); };
     /** The file's private values, by name. The graph has no node for them, so a function that names a changed one counts as changed itself. */
     const hidden = (side: typeof before) => {
       const inside = new Set([...side.nodes.values()].filter((n) => n.kind !== 'file').flatMap((n) => Array.from({ length: n.endLine - n.line + 1 }, (_, i) => n.line + i)));
       const rest = side.lines.map((l, i) => (inside.has(i + 1) ? '' : l)).join('\n');
+      if (python) return assigned(rest);
       return new Map(rest.split(/\n(?=[A-Za-z@])/).flatMap((s) => [...s.matchAll(/^(?:const|let|var)\s+([\w$]+)/g)].map((m) => [m[1], squash(s.replace(/\/\*[^]*?\*\/|\/\/.*$/gm, ''))])));
     };
     const [was, is] = [hidden(before), hidden(after)];

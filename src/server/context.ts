@@ -13,7 +13,7 @@ const WAIT_MS = 10_000;
 // shortcut: a guess at about 3.5 bytes per token, high for prose and close for code. Use a provider's counter if packs must fill the budget.
 const estimate = (s: string) => Math.ceil(Buffer.byteLength(s) / 3.5);
 
-const COMMON = new Set('a an and are as at be but by can do does for from has have if in into is it its make makes must new no not of on only or our out should so than that the their them then there these this to use uses using was we when where which will with you your add adds adding change changes changed create creates code file files fix function functions implement test tests update updates write src ts tsx js'.split(' '));
+const COMMON = new Set('a an and are as at be but by can do does for from has have if in into is it its make makes must new no not of on only or our out should so than that the their them then there these this to use uses using was we when where which will with you your add adds adding change changes changed create creates code file files fix function functions implement test tests update updates write src ts tsx js py'.split(' '));
 
 const wordsIn = (s: string) => new Set(wordsOf(s).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
 
@@ -52,7 +52,7 @@ export async function getContext({ graph, db }: Db, o: { task: string; scope?: s
   const found = graph.read((project, revision, all) => {
     const paths = (all('SELECT path FROM graph_files WHERE project = ?', project) as { path: string }[]).map((f) => f.path);
     // A file named in the task is in scope, by its path or by a name only one file has.
-    const named = (o.task.match(/[\w@$()[\]./-]+\.[cm]?[jt]sx?\b/g) ?? []).flatMap((m) => {
+    const named = (o.task.match(/[\w@$()[\]./-]+\.(?:[cm]?[jt]sx?|py)\b/g) ?? []).flatMap((m) => {
       const hits = paths.filter((p) => p === m.replace(/^\.\//, '') || p.endsWith(`/${m}`));
       return hits.length === 1 ? hits : hits.filter((p) => p === m);
     });

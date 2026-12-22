@@ -351,3 +351,16 @@ test('the stored graph follows a route, and agents are told that the link is by 
   await graph.refresh(true);
   assert.deepEqual(stored(), updated);
 });
+
+test('a page in TypeScript is linked to its route in Python, and follows it when only one side changes', () => {
+  const api = "from fastapi import FastAPI\n\napp = FastAPI()\n\n\n@app.get('/api/users/{id}')\ndef user(id: int):\n    return find(id)\n\n\ndef find(id):\n    return id\n";
+  const repo = newRepo({ 'api/app.py': api, 'web/page.ts': 'export const load = (id: string) => fetch(`/api/users/${id}`);\n' });
+  const before = read(repo);
+  assert.deepEqual(lines(before.wired), ['web/page.ts#load requests api/app.py#user GET /api/users/:param']);
+  const base = git(repo, 'rev-parse', 'HEAD').trim();
+  const head = commit(repo, { 'api/app.py': api.replace('    return id\n', '    return id + 1\n') });
+  assert.deepEqual(predict({ repo, base, target: base, head }).affected.map((a) => [a.name, a.steps]), [['user', 1], ['load', 2]]);
+  assert.deepEqual(lines(read(repo, before.changed).wired), lines(read(repo).wired));
+  commit(repo, { 'web/page.ts': 'export const load = () => fetch("/api/other");\n' });
+  assert.deepEqual(read(repo, before.changed).wired, []);
+});
