@@ -25,7 +25,7 @@ const isolated: Options = {
 };
 
 const describe = (name: string, input: Record<string, any>) =>
-  name === 'Bash' ? `$ ${input.command}` : `${name} ${input.file_path ?? input.notebook_path ?? input.pattern ?? input.path ?? input.url ?? input.query ?? ''}`.trim();
+  name === 'Bash' ? `$ ${input.command}` : name.startsWith('mcp__orvyn__') ? `orvyn: ${name.slice(12)}` : `${name} ${input.file_path ?? input.notebook_path ?? input.pattern ?? input.path ?? input.url ?? input.query ?? ''}`.trim();
 
 const resultText = (content: unknown): string =>
   typeof content === 'string' ? content : Array.isArray(content) ? content.map((c) => c.text ?? '').join('\n') : '';

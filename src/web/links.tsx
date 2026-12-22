@@ -1,17 +1,18 @@
 import { BaseEdge, EdgeLabelRenderer, Handle, Position, useInternalNode, type Edge, type EdgeProps, type MarkerType } from '@xyflow/react';
-import type { Link } from '../shared/types.ts';
+import type { Agent, Link } from '../shared/types.ts';
 
 /** React Flow only draws links between nodes that have handles. Nobody can drag these. */
 export const Anchors = () => <><Handle type="target" position={Position.Top} className="anchor" isConnectable={false} /><Handle type="source" position={Position.Bottom} className="anchor" isConnectable={false} /></>;
 
 /** One line per pair and kind, with an arrow at each end that something was sent to. */
-export function edgesFrom(links: Link[], type: MarkerType): Edge[] {
+export function edgesFrom(links: Link[], agents: Agent[], type: MarkerType): Edge[] {
   const marker = { type, width: 18, height: 18, color: '#586575' };
   const found = new Map<string, Edge>();
+  const name = (id: string) => agents.find((a) => a.id === id)?.name;
   for (const { from, to, kind } of links) {
     const [a, b] = [from, to].sort();
     const id = `${kind}:${a}:${b}`;
-    const edge = found.get(id) ?? { id, source: a, target: b, type: kind, focusable: false, selectable: false };
+    const edge = found.get(id) ?? { id, source: a, target: b, type: kind, focusable: false, selectable: false, ariaLabel: `${kind === 'review' ? 'Review' : 'Messages'} between ${name(a)} and ${name(b)}` };
     if (kind === 'message') edge[to === b ? 'markerEnd' : 'markerStart'] = marker;
     found.set(id, edge);
   }
@@ -29,12 +30,13 @@ function LinkLine({ id, source, target, type, markerStart, markerEnd }: EdgeProp
   const side = type === 'message' ? -14 : 14, ox = (-dy / length) * side, oy = (dx / length) * side;
   const [s, e] = [cut(p), 1 - cut(q)];
   const [x1, y1, x2, y2] = [p.x + dx * s + ox, p.y + dy * s + oy, p.x + dx * e + ox, p.y + dy * e + oy];
+  const flat = Math.abs(dx) > Math.abs(dy); // the label goes below a flat line and to the right of a steep one
   const path = `M ${x1} ${y1} L ${x2} ${y2}`;
   return (
     <>
       <BaseEdge id={id} path={path} className={`link-${type}`} markerStart={markerStart} markerEnd={markerEnd} />
       {type === 'review' && <path d={path} className="link-gap" />}
-      <EdgeLabelRenderer><span className="link-label" style={{ transform: `translate(-50%, -50%) translate(${(x1 + x2) / 2 + ox}px, ${(y1 + y2) / 2 + oy}px)` }}>{type === 'review' ? 'review' : 'messages'}</span></EdgeLabelRenderer>
+      <EdgeLabelRenderer><span className="link-label" style={{ transform: `translate(${(x1 + x2) / 2 + (flat ? 0 : 6)}px, ${(y1 + y2) / 2 + (flat ? 4 : 0)}px) translate(${flat ? '-50%, 0' : '0, -50%'})` }}>{type === 'review' ? 'review' : 'messages'}</span></EdgeLabelRenderer>
     </>
   );
 }

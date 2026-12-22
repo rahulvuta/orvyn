@@ -33,8 +33,8 @@ export class Messages {
         const id = this.engine.relay(from.id, to.id, a.body, a.kind, a.reply_to);
         for (const [n, r] of this.open) if (r.from === to.id && r.to === from.id) this.close(n);
         if (a.kind === 'request') this.open.set(id, { from: from.id, to: to.id, timer: setTimeout(() => this.expire(id), this.patience).unref() });
-        const { status } = this.engine.agent(to.id);
-        return `Message ${id} is on its way. ${['queued', 'running'].includes(status) ? `${to.name} reads it when its next turn starts.` : `${to.name} is not working now and reads it when the user continues it.`}`;
+        const soon = this.engine.working(to.id) || this.engine.agent(to.id).status === 'queued'; // busy also while it waits for an approval
+        return `Message ${id} is on its way. ${soon ? `${to.name} reads it when its next turn starts.` : `${to.name} is not working now and reads it when the user continues it.`}`;
       },
     }),
   };

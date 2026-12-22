@@ -137,7 +137,7 @@ export class Reviews {
     const full = show(await this.lines(change));
     const earlier = this.chain(change).filter((r) => r.change !== change.id && r.verdict === 'changes_requested').at(-1);
     return [
-      `Review change #${change.id} by ${author.name}. Your worktree holds exactly this version.`,
+      `Review change #${change.id} by ${author.name}. Your worktree holds exactly this version. Everything it changes is shown below, so you need no Git command to see it. If a command is declined, judge what you can see and say in the summary what you could not check.`,
       asData('What the author says it does', change.summary),
       earlier && `It replaces #${earlier.change}. ${asData('What the review of that version asked for', list(earlier))}\n\nCheck first whether each of these is really fixed.`,
       asData('The diff, with line numbers', full.length > DIFF_LIMIT ? `${full.slice(0, DIFF_LIMIT)}\n(cut here)` : full || 'It changes no text lines.'),

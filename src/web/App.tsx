@@ -97,7 +97,8 @@ function Workspace() {
   const agent = agents.find((a) => a.id === selected);
   const ready = state.changes.filter((c) => c.state === 'awaiting');
   const stuck = state.changes.filter((c) => c.state === 'submitted' && c.review === 'stuck');
-  const blocked = agents.filter((a) => a.status === 'blocked');
+  // A reviewer that stopped is already named on the card of its review.
+  const blocked = agents.filter((a) => a.status === 'blocked' && !stuck.some((c) => c.detail.startsWith(`${a.name} `)));
   const needs = approvals.length + ready.length + stuck.length + blocked.length;
   const change = panel?.show === 'change' ? state.changes.find((c) => c.id === panel.id) : undefined;
   const show = !state.project ? { show: 'project' as const } : panel;
@@ -117,7 +118,7 @@ function Workspace() {
       <div className="split">
         <main className="desk" ref={desk} onKeyDown={onDeskKey}>
           <ReactFlow
-            className="light" nodes={nodes} edges={edgesFrom(state.links, MarkerType.ArrowClosed)} edgeTypes={edgeTypes} nodeTypes={nodeTypes} onNodesChange={onNodesChange}
+            className="light" nodes={nodes} edges={edgesFrom(state.links, agents, MarkerType.ArrowClosed)} edgeTypes={edgeTypes} nodeTypes={nodeTypes} onNodesChange={onNodesChange}
             nodesConnectable={false} deleteKeyCode={null} disableKeyboardA11y minZoom={0.2} maxZoom={1.5}
             onNodeClick={(_, n) => setPanel({ show: 'agent', id: n.id })}
             onNodeDragStop={(_, n) => { post(`agents/${n.id}/position`, n.position).catch((e) => setNotice(`The new position was not saved: ${e.message}`)); }}

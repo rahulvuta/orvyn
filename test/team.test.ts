@@ -202,7 +202,8 @@ test('an agent waits for an answer without blocking, and is told when none comes
 test('another agent cannot wake one that the user paused', async () => {
   const t = await setup();
   const [a, b] = [await t.add('claude', 'architect'), await t.add('codex', 'architect')];
-  await t.call(a, 'send_message', { to: 'Codex 1', body: 'first' });
+  void t.session(b).o.onApproval({ kind: 'command', action: 'x', cwd: '/', reason: '' });
+  assert.match((await t.call(a, 'send_message', { to: 'Codex 1', body: 'first' })).text, /when its next turn starts/);
   await t.engine.interrupt(b);
   assert.match((await t.call(a, 'send_message', { to: 'Codex 1', body: 'second' })).text, /when the user continues it/);
   await settle();
