@@ -8,6 +8,7 @@ import {
   ReactFlowProvider,
   useNodesState,
   useReactFlow,
+  type Edge,
   type Node,
   type NodeProps,
   type Viewport,
@@ -15,12 +16,12 @@ import {
 import { useState, useRef, useEffect, useMemo, memo, createContext, useContext, type KeyboardEvent } from 'react';
 import { ChevronDown, Maximize2, Plus, LayoutGrid, Pencil, Waypoints } from 'lucide-react';
 import type { Agent, State, LogEvent } from '../shared/types.ts';
-import type { SavedSession } from '../shared/sessions.ts';
+import type { SavedSession, Subagent } from '../shared/sessions.ts';
 import { label, type Label } from './App.tsx';
 import { Inspector, NAMES } from './panels.tsx';
 import { ago, Mark, moves, Emblem, useSaved, type Preferences } from './ui.tsx';
 import { merge } from './cards.ts';
-import { Anchors, edgeTypes, edgesFrom, LINES, reviewed, type Line } from './links.tsx';
+import { Anchors, arrow, edgeTypes, edgesFrom, LINES, reviewed, type Line } from './links.tsx';
 import { plannedNodes, PlannedCard, teamEdges, teamOf, type PlannedNode } from './plans.tsx';
 import { keyOf, SavedChat, type LibraryState } from './sessions.tsx';
 import { post } from './api.ts';
@@ -60,6 +61,8 @@ const CLOSED = { width: 300, height: 122 },
 type CardData = {
   agent?: Agent;
   session?: SavedSession;
+  /** Set if the card is an agent that `session` started, not `session` itself. */
+  sub?: Subagent;
   tag: Label;
   open: boolean;
   team: number;
@@ -94,25 +97,42 @@ function AgentChat({ agent: a, tag }: { agent: Agent; tag: Label }) {
     />
   );
 }
-function OutsideChat({ id, session }: { id: string; session: SavedSession }) {
+const cardOf = (s: SavedSession, sub?: Subagent) => 'external:' + keyOf(s) + (sub ? '/' + sub.id : '');
+
+/** From each conversation to the agents it started, as Claude Code keeps them. */
+const subagentEdges = (sessions: SavedSession[]): Edge[] =>
+  sessions.flatMap((s) =>
+    (s.subagents ?? []).map((sub) => ({
+      id: 'team:' + cardOf(s, sub),
+      source: cardOf(s),
+      target: cardOf(s, sub),
+      type: 'team',
+      focusable: false,
+      selectable: false,
+      markerEnd: arrow('team'),
+      data: { label: `Subagent: ${sub.title}`, live: sub.active },
+    })),
+  );
+
+function OutsideChat({ id, session, sub }: { id: string; session: SavedSession; sub?: Subagent }) {
   const { library } = useContext(Desk);
   const { continued } = useContext(Hands);
-  return <SavedChat s={session} l={library} onContinue={(agent) => continued(id, agent)} />;
+  return <SavedChat s={sub ? { ...session, updated: sub.updated, active: sub.active } : session} l={library} only={sub?.id} onContinue={(agent) => continued(id, agent)} />;
 }
 
 /** One card for every session, whether Orvyn started it or not. Closed it says what is going on; open it is the chat. */
 const Card = memo(function Card({ id, selected, data }: NodeProps<SessionNode>) {
-  const { agent: a, session: s, tag, open, team, folded, ask } = data;
+  const { agent: a, session: s, sub, tag, open, team, folded, ask } = data;
   const { toggle, fold, resize, open: full } = useContext(Hands);
   const provider = (a ?? s)!.provider,
-    name = a?.name ?? NAMES[provider];
+    name = a?.name ?? (sub ? 'Subagent' : NAMES[provider]);
   return (
     <>
       <div className="session column" data-provider={provider} data-tone={tag.tone} data-open={open}>
         <header className="session-title">
           <Mark provider={provider} />
           <strong>{name}</strong>
-          <small>{a?.role ?? s!.origin}</small>
+          {!sub && <small>{a?.role ?? s!.origin}</small>}
           <span className="grow" />
           <span className="status" data-tone={tag.tone}>
             {tag.text}
@@ -131,15 +151,15 @@ const Card = memo(function Card({ id, selected, data }: NodeProps<SessionNode>) 
             <ChevronDown />
           </button>
         </header>
-        <p className="session-task">{a?.title ?? s!.title}</p>
+        <p className="session-task">{a?.title ?? sub?.title ?? s!.title}</p>
         {!open && (
           <p className={'session-line' + (ask ? ' code' : '')} data-working={tag.tone === 'working'}>
-            {ask ?? a?.activity ?? s!.cwd}
+            {ask ?? a?.activity ?? (sub ? `For ${s!.title}` : s!.cwd)}
           </p>
         )}
         {open && (
           <div className="session-chat column grow nodrag nowheel nopan">
-            {a ? <AgentChat agent={a} tag={tag} /> : <OutsideChat id={id} session={s!} />}
+            {a ? <AgentChat agent={a} tag={tag} /> : <OutsideChat id={id} session={s!} sub={sub} />}
           </div>
         )}
       </div>
@@ -324,12 +344,12 @@ function Board(props: Props & { storage: string; tab?: Tab; children: React.Reac
     const start = items.length ? Math.max(...items.map((n) => n.position.y)) + 200 : 0;
     const outside = library.all.filter((s) => library.preference(s) === undefined);
     const found = [...library.cards, ...outside.slice(0, Math.max(0, 6 - library.cards.length))];
-    const taken = [...items.map((n) => n.id), ...found.map((s) => 'external:' + keyOf(s))].flatMap((id) => {
+    const taken = [...items.map((n) => n.id), ...found.flatMap((s) => [cardOf(s), ...(s.subagents ?? []).map((sub) => cardOf(s, sub))])].flatMap((id) => {
       const at = layout.positions[id] ?? items.find((n) => n.id === id)?.position;
       return at ? [{ ...at, ...sizeOf(id) }] : [];
     });
     found.forEach((session) => {
-      const id = 'external:' + keyOf(session);
+      const id = cardOf(session);
       const position = layout.positions[id] ?? freePlace(taken, start, CLOSED);
       if (!layout.positions[id]) taken.push({ ...position, ...CLOSED });
       items.push({
@@ -341,12 +361,38 @@ function Board(props: Props & { storage: string; tab?: Tab; children: React.Reac
           session,
           tag: session.active ? { text: 'Working', tone: 'working' } : { text: ago(session.updated), tone: 'done' },
           open: layout.expanded.includes(id),
-          team: 0,
-          folded: false,
+          team: session.subagents?.length ?? 0,
+          folded: layout.folded.includes(id),
           ask: undefined,
         },
       });
     });
+    // After all conversations have their place, so none ends up under a subagent.
+    for (const session of found) {
+      const parent = cardOf(session);
+      if (layout.folded.includes(parent)) continue;
+      const at = items.find((n) => n.id === parent)!.position;
+      for (const sub of session.subagents ?? []) {
+        const id = cardOf(session, sub);
+        const position = layout.positions[id] ?? freePlace(taken, at.y + sizeOf(parent).height + 84, CLOSED, at.x);
+        if (!layout.positions[id]) taken.push({ ...position, ...CLOSED });
+        items.push({
+          ...common(id),
+          position,
+          ariaLabel: `Subagent of ${session.title}: ${sub.title}`,
+          data: {
+            agent: undefined,
+            session,
+            sub,
+            tag: sub.active ? { text: 'Working', tone: 'working' } : { text: ago(sub.updated), tone: 'done' },
+            open: layout.expanded.includes(id),
+            team: 0,
+            folded: false,
+            ask: undefined,
+          },
+        });
+      }
+    }
     return items;
   }, [state, library, layout.expanded, layout.sizes, layout.folded, selected, tab]);
 
@@ -449,7 +495,7 @@ function Board(props: Props & { storage: string; tab?: Tab; children: React.Reac
       const join = (from: string, to: string) => {
         if (g.hasNode(from) && g.hasNode(to) && !g.hasEdge(to, from)) g.setEdge(from, to);
       };
-      for (const e of teamEdges(plans)) join(e.source, e.target);
+      for (const e of [...teamEdges(plans), ...subagentEdges(library.all)]) join(e.source, e.target);
       for (const l of links) if (l.kind === 'review') join(l.to, l.from);
       // A chat only decides where a card goes when nothing else does, so teammates who talk stay side by side.
       for (const l of links) if (l.kind === 'message' && !(g.nodeEdges(l.from)?.length && g.nodeEdges(l.to)?.length)) join(l.to, l.from);
@@ -494,7 +540,7 @@ function Board(props: Props & { storage: string; tab?: Tab; children: React.Reac
     fold: (id) =>
       set((l) => ({ ...l, folded: l.folded.includes(id) ? l.folded.filter((x) => x !== id) : [...l.folded, id] })),
     resize: (id, width, height) => set((l) => ({ ...l, sizes: { ...l.sizes, [id]: { width, height } } })),
-    open: (id) => focus(id.replace(/^external:/, '')),
+    open: (id) => focus(id.replace(/^external:/, '').split('/')[0]),
     /** The agent takes over the place and the open chat of the session it continues. */
     continued: (from, id) => {
       const place = placeOf(from, layout);
@@ -516,11 +562,12 @@ function Board(props: Props & { storage: string; tab?: Tab; children: React.Reac
 
   const all = useMemo(() => {
     const working = new Set(agents.filter((a) => a.status === 'running').map((a) => a.id));
-    return [...teamEdges(plans), ...edgesFrom(links, agents, changes)].map((e) => ({
+    const own = [...teamEdges(plans), ...edgesFrom(links, agents, changes)].map((e): Edge => ({
       ...e,
       data: { ...e.data, live: working.has(e.source) || working.has(e.target) },
     }));
-  }, [agents, plans, links, changes]);
+    return [...own, ...subagentEdges(library.all)];
+  }, [agents, plans, links, changes, library.all]);
   const shown = new Set(nodes.map((n) => n.id));
   const possible = all.filter((e) => shown.has(e.source) && shown.has(e.target));
   const off = layout.off ?? [];
@@ -588,7 +635,7 @@ function Board(props: Props & { storage: string; tab?: Tab; children: React.Reac
               else if (!(e.target as HTMLElement).closest('.nodrag')) toggle(n.id);
             }}
             onEdgeClick={(_, e) => {
-              if (e.type === 'team') return plan(e.data!.plan as number);
+              if (e.data?.plan !== undefined) return plan(e.data.plan as number);
               const change = e.type === 'review' ? reviewed(e.source, e.target, links, changes) : undefined;
               if (change) git(change.id);
               else if (!layout.expanded.includes(e.target)) toggle(e.target);

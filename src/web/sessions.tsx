@@ -166,9 +166,9 @@ export type LibraryState = ReturnType<typeof useLibrary>;
  * A session that was started outside Orvyn, as the same kind of chat as any other. The first message you send continues
  * it as an agent in its own worktree; the original stays as it was.
  */
-export function SavedChat({ s, l, onContinue }: { s: SavedSession; l: LibraryState; onContinue(id: string): void }) {
-  const [child, view] = useState('');
-  const [children, setChildren] = useState<string[]>([]);
+export function SavedChat({ s, l, only, onContinue }: { s: SavedSession; l: LibraryState; /** Shows just this subagent. */ only?: string; onContinue(id: string): void }) {
+  const [child, view] = useState(only ?? '');
+  const [children, setChildren] = useState<{ id: string; title: string }[]>([]);
   const [data, set] = useState<Transcript>();
   const [error, fail] = useState('');
   const [generation, refresh] = useState(0);
@@ -238,7 +238,7 @@ export function SavedChat({ s, l, onContinue }: { s: SavedSession; l: LibrarySta
   return (
     <>
       <div className="scroll log" ref={log} tabIndex={0} aria-label="Conversation">
-        {!!children.length && (
+        {!only && !!children.length && (
           <select
             aria-label="Claude conversation"
             value={child}
@@ -248,9 +248,9 @@ export function SavedChat({ s, l, onContinue }: { s: SavedSession; l: LibrarySta
             }}
           >
             <option value="">Main conversation</option>
-            {children.map((id) => (
+            {children.map(({ id, title }) => (
               <option key={id} value={id}>
-                Subagent {id}
+                {title}
               </option>
             ))}
           </select>
@@ -277,7 +277,7 @@ export function SavedChat({ s, l, onContinue }: { s: SavedSession; l: LibrarySta
           ),
         )}
       </div>
-      <Composer
+      {!only && <Composer
         draft={keyOf(s)}
         label={`Message ${s.title}`}
         placeholder={
@@ -320,7 +320,7 @@ export function SavedChat({ s, l, onContinue }: { s: SavedSession; l: LibrarySta
             </select>
           </>
         )}
-      </Composer>
+      </Composer>}
     </>
   );
 }

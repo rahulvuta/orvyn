@@ -1,4 +1,4 @@
-import { busyClaude, codexActivity } from './session-watch.ts';
+import { busyClaude, claudeSubagents, codexActivity } from './session-watch.ts';
 import { claudeSummary, codexSummary, rollout } from './recovery.ts';
 import type { Summary } from '../shared/recovery.ts';
 import { listSessions, getSessionMessages, listSubagents, getSubagentMessages } from '@anthropic-ai/claude-agent-sdk';
@@ -68,6 +68,7 @@ const claude: Reader = {
   async list(paths) {
     const busy = await busyClaude();
     const rows = await listSessions({ dir: paths[0], includeWorktrees: true, includeProgrammatic: false, limit: limit + 1 });
+    const subagents = await claudeSubagents(new Set(rows.map((r) => r.sessionId)), Date.now() - 3_600_000);
     return {
       sessions: rows
         .filter((r) => !r.archived && r.cwd)
@@ -81,6 +82,7 @@ const claude: Reader = {
           active: busy.has(r.sessionId),
           title: clean(r.customTitle || r.summary || r.firstPrompt) || 'Claude session',
           branch: clean(r.gitBranch),
+          ...(subagents.has(r.sessionId) && { subagents: subagents.get(r.sessionId)!.map((a) => ({ ...a, title: clean(a.title) })) }),
         })),
       more: rows.length > limit,
     };
@@ -90,7 +92,8 @@ const claude: Reader = {
     const subagents = (await listSubagents(s.id, options)).filter((id) => /^[a-zA-Z0-9_-]+$/.test(id));
     if (child && !subagents.includes(child)) throw new UserError('Unknown subagent.');
     const messages = child ? await getSubagentMessages(s.id, child, options) : await getSessionMessages(s.id, options);
-    return { ...transcript(messages), subagents };
+    const named = new Map((await claudeSubagents(new Set([s.id]), 0)).get(s.id)?.map((a) => [a.id, clean(a.title)]));
+    return { ...transcript(messages), subagents: subagents.map((id) => ({ id, title: named.get(id) ?? `Subagent ${id}` })) };
   },
 };
 // Paths stay server-side and expire with the listing.

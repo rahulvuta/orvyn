@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { busyClaude, codexActivity, watchSessions } from '../src/server/session-watch.ts';
+import { busyClaude, claudeSubagents, codexActivity, watchSessions } from '../src/server/session-watch.ts';
 import type { SavedSession } from '../src/shared/sessions.ts';
 
 test('Claude status follows a live process and ignores malformed registry entries', async () => {
@@ -15,6 +15,37 @@ test('Claude status follows a live process and ignores malformed registry entrie
     writeFileSync(file, JSON.stringify({ pid: process.pid, sessionId: 'one', status }));
     assert.deepEqual([...(await busyClaude(dir))], status === 'busy' ? ['one'] : []);
   }
+});
+
+test('Claude subagents carry their name and whether they are still at work', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'claude-subagents-')), dir = join(root, 'some-project', 'one', 'subagents');
+  mkdirSync(dir, { recursive: true });
+  const says = (role: string, content: unknown, stop_reason?: string) => ({ type: role, message: { role, content, stop_reason } });
+  const uses = (name: string, id: string) => says('assistant', [{ type: 'tool_use', name, id }], 'tool_use');
+  const result = (id: string) => says('user', [{ type: 'tool_result', tool_use_id: id }]);
+  let at = Date.now() / 1000 - 100;
+  const add = (id: string, lines: object[], meta: object | null, quiet = 0) => {
+    const path = join(dir, `agent-${id}.jsonl`);
+    writeFileSync(path, lines.map((l) => JSON.stringify(l)).join('\n') + '\n{"type":"assis');
+    if (meta) writeFileSync(join(dir, `agent-${id}.meta.json`), JSON.stringify(meta));
+    at++;
+    utimesSync(path, at - quiet, at - quiet);
+  };
+  add('busy', [says('user', 'go'), uses('Bash', 'x')], { description: 'Still at it' });
+  add('waiting', [uses('Bash', 'x'), result('x')], { description: 'Got a result' });
+  add('answered', [says('assistant', [{ type: 'text', text: 'Done.' }], 'end_turn')], { description: 'Said so' });
+  add('handed', [uses('SubagentHandback', 'h'), result('h')], { agentType: 'Explore', finished: true });
+  add('again', [uses('SubagentHandback', 'h'), result('h'), says('user', 'One more thing')], { description: 'Given more', finished: true });
+  add('copy', [uses('Bash', 'x')], null);
+  add('killed', [uses('Bash', 'x')], { description: 'Never ended' }, 40 * 60);
+  add('old', [uses('Bash', 'x')], { description: 'Yesterday' }, 86_400);
+  const found = await claudeSubagents(new Set(['one', 'none']), Date.now() - 3_600_000, root);
+  assert.deepEqual([...found.keys()], ['one']);
+  assert.deepEqual(found.get('one')!.map((a) => [a.id, a.title, a.active]), [
+    ['killed', 'Never ended', false], ['busy', 'Still at it', true], ['waiting', 'Got a result', true],
+    ['answered', 'Said so', false], ['handed', 'Explore', false], ['again', 'Given more', true],
+  ]);
+  assert.equal((await claudeSubagents(new Set(['two']), 0, root)).size, 0);
 });
 
 test('Codex uses the latest saved turn marker only for a matching rollout', async () => {

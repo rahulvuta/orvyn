@@ -68,7 +68,9 @@ function Wire({ id, source, target, type, data, markerStart, markerEnd }: EdgePr
   const [p, q] = [box(a), box(b)];
   const dx = q.x - p.x,
     dy = q.y - p.y;
-  const upright = Math.abs(dy) - p.h - q.h > Math.abs(dx) - p.w - q.w;
+  const above = Math.abs(dy) - p.h - q.h;
+  // A team hangs below its lead, so its lines never leave from the side and run behind a teammate.
+  const upright = above > (kind === 'team' ? 40 : Math.abs(dx) - p.w - q.w);
   const side = kind === 'message' ? -18 : kind === 'review' ? 18 : 0;
   const [sx, sy] = [Math.sign(dx) || 1, Math.sign(dy) || 1];
   const [x1, y1, x2, y2] = upright
