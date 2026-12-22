@@ -14,7 +14,7 @@ import {
   type Viewport,
 } from '@xyflow/react';
 import { useState, useRef, useEffect, useMemo, memo, createContext, useContext, type KeyboardEvent } from 'react';
-import { ChevronDown, Maximize2, Plus, LayoutGrid, Pencil, Waypoints } from 'lucide-react';
+import { ChevronDown, CircleCheck, CircleX, Gauge, Inbox, Maximize2, Plus, LayoutGrid, Pencil, Waypoints } from 'lucide-react';
 import type { Agent, State, LogEvent } from '../shared/types.ts';
 import type { SavedSession, Subagent } from '../shared/sessions.ts';
 import { label, type Label } from './App.tsx';
@@ -26,6 +26,8 @@ import { plannedNodes, PlannedCard, teamEdges, teamOf, type PlannedNode } from '
 import { keyOf, SavedChat, type LibraryState } from './sessions.tsx';
 import { post } from './api.ts';
 import { freePlace, nearest } from './move.ts';
+import { strip } from './strip.ts';
+import { short } from './usage.tsx';
 
 type Tab = { id: string; name: string; ids: string[] };
 type Props = {
@@ -37,7 +39,10 @@ type Props = {
   focus(id: string): void;
   plan(id: number): void;
   add(manager: boolean): void;
-  git(id: number): void;
+  git(id?: number): void;
+  go(page: 'inbox' | 'usage'): void;
+  /** How many things wait for the user, as on the Approvals page. */
+  needs: number;
   warn(s: string): void;
 };
 type Place = { x: number; y: number };
@@ -191,6 +196,30 @@ const COUNTS = [
   ['done', 'done', 'done'],
 ] as const;
 
+/** The whole project in one line. Each part opens the page that has the rest. */
+function Summary({ state, needs, git, go }: Pick<Props, 'state' | 'needs' | 'git' | 'go'>) {
+  const s = strip(state, needs);
+  const parts = s
+    ? ([
+        [s.landed, 'landed', CircleCheck, 'done', () => git(s.landedChange)],
+        [s.blocked, 'blocked', CircleX, 'bad', () => git(s.blockedChange)],
+        [s.needs, s.needs === 1 ? 'needs you' : 'need you', Inbox, 'needs', () => go('inbox')],
+        [s.tokens, 'tokens', Gauge, 'idle', () => go('usage')],
+      ] as const).filter(([n]) => n > 0)
+    : [];
+  if (!parts.length) return null;
+  return (
+    <div className="summary" role="group" aria-label="Project summary">
+      {parts.map(([n, what, Icon, tone, open]) => (
+        <button className="quiet" key={tone} data-tone={tone} aria-label={`${short(n)} ${what}`} title={`${short(n)} ${what}`} onClick={open}>
+          <Icon />
+          {short(n)} <span>{what}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function Canvas(props: Props) {
   const key = 'orvyn:' + props.state.project!.path;
   const [tabs, setTabs] = useSaved<Tab[]>(key + ':tabs', []);
@@ -229,6 +258,7 @@ export function Canvas(props: Props) {
               <Plus />
             </button>
           </div>
+          <Summary {...props} />
         </Board>
       </ReactFlowProvider>
       {draft && (

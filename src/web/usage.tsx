@@ -11,7 +11,7 @@ import { HUES } from './brand.tsx';
 
 const when = (at: number) =>
   new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-const short = (n: number) => new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+export const short = (n: number) => new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
 const until = (at: number) => {
   const hours = (at - Date.now()) / 3_600_000;
   if (hours < 1) return `resets in ${Math.max(1, Math.round(hours * 60))} min`;

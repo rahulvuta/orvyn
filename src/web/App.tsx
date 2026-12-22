@@ -309,7 +309,7 @@ export function App() {
         {show === 'canvas' ? (
           <Canvas
             key={project.path}
-            {...{ library, state, live, typing, prefs, focus, plan, add, git }}
+            {...{ library, state, live, typing, prefs, focus, plan, add, git, go, needs }}
             warn={setNotice}
           />
         ) : show === 'graph' ? (
