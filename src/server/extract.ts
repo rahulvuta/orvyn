@@ -20,6 +20,9 @@ const MAX_BYTES = 1_000_000;
 
 const git = (repo: string, args: string[], input?: string) => execFileSync('git', args, { cwd: repo, input, maxBuffer: 1024 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
 
+/** One file as it is at a commit. */
+export const gitText = (repo: string, commit: string, path: string) => git(repo, ['show', `${commit}:${path}`]).toString();
+
 /** Reads a commit straight from Git, so nobody's working copy can leak in. Ignored files are not in a commit. */
 function readCommit(repo: string, commit: string) {
   const tree = new Map<string, string>();
