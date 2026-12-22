@@ -10,6 +10,7 @@ import { openDb } from './db.ts';
 import { Engine } from './engine.ts';
 import { createServer } from './http.ts';
 import { Queue } from './queue.ts';
+import { createTeam } from './team.ts';
 
 const home = process.env.ORVYN_HOME ?? join(homedir(), '.orvyn');
 const port = Number(process.env.ORVYN_PORT ?? 4317);
@@ -26,8 +27,9 @@ try { lock.exec('BEGIN EXCLUSIVE'); } catch {
 
 const db = openDb(join(home, 'orvyn.db'));
 const engine = new Engine({ db, home, adapters });
+const team = createTeam({ engine, db, adapters, url: `http://127.0.0.1:${port}/mcp` });
 const queue = new Queue({ engine, db, home });
-const server = createServer({ engine, adapters, key, port: () => port, web: join(import.meta.dirname, '../../dist/web'), routes: [queue.routes] });
+const server = createServer({ engine, adapters, key, port: () => port, web: join(import.meta.dirname, '../../dist/web'), routes: [queue.routes, ...team.routes], team });
 
 const quit = async () => { engine.close(); await queue.close(); lock.close(); process.exit(0); };
 process.on('SIGINT', quit);

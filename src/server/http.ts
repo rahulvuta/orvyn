@@ -5,6 +5,7 @@ import { extname, join } from 'node:path';
 import type { LiveMessage, Provider, ProviderInfo } from '../shared/types.ts';
 import type { Adapter } from './adapters/adapter.ts';
 import { UserError, type Engine } from './engine.ts';
+import type { Team } from './team.ts';
 
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 
@@ -32,7 +33,7 @@ export type Route = (method: string, path: string[], body: Record<string, any>) 
  * Only this machine's browser, holding this launch's key, may talk to the service.
  * The key arrives once in the opening link and is kept in a cookie scripts cannot read.
  */
-export function createServer(o: { engine: Engine; adapters: Record<Provider, Adapter>; key: string; port: () => number; web: string; routes?: Route[] }) {
+export function createServer(o: { engine: Engine; adapters: Record<Provider, Adapter>; key: string; port: () => number; web: string; routes?: Route[]; team?: Team }) {
   const { engine } = o;
   const files = new Map<string, Buffer>();
   if (existsSync(o.web)) for (const f of readdirSync(o.web, { recursive: true, withFileTypes: true })) {
@@ -84,7 +85,7 @@ export function createServer(o: { engine: Engine; adapters: Record<Provider, Ada
         const info = await provider(b.provider);
         if (info.problem) throw new UserError(info.problem);
         if (!info.models.some((m) => m.id === b.model)) throw new UserError('Choose a model from the list.');
-        return { id: await engine.createAgent({ provider: b.provider, model: b.model, task: text(b.task, 'Task') }) };
+        return { id: await engine.createAgent({ provider: b.provider, model: b.model, task: text(b.task, 'Task'), role: o.team?.roles.current(text(b.role ?? 'worker', 'Role')) }) };
       }
       if (area === 'agents' && action === 'message') return engine.message(id, text(b.text, 'Message')), {};
       if (area === 'agents' && action === 'submit') return engine.submitChange(id, text(b.summary, 'Summary'));
@@ -105,6 +106,14 @@ export function createServer(o: { engine: Engine; adapters: Record<Provider, Ada
       const host = `127.0.0.1:${o.port()}`;
       const { origin } = req.headers;
       if (req.headers.host !== host) return json(403, { error: 'Open Orvyn at the address it printed.' });
+      if (o.team && req.url === '/mcp') {
+        // For agents, not browsers: they prove who they are with a token, and never send an Origin.
+        if (origin) return json(403, { error: 'Requests from websites are refused.' });
+        if (req.method !== 'POST') return json(405, { error: 'Use POST.' });
+        const caller = o.team.mcp.caller(req.headers.authorization);
+        if (!caller) return json(401, { error: 'This token is not valid.' });
+        return await o.team.mcp.handle(caller, req, res, await readJson(req));
+      }
       if (origin ? origin !== `http://${host}` : req.method !== 'GET') return json(403, { error: 'Requests from other sites are refused.' });
       res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
       res.setHeader('X-Content-Type-Options', 'nosniff');

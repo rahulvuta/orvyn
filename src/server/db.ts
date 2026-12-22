@@ -17,11 +17,13 @@ export function openDb(file: string) {
       status TEXT NOT NULL, activity TEXT NOT NULL, session TEXT,
       branch TEXT NOT NULL, base TEXT NOT NULL, worktree TEXT,
       input INTEGER, cached INTEGER, output INTEGER,
-      x REAL NOT NULL, y REAL NOT NULL, bring_in TEXT
+      x REAL NOT NULL, y REAL NOT NULL, bring_in TEXT,
+      role TEXT NOT NULL DEFAULT 'worker', role_version INTEGER NOT NULL DEFAULT 1, role_name TEXT NOT NULL DEFAULT 'Worker', access TEXT NOT NULL DEFAULT 'write'
     );
     CREATE TABLE IF NOT EXISTS messages (
       id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL REFERENCES agents(id),
-      body TEXT NOT NULL, delivered_at INTEGER
+      body TEXT NOT NULL, delivered_at INTEGER,
+      sender TEXT, kind TEXT, reply_to INTEGER, hops INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS approvals (
       id TEXT PRIMARY KEY, agent TEXT NOT NULL REFERENCES agents(id),
@@ -46,5 +48,13 @@ export function openDb(file: string) {
   };
   add('projects', 'check_command', "TEXT NOT NULL DEFAULT ''");
   add('agents', 'bring_in', 'TEXT');
+  add('agents', 'role', "TEXT NOT NULL DEFAULT 'worker'");
+  add('agents', 'role_version', 'INTEGER NOT NULL DEFAULT 1');
+  add('agents', 'role_name', "TEXT NOT NULL DEFAULT 'Worker'");
+  add('agents', 'access', "TEXT NOT NULL DEFAULT 'write'");
+  add('messages', 'sender', 'TEXT');
+  add('messages', 'kind', 'TEXT');
+  add('messages', 'reply_to', 'INTEGER');
+  add('messages', 'hops', 'INTEGER NOT NULL DEFAULT 0');
   return db;
 }

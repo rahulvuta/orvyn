@@ -14,6 +14,8 @@ const findClaude = async () => {
 
 const EDITS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 // Native subagents would work out of sight, and questions belong in the agent's reply.
+/** Read from the environment by Claude Code, so the token is not on a command line that `ps` shows. */
+const TOKEN = 'ORVYN_AGENT_TOKEN';
 const HIDDEN = ['Agent', 'Task', 'AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'EnterWorktree', 'ExitWorktree'];
 
 const isolated: Options = {
@@ -64,9 +66,16 @@ export const claude: Adapter = {
         ...isolated,
         cwd: o.cwd, model: o.model, resume: o.resumeId, includePartialMessages: true,
         pathToClaudeCodeExecutable: await findClaude(),
-        systemPrompt: { type: 'preset', preset: 'claude_code', append: INSTRUCTIONS },
+        systemPrompt: { type: 'preset', preset: 'claude_code', append: `${INSTRUCTIONS}\n\n${o.instructions}` },
+        disallowedTools: o.access === 'read' ? [...HIDDEN, ...EDITS] : HIDDEN,
+        ...(o.mcp && {
+          env: { ...isolated.env, [TOKEN]: o.mcp.token },
+          mcpServers: { orvyn: { type: 'http', url: o.mcp.url, headers: { Authorization: `Bearer \${${TOKEN}}` } } },
+          allowedTools: o.mcp.tools.map((t) => `mcp__orvyn__${t}`), // these skip canUseTool; Orvyn's server checks them itself
+        }),
         canUseTool: async (name, toolInput, { blockedPath, decisionReason }) => {
           if (EDITS.has(name)) {
+            if (o.access === 'read') return { behavior: 'deny', message: 'Your role is read-only, so Orvyn refuses file edits.' };
             const path = String(toolInput.file_path ?? toolInput.notebook_path ?? '');
             // Edits inside the worktree are the job, edits outside never happen.
             return path && writesInside(o.cwd, path) ? { behavior: 'allow', updatedInput: toolInput } : { behavior: 'deny', message: 'Orvyn only allows edits inside your own worktree.' };
@@ -89,7 +98,9 @@ export const claude: Adapter = {
         for await (const m of q) {
           if (m.type === 'system' && m.subtype === 'init') {
             // Fail closed: personal tool servers must never reach an agent.
-            if (m.mcp_servers.length) { q.close(); throw new Error(`Stopped: Claude Code loaded the tool server ${m.mcp_servers[0].name}, which Orvyn did not allow.`); }
+            const other = m.mcp_servers.find((s) => !o.mcp || s.name !== 'orvyn');
+            if (other) { q.close(); throw new Error(`Stopped: Claude Code loaded the tool server ${other.name}, which Orvyn did not allow.`); }
+            if (m.mcp_servers.some((s) => s.status === 'failed')) { q.close(); throw new Error("Stopped: Claude Code could not reach Orvyn's tools."); }
             o.onEvent({ type: 'session', id: m.session_id });
           }
           else if (m.type === 'stream_event' && m.event.type === 'content_block_delta' && m.event.delta.type === 'text_delta') o.onEvent({ type: 'delta', text: m.event.delta.text });

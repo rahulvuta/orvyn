@@ -1,0 +1,70 @@
+import { z } from 'zod';
+import type { Agent } from '../shared/types.ts';
+import type { Engine } from './engine.ts';
+import { tool, type Tool } from './mcp.ts';
+import { diff } from './worktrees.ts';
+
+/** Handing in work, and what happens to an agent that stops without doing so. */
+export class Duties {
+  private engine: Engine;
+  private blockers = new Map<string, string>();
+  private reminded = new Set<string>();
+
+  /** `owed` names what else an agent still has to do. `waitingFor` names who it needs an answer from. */
+  constructor(o: { engine: Engine; allowed(a: Agent): string[]; owed(a: Agent): string | undefined; waitingFor(id: string): string | undefined }) {
+    const { engine } = o;
+    this.engine = engine;
+    engine.subscribe((m) => {
+      if (m.kind !== 'event') return;
+      const { agent: { id, status }, event: { type, data } } = m;
+      if (type === 'user' && !data.fromId) this.reminded.delete(id); // new work, from you or from Orvyn
+      if (type === 'change' && data.state === 'submitted') {
+        this.blockers.delete(id); this.reminded.delete(id);
+        if (status === 'blocked') setImmediate(() => { if (engine.agent(id).status === 'blocked') engine.mark(id, 'completed', 'Submitted its work'); });
+      }
+      if (type === 'status' && data.to === 'running' && data.from) this.blockers.delete(id);
+      // Later, so the engine finishes ending the turn first.
+      if (type === 'status' && data.to === 'completed' && data.from === 'running') setImmediate(() => this.ended(id, o).catch((e) => console.error(e)));
+    });
+  }
+
+  tools: Record<string, Tool> = {
+    submit_change: tool({
+      description: 'Hand in your finished work. Orvyn commits it, has it reviewed and tests it with the landed code. Call it when the task is done, and again after you fix a change that was blocked or sent back. Work you do not submit cannot land.',
+      input: { summary: z.string().min(1).max(200).describe('One line: what the change does') },
+      writes: true,
+      run: async (agent, { summary }) => {
+        const c = await this.engine.submitChange(agent.id, summary);
+        return `Submitted as #${c.id}. ${c.review === 'pending' ? 'Another agent reviews it now.' : 'It is in the merge line.'} End your turn; you will hear if something needs fixing.`;
+      },
+    }),
+    report_blocker: tool({
+      description: 'Say that you cannot finish, and what you need. The user sees it when your turn ends.',
+      input: { reason: z.string().min(1).max(1000) },
+      run: (agent, { reason }) => {
+        this.blockers.set(agent.id, reason);
+        return 'Reported. End your turn now.';
+      },
+    }),
+  };
+
+  private async ended(id: string, o: { allowed(a: Agent): string[]; owed(a: Agent): string | undefined; waitingFor(id: string): string | undefined }) {
+    const a = this.engine.agent(id);
+    if (a.status !== 'completed') return; // more messages were waiting
+    const reason = this.blockers.get(id);
+    if (reason) return this.engine.mark(id, 'blocked', reason);
+    const other = o.waitingFor(id);
+    if (other) return this.engine.mark(id, 'waiting', `Waiting for an answer from ${other}`);
+    const owed = o.owed(a) ?? (o.allowed(a).includes('submit_change') && await this.unsubmitted(a) ? 'call submit_change' : undefined);
+    if (!owed || this.engine.agent(id).status !== 'completed') return;
+    if (this.reminded.has(id)) return this.engine.mark(id, 'blocked', `Finished twice, but did not ${owed}`);
+    this.engine.tell(id, `You ended your turn, but did not ${owed}. Do it now if the work is ready. If you cannot finish or nothing needs to change, call report_blocker and say why.`);
+    this.reminded.add(id);
+  }
+
+  private async unsubmitted(a: Agent) {
+    const last = this.engine.lastChange(a.id);
+    if (!last || last.state === 'blocked' || (last.state === 'submitted' && last.review === 'changes_requested')) return true;
+    return !!a.worktree && await diff(a.worktree, last.head) !== '';
+  }
+}

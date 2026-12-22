@@ -1,0 +1,89 @@
+import { createHash, randomBytes } from 'node:crypto';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import type { z } from 'zod';
+import type { Agent } from '../shared/types.ts';
+import { UserError, type Engine } from './engine.ts';
+import type { Roles } from './roles.ts';
+
+/** One of Orvyn's own tools. `agent` comes from the caller's token, never from the arguments. */
+export type Tool = {
+  description: string;
+  input: z.ZodRawShape;
+  /** Refused for read-only agents, whatever their role lists. */
+  writes?: boolean;
+  /** Returns what the agent is told. A UserError is a refusal the agent can read. */
+  run(agent: Agent, args: any): Promise<string> | string;
+};
+
+/** Gives `run` typed arguments. */
+export const tool = <S extends z.ZodRawShape>(t: Omit<Tool, 'input' | 'run'> & { input: S; run(agent: Agent, args: z.infer<z.ZodObject<S>>): Promise<string> | string }): Tool => t;
+
+const hash = (token: string) => createHash('sha256').update(token).digest('hex');
+
+/** The tool server agents call at /mcp. */
+export class Mcp {
+  /** Hash to agent. Only in memory: a restart ends every session, so it cancels every token too. */
+  private tokens = new Map<string, string>();
+  private engine: Engine;
+  private roles: Roles;
+  private tools: Record<string, Tool>;
+  private url: string;
+
+  constructor(o: { engine: Engine; roles: Roles; tools: Record<string, Tool>; url: string }) {
+    this.engine = o.engine; this.roles = o.roles; this.tools = o.tools; this.url = o.url;
+    o.engine.equip = (a) => {
+      const role = this.roles.version(a.roleId, a.roleVersion), tools = this.allowed(a);
+      return {
+        instructions: [`Your role in Orvyn is ${role.name}, and your name is ${a.name}.`, a.access === 'read' ? 'Your role is read-only: file edits are refused. Do not use commands to change files.' : '', role.instructions,
+          tools.length ? `Orvyn gives you these tools:\n${tools.map((t) => `- ${t}: ${this.tools[t].description}`).join('\n')}` : ''].filter(Boolean).join('\n\n'),
+        mcp: { url: this.url, token: this.issue(a.id), tools },
+      };
+    };
+    o.engine.subscribe((m) => {
+      if (m.kind === 'event' && m.event.type === 'status' && ['canceled', 'disconnected'].includes(m.agent.status)) this.cancel(m.agent.id);
+    });
+  }
+
+  /** What this agent may call: its role's list, in the version it started with, less what read-only access rules out. */
+  allowed(a: Agent): string[] {
+    return this.roles.version(a.roleId, a.roleVersion).tools.filter((t) => Object.hasOwn(this.tools, t) && !(this.tools[t].writes && a.access === 'read'));
+  }
+
+  private issue(agentId: string) {
+    this.cancel(agentId);
+    const token = randomBytes(32).toString('hex');
+    this.tokens.set(hash(token), agentId);
+    return token;
+  }
+
+  private cancel(agentId: string) {
+    for (const [h, id] of this.tokens) if (id === agentId) this.tokens.delete(h);
+  }
+
+  caller(authorization = '') {
+    return authorization.startsWith('Bearer ') ? this.tokens.get(hash(authorization.slice(7))) : undefined;
+  }
+
+  /** Each request gets its own server holding only the caller's tools, so the role is checked on every call. */
+  async handle(agentId: string, req: IncomingMessage, res: ServerResponse, body: unknown) {
+    const server = new McpServer({ name: 'orvyn', version: '0.0.0' });
+    for (const name of this.allowed(this.engine.agent(agentId))) {
+      const { description, input, run } = this.tools[name];
+      server.registerTool(name, { description, inputSchema: input }, async (args) => {
+        try {
+          if (!this.engine.working(agentId)) throw new UserError('Your turn is over. Tools only work during a turn.');
+          return { content: [{ type: 'text', text: await run(this.engine.agent(agentId), args) }] };
+        } catch (e) {
+          if (!(e instanceof UserError)) console.error(e);
+          return { isError: true, content: [{ type: 'text', text: e instanceof UserError ? e.message : 'Something broke inside Orvyn. Report it as a blocker.' }] };
+        }
+      });
+    }
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    res.on('close', () => { void transport.close(); void server.close(); });
+    await server.connect(transport);
+    await transport.handleRequest(req, res, body);
+  }
+}
