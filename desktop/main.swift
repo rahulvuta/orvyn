@@ -2,7 +2,7 @@ import Cocoa
 import WebKit
 
 @MainActor
-final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
+final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply, NSMenuItemValidation {
     var window: NSWindow!
     var web: WKWebView!
     let server = Process()
@@ -22,6 +22,9 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
         app.addItem(.separator())
         app.addItem(withTitle: "Hide Orvyn", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "Quit Orvyn", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let file = NSMenu(title: "File")
+        menu.addItem(withTitle: "File", action: nil, keyEquivalent: "").submenu = file
+        file.addItem(withTitle: "Open Folder…", action: #selector(openFolder(_:)), keyEquivalent: "o").target = self
         let edit = NSMenu(title: "Edit")
         menu.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
         for (name, key) in [("Undo","z"), ("Redo","Z"), ("Cut","x"), ("Copy","c"), ("Paste","v"), ("Select All","a")] {
@@ -123,13 +126,27 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
         guard message.frameInfo.isMainFrame, origin.host == "127.0.0.1", origin.port == port else {
             replyHandler(nil, "Invalid origin"); return
         }
+        chooseFolder { replyHandler($0, nil) }
+    }
+
+    func chooseFolder(then done: @escaping @MainActor (String?) -> Void) {
         let picker = NSOpenPanel()
         picker.canChooseDirectories = true
         picker.canChooseFiles = false
         picker.prompt = "Choose repository"
-        picker.beginSheetModal(for: window) { result in
-            replyHandler(result == .OK ? picker.url?.path : nil, nil)
+        picker.beginSheetModal(for: window) { result in done(result == .OK ? picker.url?.path : nil) }
+    }
+
+    @objc func openFolder(_ sender: Any?) {
+        chooseFolder { path in
+            guard let path else { return }
+            self.web.callAsyncJavaScript("dispatchEvent(new CustomEvent('orvyn:open-folder', { detail: path }))",
+                                         arguments: ["path": path], in: nil, in: .page)
         }
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        item.action != #selector(openFolder(_:)) || (ready && window.attachedSheet == nil)
     }
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,

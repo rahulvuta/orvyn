@@ -30,7 +30,7 @@ import { Tasks } from './tasks.tsx';
 import { changeLabel } from './merge.tsx';
 import type { Agent, Approval } from '../shared/types.ts';
 import { ActivityPanel } from './activity.tsx';
-import { useOrvyn } from './api.ts';
+import { post, useOrvyn } from './api.ts';
 import { GitHubPanel } from './github.tsx';
 import { GraphView } from './graph.tsx';
 import type { Marks } from './impact.tsx';
@@ -138,6 +138,21 @@ export function App() {
     window.addEventListener('keydown', handle);
     return () => window.removeEventListener('keydown', handle);
   }, [search, show]);
+  // The Mac app's File > Open Folder.
+  useEffect(() => {
+    const open = (e: Event) =>
+      void post('project', { path: (e as CustomEvent<string>).detail }).then(
+        () => {
+          setNotice('');
+          setMarks(null);
+          home();
+          reload();
+        },
+        (error: Error) => setNotice(error.message),
+      );
+    window.addEventListener('orvyn:open-folder', open);
+    return () => window.removeEventListener('orvyn:open-folder', open);
+  });
   if (!state) return <main className="blank">{problem || 'Loading Orvyn…'}</main>;
   const { project, agents, plans, approvals, changes } = state;
   if (!project)
@@ -152,7 +167,11 @@ export function App() {
               reload();
             }}
           />
-          {problem && <p className="error">{problem}</p>}
+          {(problem || notice) && (
+            <p className="error" role="alert">
+              {problem || notice}
+            </p>
+          )}
         </div>
       </main>
     );

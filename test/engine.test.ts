@@ -43,6 +43,14 @@ test('status changes follow the table exactly', () => {
   ]);
 });
 
+test('opening a folder by path alone keeps its saved commands', async () => {
+  const t = await setup();
+  await t.engine.openProject(t.repo, 'npm ci', 'npm test');
+  await t.engine.openProject(t.repo);
+  const { setupCommand, checkCommand } = (await t.engine.state()).project!;
+  assert.deepEqual([setupCommand, checkCommand], ['npm ci', 'npm test']);
+});
+
 test('two agents get separate worktrees and a dirty checkout is untouched', async () => {
   const t = await setup();
   writeFileSync(join(t.repo, 'a.txt'), 'my unsaved edit\n');

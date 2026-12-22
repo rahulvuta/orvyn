@@ -132,12 +132,14 @@ export class Engine {
 
   // --- commands ---
 
-  async openProject(path: string, setupCommand: string, checkCommand = '') {
+  async openProject(path: string, setupCommand?: string, checkCommand?: string) {
     const root = await repoRoot(path.trim()).catch((e) => { throw new UserError(e.message); });
     if (root !== this.project()?.path && (this.turns.size || this.db.prepare("SELECT 1 FROM agents WHERE status = 'queued'").get()))
       throw new UserError('Agents are still working in the current repository. Stop them before opening another.');
     if (root !== this.project()?.path) { for (const s of this.sessions.values()) s.close(); this.sessions.clear(); }
-    this.db.prepare('INSERT INTO projects (path, setup_command, opened_at, check_command) VALUES (?, ?, ?, ?) ON CONFLICT(path) DO UPDATE SET setup_command = excluded.setup_command, check_command = excluded.check_command, opened_at = excluded.opened_at').run(root, setupCommand.trim(), Date.now(), checkCommand.trim());
+    // File > Open Folder sends only the path: a known repository keeps its commands.
+    const saved = this.db.prepare('SELECT setup_command, check_command FROM projects WHERE path = ?').get(root) as Row | undefined;
+    this.db.prepare('INSERT INTO projects (path, setup_command, opened_at, check_command) VALUES (?, ?, ?, ?) ON CONFLICT(path) DO UPDATE SET setup_command = excluded.setup_command, check_command = excluded.check_command, opened_at = excluded.opened_at').run(root, String(setupCommand ?? saved?.setup_command ?? '').trim(), Date.now(), String(checkCommand ?? saved?.check_command ?? '').trim());
     this.onProject();
   }
 
