@@ -85,8 +85,9 @@ kbd { font: inherit; font-size: 12.5px; color: var(--faint); }
 .bar { height: 58px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 16px 0 10px; view-transition-name: bar; }
 .brand { display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 660; letter-spacing: -.03em; line-height: 1; }
 .bar .quiet:first-child { padding-inline: 8px; }
-.ring, button .ring { flex: none; stroke-width: 5; }
-.ring[data-busy=true] { animation: turn 2.4s linear infinite; }
+.emblem { flex: none; }
+.emblem[data-busy=true] .one { animation: part-one 1.8s ease-in-out infinite; } .emblem[data-busy=true] .two { animation: part-two 1.8s ease-in-out infinite; }
+@keyframes part-one { 50% { translate: -4px -4px; } } @keyframes part-two { 50% { translate: 4px 4px; } }
 .project { color: var(--soft); min-width: 0; } .project span { overflow: hidden; text-overflow: ellipsis; } .project svg { width: 15px; }
 .search { width: min(38vw, 420px); margin: 0 auto; justify-content: flex-start; color: var(--soft); font-weight: 400; background: var(--panel); min-height: 36px; }
 .search span { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; }
@@ -279,7 +280,7 @@ p.foot { padding: 12px 14px; }
 .list { display: grid; gap: 2px; } .list > * { animation: fade .3s backwards; } .list > :nth-child(2) { animation-delay: 20ms; } .list > :nth-child(3) { animation-delay: 40ms; } .list > :nth-child(4) { animation-delay: 60ms; } .list > :nth-child(5) { animation-delay: 80ms; } .list > :nth-child(n+6) { animation-delay: 100ms; }
 .filter { flex-wrap: nowrap; position: sticky; top: 0; z-index: 1; background: var(--ground); padding-bottom: 6px; } .filter select { width: 118px; flex: none; }
 .placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; color: var(--soft); text-align: center; } .placeholder p { max-width: 44ch; }
-.placeholder > svg:not(.ring) { width: 40px; height: 40px; stroke-width: 1.4; }
+.placeholder > svg:not(.emblem) { width: 40px; height: 40px; stroke-width: 1.4; }
 .head { display: grid; gap: 7px; padding: 20px 22px 0; border-bottom: 1px solid var(--line); overflow: auto; max-height: 48%; flex: none; }
 .head > .row:last-child { padding-bottom: 12px; } .head h2 { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; padding-bottom: 4px; } .head > h2:only-child { padding-bottom: 17px; }
 .pad { padding-bottom: 16px; }

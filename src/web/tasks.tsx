@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import type { State } from '../shared/types.ts';
 import type { PlanTask } from '../shared/plan.ts';
-import { Mark, Ring, Tile } from './ui.tsx';
+import { Mark, Emblem, Tile } from './ui.tsx';
 import { planLabel } from './plans.tsx';
 import { NAMES } from './panels.tsx';
 
@@ -57,7 +57,7 @@ export function Tasks({
   if (!state.plans.length)
     return (
       <section className="surface grow placeholder">
-        <Ring size={56} />
+        <Emblem size={56} />
         <p>A plan splits one goal into tasks for several agents. Nothing starts until you approve it.</p>
         <button className="primary" onClick={() => add(true)}>
           Plan with a manager

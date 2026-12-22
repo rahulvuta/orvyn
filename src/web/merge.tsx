@@ -5,7 +5,7 @@ import { get, post } from './api.ts';
 import { Cause, Reach, type Found, type Marks } from './impact.tsx';
 import { FileDiff, Stat, useAction } from './panels.tsx';
 import { parseDiff, type DiffFile } from './diff.ts';
-import { ago, Mark, Ring } from './ui.tsx';
+import { ago, Mark, Emblem } from './ui.tsx';
 import { CheckCircle2, FileCode2, FlaskConical, GitBranch, GitMerge, History, XCircle } from 'lucide-react';
 import { ReviewActions, Reviews } from './review.tsx';
 
@@ -189,7 +189,7 @@ export function ChangesPage({
       ) : (
         <section className="surface column grow">
           <div className="placeholder">
-            <Ring size={56} />
+            <Emblem size={56} />
             Nothing has been handed in yet.
           </div>
         </section>

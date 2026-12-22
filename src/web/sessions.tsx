@@ -2,7 +2,7 @@ import { useEffect, useState, useRef, type ReactNode } from 'react';
 import { RefreshCw, Pin } from 'lucide-react';
 import type { Agent, Provider, ProviderInfo, Role } from '../shared/types.ts';
 import type { SavedSession, SessionList, Transcript } from '../shared/sessions.ts';
-import { ago, Mark, Ring } from './ui.tsx';
+import { ago, Mark, Emblem } from './ui.tsx';
 import type { Label } from './App.tsx';
 import { Composer, NAMES, Reply } from './panels.tsx';
 import { get, post } from './api.ts';
@@ -395,7 +395,7 @@ export function Sessions({
         </>
       ) : (
         <section className="surface grow placeholder">
-          <Ring size={56} busy={l.loading} />
+          <Emblem size={56} busy={l.loading} />
           {l.loading ? 'Looking for sessions…' : id ? 'This conversation is starting, or is no longer here.' : 'No conversations yet.'}
           {!l.loading && <button onClick={add}>Start an agent</button>}
         </section>

@@ -18,7 +18,7 @@ import type { Agent, State, LogEvent } from '../shared/types.ts';
 import type { SavedSession } from '../shared/sessions.ts';
 import { label, type Label } from './App.tsx';
 import { Inspector, NAMES } from './panels.tsx';
-import { ago, Mark, moves, Ring, useSaved, type Preferences } from './ui.tsx';
+import { ago, Mark, moves, Emblem, useSaved, type Preferences } from './ui.tsx';
 import { merge } from './cards.ts';
 import { Anchors, edgeTypes, edgesFrom, LINES, reviewed, type Line } from './links.tsx';
 import { plannedNodes, PlannedCard, teamEdges, teamOf, type PlannedNode } from './plans.tsx';
@@ -663,7 +663,7 @@ function Board(props: Props & { storage: string; tab?: Tab; children: React.Reac
           )}
           {!nodes.length && (
             <div className="empty">
-              <Ring size={92} busy />
+              <Emblem size={92} busy />
               <h2>{tab ? 'No agents in this view' : 'Put an agent to work'}</h2>
               <p className="muted">
                 {tab

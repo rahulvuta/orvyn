@@ -1,4 +1,4 @@
-import { useState, useEffect, type CSSProperties, type ReactNode } from 'react';
+import { useState, useEffect, useId, type CSSProperties, type ReactNode } from 'react';
 import { FolderGit2, SlidersHorizontal, Palette, ShieldCheck, Plug } from 'lucide-react';
 import type { Provider, ProviderInfo, Project } from '../shared/types.ts';
 import { get } from './api.ts';
@@ -6,20 +6,28 @@ import { OpenProject, useAction } from './panels.tsx';
 import { Alerts } from './notify.tsx';
 import { Brand } from './brand.tsx';
 
-/** Three wires that close into an O: chat, review and subagent. They turn while an agent works. */
-export function Ring({ busy = false, size = 24 }: { busy?: boolean; size?: number }) {
+/** Two changes, and the ground they share lit up: what Orvyn tests before anything lands. They part and meet while an agent works. */
+export function Emblem({ busy = false, size = 24 }: { busy?: boolean; size?: number }) {
+  const first = useId();
+  const square = { width: 38, height: 38, rx: 13 };
   return (
-    <svg className="ring" data-busy={busy} style={{ width: size, height: size }} viewBox="0 0 32 32" fill="none" strokeWidth="5" strokeLinecap="round" aria-hidden="true">
-      {(['--chat', '--review', '--subagent'] as const).map((color, i) => (
-        <path key={color} d="M16 4.5A11.5 11.5 0 0 1 25.4 22.6" stroke={`var(${color})`} transform={`rotate(${i * 120 - 34} 16 16)`} />
-      ))}
+    <svg className="emblem" data-busy={busy} style={{ width: size, height: size }} viewBox="0 0 64 64" aria-hidden="true">
+      <clipPath id={first}>
+        <rect className="one" x="5" y="5" {...square} />
+      </clipPath>
+      <rect className="one" x="5" y="5" {...square} fill="var(--claude)" />
+      <rect className="two" x="21" y="21" {...square} fill="var(--codex)" />
+      {/* Clipped by a group, so the clip does not move with the square it cuts. */}
+      <g clipPath={`url(#${first})`}>
+        <rect className="two" x="21" y="21" {...square} fill="var(--wait)" />
+      </g>
     </svg>
   );
 }
 export function Logo({ busy }: { busy?: boolean }) {
   return (
     <span className="brand">
-      <Ring busy={busy} />
+      <Emblem busy={busy} />
       orvyn
     </span>
   );

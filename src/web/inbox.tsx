@@ -26,7 +26,7 @@ import { Consequence, Diff, NAMES, useAction } from './panels.tsx';
 import { needsYou } from './plans.tsx';
 import { Alerts } from './notify.tsx';
 import { ReviewCard } from './review.tsx';
-import { ago, Mark, Ring, Tile } from './ui.tsx';
+import { ago, Mark, Emblem, Tile } from './ui.tsx';
 
 const APPROVAL = {
   command: { title: 'Run a command', asks: 'wants to run a command', Icon: SquareTerminal, hue: '#ffc857' },
@@ -251,7 +251,7 @@ export function Inbox({
           </>
         ) : (
           <div className="placeholder">
-            <Ring size={56} />
+            <Emblem size={56} />
             Nothing is waiting for you.
           </div>
         )}

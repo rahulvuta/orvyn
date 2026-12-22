@@ -20,7 +20,7 @@ import {
   ArrowLeft,
 } from 'lucide-react';
 import { Canvas } from './canvas.tsx';
-import { Logo, moves, Ring, Settings, defaults, Tile, useSaved } from './ui.tsx';
+import { Logo, moves, Emblem, Settings, defaults, Tile, useSaved } from './ui.tsx';
 import { Tasks } from './tasks.tsx';
 import type { Agent, Approval } from '../shared/types.ts';
 import { ActivityPanel } from './activity.tsx';
@@ -178,7 +178,7 @@ export function App() {
     window.addEventListener('orvyn:open-folder', open);
     return () => window.removeEventListener('orvyn:open-folder', open);
   });
-  if (!state) return <main className="blank">{problem || <Ring size={64} busy />}</main>;
+  if (!state) return <main className="blank">{problem || <Emblem size={64} busy />}</main>;
   const { project, agents, plans, approvals, changes } = state;
   if (!project)
     return (
