@@ -89,4 +89,4 @@ npm run typecheck
 npm test
 ```
 
-`npm run test:live` drives the real Claude and Codex and uses a little of your plan.
+`npm run test:live` drives the real Claude and Codex and uses a little of your plan. It runs on small models at low effort. To try the whole app that way, start it with `ORVYN_CHEAP=1 npm start`.

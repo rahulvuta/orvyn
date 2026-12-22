@@ -316,7 +316,7 @@ Check commands come from project settings the user confirms, never from an agent
 - **Unit** (`node --test`): status changes, permission overlap, trigger deduplication, message delivery, context trimming, graph extraction, impact, queue states.
 - **Fake adapter:** scripted disconnects, duplicate events, failures and cancellation. Clearly separate from real-provider tests.
 - **Git tests in temporary repositories:** clean merge, text conflict, combined-state failure, failure already on target, target moved, dirty user checkout, crash during validation.
-- **Live smoke test** (`npm run test:live`): one short real task per provider, run at the end of every phase.
+- **Live smoke test** (`npm run test:live`): one short real task per provider, on small models at low effort. Run only the checks a change affects, and all of them when an adapter changed. Use `ORVYN_CHEAP=1` for every live run of the app.
 - **Setup test:** clone to a new folder and follow the README exactly.
 
 ## 8. Benchmark

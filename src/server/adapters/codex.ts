@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 import type { ProviderInfo, Usage } from '../../shared/types.ts';
 import { writesInside } from '../worktrees.ts';
-import { INSTRUCTIONS, type Adapter, type Ask, type OpenOptions, type Session } from './adapter.ts';
+import { cheap, INSTRUCTIONS, offered, type Adapter, type Ask, type OpenOptions, type Session } from './adapter.ts';
 
 // Shapes follow `codex app-server generate-ts`, version 0.164.
 type Msg = any;
@@ -75,7 +75,7 @@ export const codex: Adapter = {
         const [{ account, requiresOpenaiAuth }, { data }] = await Promise.all([c.request('account/read'), c.request('model/list')]);
         if (!account && requiresOpenaiAuth) info.problem = 'Codex is signed out. Run `codex login`.';
         const models = data.filter((m: Msg) => !m.hidden).sort((a: Msg, b: Msg) => Number(b.isDefault) - Number(a.isDefault));
-        info.models = models.map((m: Msg) => ({ id: m.model, label: m.displayName }));
+        info.models = offered('codex', models.map((m: Msg) => ({ id: m.model, label: m.displayName })));
       } finally { c.close(); }
     } catch (e) { info.problem = (e as Error).message; }
     return info;
@@ -149,7 +149,7 @@ export const codex: Adapter = {
     try {
       // Codex does not keep these with the thread, so both start and resume must send them.
       const { config: current } = await c.request('config/read', { includeLayers: false });
-      const config: Msg = {};
+      const config: Msg = cheap() ? { model_reasoning_effort: 'low' } : {};
       for (const name of Object.keys(current.mcp_servers ?? {})) config[`mcp_servers.${name}.enabled`] = false;
       if (o.mcp) { delete config['mcp_servers.orvyn.enabled']; config['mcp_servers.orvyn'] = { url: o.mcp.url, bearer_token_env_var: 'ORVYN_AGENT_TOKEN' }; }
       const settings = { cwd: o.cwd, model: o.model, approvalPolicy: 'untrusted', approvalsReviewer: 'user', sandbox: o.access === 'read' ? 'read-only' : 'workspace-write', developerInstructions: `${INSTRUCTIONS}\n\n${o.instructions}`, config };

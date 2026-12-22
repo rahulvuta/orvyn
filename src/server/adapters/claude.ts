@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import { query, type Options, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { ProviderInfo } from '../../shared/types.ts';
 import { writesInside } from '../worktrees.ts';
-import { INSTRUCTIONS, type Adapter, type OpenOptions, type Session } from './adapter.ts';
+import { cheap, INSTRUCTIONS, offered, type Adapter, type OpenOptions, type Session } from './adapter.ts';
 
 const run = promisify(execFile);
 
@@ -43,7 +43,7 @@ export const claude: Adapter = {
       let finish = () => {};
       const open = new Promise<void>((ok) => { finish = ok; });
       const q = query({ prompt: (async function* (): AsyncGenerator<SDKUserMessage> { await open; })(), options: { ...isolated, pathToClaudeCodeExecutable: path } });
-      try { info.models = (await q.supportedModels()).map((m) => ({ id: m.value, label: m.displayName })); } finally { finish(); q.close(); }
+      try { info.models = offered('claude', (await q.supportedModels()).map((m) => ({ id: m.value, label: m.displayName }))); } finally { finish(); q.close(); }
     } catch (e) { info.problem = (e as Error).message; }
     return info;
   },
@@ -64,7 +64,7 @@ export const claude: Adapter = {
       prompt: input(),
       options: {
         ...isolated,
-        cwd: o.cwd, model: o.model, resume: o.resumeId, includePartialMessages: true,
+        cwd: o.cwd, model: o.model, ...(cheap() && { effort: 'low' }), resume: o.resumeId, includePartialMessages: true,
         pathToClaudeCodeExecutable: await findClaude(),
         systemPrompt: { type: 'preset', preset: 'claude_code', append: `${INSTRUCTIONS}\n\n${o.instructions}` },
         disallowedTools: o.access === 'read' ? [...HIDDEN, ...EDITS] : HIDDEN,

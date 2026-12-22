@@ -11,6 +11,11 @@ export type AgentEvent =
 
 export type Ask = Pick<Approval, 'kind' | 'action' | 'cwd' | 'reason'>;
 
+/** For testing Orvyn itself: with ORVYN_CHEAP=1 every agent, reviewers too, gets a small model at low effort. */
+export const cheap = () => process.env.ORVYN_CHEAP === '1';
+const SMALL = { claude: 'haiku', codex: 'gpt-6-luna' };
+export const offered = (provider: Provider, models: ProviderInfo['models']) => cheap() ? models.filter((m) => m.id === SMALL[provider]) : models;
+
 export type OpenOptions = {
   cwd: string;
   model: string;

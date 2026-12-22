@@ -1,4 +1,4 @@
-// Runs the real adapters against the real providers. Uses a little of your plan.
+// Runs the real adapters against the real providers, on small models at low effort. Uses a little of your plan.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -7,10 +7,10 @@ import { claude } from '../src/server/adapters/claude.ts';
 import { codex } from '../src/server/adapters/codex.ts';
 import { report, startMcp, tempRepo } from '../spikes/shared.ts';
 
-const MODEL = { claude: 'haiku', codex: undefined };
+process.env.ORVYN_CHEAP = '1';
 
 async function start(adapter: Adapter, decide: (a: Ask) => Promise<boolean>, cwd = realpathSync(tempRepo({ 'a.txt': 'a\n' })), resumeId?: string, more: Partial<OpenOptions> = {}) {
-  const model = MODEL[adapter.provider as 'claude'] ?? (await adapter.check()).models[0].id;
+  const model = (await adapter.check()).models[0].id;
   const events: AgentEvent[] = [];
   const asked: string[] = [];
   let ended = (_: Extract<AgentEvent, { type: 'turn_ended' }>) => {};
