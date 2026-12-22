@@ -348,13 +348,21 @@ test('a new agent gets its pack once, with its first message', async (t) => {
   assert.equal(a.sent[1], 'and again');
 });
 
-test('without TypeScript the agent starts anyway and the reason is kept', async (t) => {
-  const s = await setup(t, newRepo({ 'main.py': 'print(1)\n' }));
+test('without code the graph can read the agent starts anyway and the reason is kept', async (t) => {
+  const s = await setup(t, newRepo({ 'main.go': 'package main\n' }));
   assert.equal(s.graph.status().state, 'unsupported');
   const a = await s.agent('do it');
   assert.equal(a.sent[0], 'do it');
   assert.deepEqual(a.given, { pack: null, problem: 'This repository has no code the graph can read.' });
   assert.throws(() => s.graph.view({ open: [] }), /no code the graph can read/);
+});
+
+test('a repository of Python and TypeScript is one graph', async (t) => {
+  const s = await setup(t, newRepo({ 'shop/cart.py': 'def total(xs):\n    return len(xs)\n\ndef pay():\n    return total([])\n', 'web/page.ts': 'export const page = 1;\n' }));
+  assert.deepEqual([s.graph.status().state, s.graph.status().files, s.graph.status().unresolved], ['ready', 2, 0]);
+  assert.deepEqual(s.graph.links('shop/cart.py#total').map((l) => [l.direction, l.kind, l.node?.name]), [['in', 'calls', 'pay']]);
+  const pack = await getContext(s, { task: 'Rework cart.py' });
+  assert.deepEqual(pack.items.map((i) => [i.file, i.reason]), [['shop/cart.py', 'In scope for this task']]);
 });
 
 test('opening another repository while one is being read ends on the right graph', async (t) => {

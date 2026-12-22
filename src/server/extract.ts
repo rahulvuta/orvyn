@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { posix } from 'node:path';
 import { Project, ts } from 'ts-morph';
 import type { EdgeKind, GraphEdge, GraphNode, NodeKind, Wire } from '../shared/graph.ts';
+import { isPython, readPython } from './python.ts';
 
 /** What an earlier run stored about a file, to see what has to be read again. */
 export type Known = { hash: string; deps: string; global: boolean; wires: Wire[] };
@@ -31,7 +32,7 @@ function readCommit(repo: string, commit: string) {
     const [, mode, hash, size, path] = /^(\d+) blob (\w+) +(\d+)\t([^]*)$/.exec(entry) ?? [];
     if (!path || mode === '120000') continue; // a symlink's content is only a path
     tree.set(path, hash);
-    if (!SKIP.test(path) && !OUTPUT.test(path) && Number(size) <= MAX_BYTES && (CODE.test(path) || /(^|\/)(package|tsconfig[^/]*)\.json$/.test(path))) wanted.push(path);
+    if (!SKIP.test(path) && !OUTPUT.test(path) && Number(size) <= MAX_BYTES && (CODE.test(path) || isPython(path) || /(^|\/)(package|tsconfig[^/]*)\.json$/.test(path))) wanted.push(path);
   }
   const out = wanted.length ? git(repo, ['cat-file', '--batch'], `${wanted.map((p) => tree.get(p)).join('\n')}\n`) : Buffer.alloc(0);
   const texts = new Map<string, string>();
@@ -82,7 +83,8 @@ export function extract({ repo, commit, known }: Input, onProgress: (p: Progress
     const global = !ts.isExternalModule(file.compilerNode) || /^\s*declare\s+(global|module)\b/m.test(texts.get(path)!);
     now.set(path, { hash: tree.get(path)!, deps: JSON.stringify(deps), global, wires: [] });
   }
-  const removed = Object.keys(known ?? {}).filter((p) => !indexed.has(p));
+  const python = new Map([...texts].filter(([p, text]) => isPython(p) && !GENERATED.test(text.slice(0, 600))));
+  const removed = Object.keys(known ?? {}).filter((p) => !indexed.has(p) && !python.has(p));
   const edited = new Set(code.filter((p) => known?.[p]?.hash !== now.get(p)!.hash));
   const everything = !known || removed.some((p) => known[p].global) || [...edited].some((p) => known[p]?.global || now.get(p)!.global);
   // Importers of importers too: a re-export or an inferred type carries a change further than one step.
@@ -234,13 +236,13 @@ export function extract({ repo, commit, known }: Input, onProgress: (p: Progress
   const namesPackage = (type: ts.Node, seen: Set<ts.Node>): boolean =>
     (ts.isTypeReferenceNode(type) && external(ts.isQualifiedName(type.typeName) ? type.typeName.left : type.typeName, seen)) || !!ts.forEachChild(type, (c) => namesPackage(c, seen) || undefined);
 
-  const changed: Record<string, FileFacts> = {};
+  const changed: Record<string, FileFacts> = readPython(tree, python, known);
   let done = 0;
   for (const path of [...affected].sort()) {
     onProgress({ done: done++, total: affected.size, file: path });
     changed[path] = connect(path);
   }
-  return { total: code.length, changed, removed };
+  return { total: code.length + python.size, changed, removed };
 }
 
 const lineOf = (sf: ts.SourceFile, at: number) => sf.getLineAndCharacterOfPosition(at).line + 1;

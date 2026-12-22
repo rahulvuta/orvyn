@@ -5,7 +5,7 @@ import { openGraph, wordsOf } from './graph.ts';
 // Runs as a worker, so reading a large repository never holds up the service. The whole update is saved at once or not at all.
 
 /** Raise this when the same code would give a different graph, so stored graphs are made again. */
-const VERSION = 2;
+const VERSION = 3;
 
 parentPort!.postMessage('loaded');
 const { file, repo, commit, full } = workerData as { file: string; repo: string; commit: string; full: boolean };
