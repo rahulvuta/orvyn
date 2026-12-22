@@ -15,7 +15,7 @@ type Decision = { allow: boolean; note?: string };
 type Turn = { abort: AbortController; started: Promise<void>; begun: boolean };
 
 const firstLine = (s: string) => s.trim().split('\n')[0].slice(0, 160);
-const redact = (s: string) => s.replace(/\b(sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[\w-]{10,})/g, '[hidden key]');
+export const redact = (s: string) => s.replace(/\b(sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[\w-]{10,})/g, '[hidden key]');
 
 const toAgent = (r: Row): Agent => ({
   id: r.id, name: r.name, provider: r.provider, model: r.model, task: r.task, status: r.status, activity: r.activity,
@@ -30,6 +30,8 @@ const toEvent = (r: Row): LogEvent => ({ id: r.id, agentId: r.agent, type: r.typ
 export class Engine {
   /** Called when the project or its commands change. */
   onProject = () => {};
+  /** What Orvyn adds to the first message of a new agent. */
+  firstMessage = async (_: Agent) => '';
   private sessions = new Map<string, Session>();
   private turns = new Map<string, Turn>();
   private asking = new Map<string, { agentId: string; answer(d: Decision): void }>();
@@ -248,6 +250,8 @@ export class Engine {
       await merge(a.worktree, a.bring_in, 'Bring in the landed code');
       this.patch(id, { base: a.bring_in, bring_in: null });
     }
+    const context = a.session ? '' : await this.firstMessage(toAgent(a));
+    if (signal.aborted) return;
     let session = this.sessions.get(id);
     if (!session) {
       session = await this.connect(a);
@@ -258,7 +262,7 @@ export class Engine {
     // Marked first: after a crash a message may go unanswered, but it can never run twice.
     for (const m of waiting) this.db.prepare('UPDATE messages SET delivered_at = ? WHERE id = ?').run(Date.now(), m.id);
     turn.begun = true;
-    await session.send(waiting.map((m) => m.body).join('\n\n'));
+    await session.send([...waiting.map((m) => m.body), context].filter(Boolean).join('\n\n'));
   }
 
   private async connect(a: Row) {

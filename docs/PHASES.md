@@ -205,7 +205,7 @@ After phases 1, 2 and 5A, this must work live without help: *two providers, two 
 
 ---
 
-## Phase 4: Graph and context
+## Phase 4: Graph and context (done, tools not yet connected)
 
 **Purpose:** a shared, accurate map of the code, so agents don't rediscover it each time.
 
@@ -220,14 +220,15 @@ After phases 1, 2 and 5A, this must work live without help: *two providers, two 
 **Approach:** the TypeScript compiler decides relationships. Models never add edges.
 
 **Tasks**
-- [ ] Extract nodes and edges; mark unresolved ones
-- [ ] Store with revision and file hash; full-text search
-- [ ] Update changed files plus their importers; handle deletes and renames
-- [ ] Full rebuild command
-- [ ] Skip ignored files, secrets, generated code and dependencies
-- [ ] `query_graph`, `get_context`, `record_note`
-- [ ] Context pack with budget and reasons; shown in the inspector
-- [ ] Graph view: folders first, expand to symbols, search, filter, details with source location
+- [x] Extract nodes and edges; mark unresolved ones
+- [x] Store with revision and file hash; full-text search
+- [x] Update changed files plus everything that imports them, directly or not; handle deletes and renames
+- [x] Full rebuild command
+- [x] Skip ignored files, secrets, generated code and dependencies
+- [x] `query_graph`, `get_context`, `record_note` as plain functions
+- [ ] Offer those three to agents through Phase 2's MCP server
+- [x] Context pack with budget and reasons; shown in the inspector
+- [x] Graph view: folders first, expand to symbols, search, filter, details with source location
 
 **Tests**
 - Fixture with known edges, including re-exports, aliases, overloads and a dynamic import
@@ -236,9 +237,17 @@ After phases 1, 2 and 5A, this must work live without help: *two providers, two 
 - An unlanded change never appears in the stored graph
 
 **Accept when**
-- [ ] `demo/shop` is indexed, with every node opening the right file and line
-- [ ] Adding and removing a call updates only the affected area, correctly
-- [ ] A real agent receives a pack and completes its task
+- [x] `demo/shop` is indexed, with every node opening the right file and line
+- [x] Adding and removing a call updates only the affected area, correctly
+- [x] A real agent receives a pack and completes its task
+
+**Learned**
+- Reading only direct importers again is not enough. A re-export or an inferred type carries a change through a file whose own text stays the same, so importers of importers are read too. Files whose imports now lead elsewhere are included, which covers adds, deletes, renames and changed path aliases. 40 random edits give the same graph as a full rebuild each time.
+- Without installed packages, everything from a package looks like `any`. The extractor traces where a value came from, so only gaps in this repository count as unresolved: 68 in a 166-file app, and the ones looked at were real `any`.
+- One extra link was needed: `uses`, for reading a constant or passing a function on. Without it constants have no users.
+- An import with a fixed path, `import('./x.ts')`, is resolved by the compiler and shown so. One with a computed path is unresolved.
+- Measured on a busy laptop: 166 files in 0.7 to 1.1 s, 2,365 files in 11 to 15 s, one leaf file in the large one about 2 s, nothing changed 14 ms. Reading runs in a worker with its own database file, `graph.db`, so it cannot lock the service's data. During the last measured rebuild status requests took 1.4 ms, 10 ms at worst. An earlier run, before a small storage fix and with the machine busy, had one pause of 1.3 s that was not explained.
+- A real Claude agent got 646 tokens of context, opened only the three files that mattered and finished. The first pack showed that `$5` in a task matched a price in the catalog, so numbers are no longer search words.
 
 **Risks:** large graphs are unreadable. Show folders by default and cap visible nodes.
 **Fallback:** if the visual graph runs late, ship search and the details panel. Agents only need the query tools.

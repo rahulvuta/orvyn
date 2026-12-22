@@ -232,12 +232,12 @@ The service looks up the caller from its token and checks the role's allowed too
 ### Graph
 
 - **Nodes:** file, function, class, interface, type, exported constant, test. Folders provide grouping.
-- **Edges:** imports, calls, uses-type, extends/implements, tests.
+- **Edges:** imports, calls, uses (reads a value or passes a function on), uses-type, extends/implements, tests.
 - **Certainty:** `resolved` by the compiler, or `unresolved` (dynamic import, `any`). Unresolved links are shown, never guessed.
 - **Revisions:** the stored graph always describes `orvyn/integration`. A worker's changes are compared as a temporary overlay and never saved into it.
-- **Updating:** re-extract changed files **and the files that import them**, because their links may now point elsewhere.
+- **Updating:** re-extract changed files **and every file that imports them, directly or through others**, because their links may now point elsewhere.
 - **Summaries:** signature and doc comment. Model-written summaries are P2 and would be labelled as inferred.
-- **Speed [ran]:** 300 generated files indexed in about 0.15 s and one file re-extracted in about 1 ms. Real files are larger, so treat this as a sign it's viable, not a benchmark.
+- **Speed [ran]:** a real 166-file app is read in about 1 s and a 2,365-file repository in 11 to 15 s, in a worker thread. Bringing the graph up to date takes 14 ms when nothing changed.
 
 ### Context pack
 
