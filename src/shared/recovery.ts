@@ -16,3 +16,13 @@ export type Summary = {
   commits?: string[];
 };
 export type Commit = { hash: string; at: number; author: string; subject: string; files: number; added: number; removed: number };
+
+/** Which column of the task board a saved conversation belongs in, given how many of its steps are unchecked. */
+export function sessionLane(active: boolean, updated: number, last: Summary['last'], left: number) {
+  // Claude does not always say that a chat is live. A turn that is still open and was written to minutes ago is.
+  if (active || (last === 'open' && Date.now() - updated < 5 * 60_000)) return 'running';
+  if (last === 'failed') return 'blocked';
+  // A turn that ended normally is finished: a step it left unchecked is more likely a stale list than work to do.
+  if (last === 'done') return 'done';
+  return left || last === 'open' ? 'planned' : 'done';
+}

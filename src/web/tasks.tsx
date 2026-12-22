@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import type { Agent, Change, Provider, State } from '../shared/types.ts';
 import type { PlanTask } from '../shared/plan.ts';
-import type { Summary } from '../shared/recovery.ts';
+import { sessionLane, type Summary } from '../shared/recovery.ts';
 import type { SavedSession } from '../shared/sessions.ts';
 import { FileReach, type Marks } from './impact.tsx';
 import { changeLabel } from './merge.tsx';
@@ -145,8 +145,7 @@ const STEP: Record<string, Step['state']> = { completed: 'done', in_progress: 'n
 function fromSession(s: SavedSession, row: Summary, title: string): Card {
   const steps = row.actions.filter((a) => a.kind === 'task').map((a): Step => ({ text: a.text, state: STEP[a.state ?? ''] ?? 'open' }));
   const left = steps.filter((x) => x.state !== 'done').length;
-  // Claude does not always say that a chat is live. A turn that is still open and was written to minutes ago is.
-  const lane: Lane = s.active || (row.last === 'open' && Date.now() - s.updated < 5 * 60_000) ? 'running' : row.last === 'failed' ? 'blocked' : left || row.last === 'open' ? 'planned' : 'done';
+  const lane: Lane = sessionLane(s.active, s.updated, row.last, left);
   const now = steps.find((x) => x.state === 'now');
   const plan = row.actions.findLast((a) => a.kind === 'plan')?.text;
   return {

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tempRepo, git } from '../spikes/shared.ts';
 import { claudeSummary, codexSummary, commits, commitDiff, rollout } from '../src/server/recovery.ts';
+import { sessionLane } from '../src/shared/recovery.ts';
 
 test('Claude counts each model message once and includes cache reads and writes', () => {
   const message = {
@@ -129,4 +130,15 @@ test('Git recovery reads HEAD history without changing the checkout', async () =
   await assert.rejects(commitDiff(path, 'HEAD'));
   assert.equal(log[0].hash, git(path, 'rev-parse', 'HEAD').trim());
   assert.equal(git(path, 'status', '--porcelain'), before);
+});
+
+test('a turn that ended normally finishes a session, even with steps left unchecked', () => {
+  const old = Date.now() - 3_600_000;
+  assert.equal(sessionLane(false, old, 'done', 1), 'done');
+  assert.equal(sessionLane(false, old, 'open', 1), 'planned');
+  assert.equal(sessionLane(false, old, 'open', 0), 'planned');
+  assert.equal(sessionLane(false, old, undefined, 1), 'planned');
+  assert.equal(sessionLane(false, old, 'failed', 0), 'blocked');
+  assert.equal(sessionLane(false, Date.now(), 'open', 1), 'running');
+  assert.equal(sessionLane(true, old, 'done', 1), 'running');
 });
