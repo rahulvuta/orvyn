@@ -15,3 +15,10 @@ export function startJob<T>(file: URL, workerData: unknown, onMessage: (m: T) =>
   // Node 26.0 aborts the whole service if a worker is stopped while it still loads a CommonJS library such as TypeScript.
   return { done, stop: async () => { await loaded; await worker.terminate(); } };
 }
+
+/** Has impact.ts work something out beside the service. */
+export function askPredictor(ask: 'predict' | 'uses', input: object) {
+  let answer: unknown;
+  const job = startJob<unknown>(new URL('./predictor.ts', import.meta.url), { ...input, ask }, (m) => { answer = m; });
+  return { job, answer: job.done.then(() => answer) };
+}

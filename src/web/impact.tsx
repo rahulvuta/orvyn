@@ -32,7 +32,7 @@ const Contract = ({ of: c }: { of: SymbolChange }) => (
 
 const Places = ({ list, output = '' }: { list: Affected[]; output?: string }) => (
   <ul className="places">{list.map((a) => (
-    <li key={a.id}><strong>{a.name}</strong> {a.kind === 'test' && failed(output, a.name) && <span className="status" data-tone="bad">Failed</span>} <span className="muted">{a.edited && a.kind !== 'test' ? 'also edited here' : a.steps > 1 ? `${a.steps} steps away` : ''} <span className="code">{a.file}:{a.line}</span></span></li>
+    <li key={a.id}><strong>{a.name}</strong> {a.kind === 'test' && failed(output, a.name) && <span className="status" data-tone="bad">Failed</span>} <span className="muted">{a.edited && a.kind !== 'test' ? 'also edited here' : a.steps > 1 ? `${a.steps} steps away` : ''} <span className="code">{a.file}:{a.usedAt ?? a.line}</span></span></li>
   ))}</ul>
 );
 
@@ -55,6 +55,7 @@ export function Reach({ change, found, agents, output, onShow }: { change: Chang
   if (!i) return working ? <div><h3>What it could affect</h3><p className="muted">Working it out.</p></div> : null;
   const told = found.alerts;
   const altered = i.changes.filter((c) => c.change !== 'added'), added = i.changes.length - altered.length;
+  const mayBreak = i.affected.filter((a) => a.risk === 'break'), mayDiffer = i.affected.filter((a) => a.risk === 'behavior'), unsorted = i.affected.filter((a) => !a.risk);
   const marks = marksOf(change, i);
   return (
     <div className="review">
@@ -64,7 +65,10 @@ export function Reach({ change, found, agents, output, onShow }: { change: Chang
         {altered.map((c) => <Contract key={c.id} of={c} />)}
         {!altered.length && <p className="muted">It changes no existing function, type or constant.</p>}
         {added > 0 && <p className="muted">{plural(added, 'new piece')} of code, which nothing landed uses yet.</p>}
-        {i.affected.length > 0 && <><p>{plural(i.affected.length, 'place')} in the code {i.affected.length === 1 ? 'depends' : 'depend'} on that:</p><Places list={i.affected} /></>}
+        {!!i.breaks?.length && <><p>The compiler rejects this here:</p><ul className="places">{i.breaks.map((b) => <li key={`${b.id} ${b.message}`}><strong>{b.id.split('#')[1]}</strong> {b.message} <span className="muted code">{b.file}:{b.line}</span></li>)}</ul></>}
+        {mayBreak.length > 0 && <><p>{plural(mayBreak.length, 'place')} may break:</p><Places list={mayBreak} /></>}
+        {mayDiffer.length > 0 && <><p>{plural(mayDiffer.length, 'place')} may behave differently:</p><Places list={mayDiffer} /></>}
+        {unsorted.length > 0 && <><p>{plural(unsorted.length, 'place')} in the code {unsorted.length === 1 ? 'depends' : 'depend'} on that:</p><Places list={unsorted} /></>}
         {i.tests.length > 0 && <><p>{plural(i.tests.length, 'test')} {i.tests.length === 1 ? 'covers' : 'cover'} it:</p><Places list={i.tests} output={output} /></>}
         {i.uncertain.length > 0 && <><p>Maybe also here. The compiler cannot tell where these lead:</p><ul className="places">{i.uncertain.map((u) => <li key={`${u.file}:${u.line}`}><span className="code">{u.text} {u.file}:{u.line}</span></li>)}</ul></>}
         {told.map((a) => <p key={a.agentId}>{agents.find((x) => x.id === a.agentId)?.name} was told, because {a.reason}.</p>)}

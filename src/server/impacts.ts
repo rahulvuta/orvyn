@@ -2,14 +2,14 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { AgentPack } from '../shared/graph.ts';
-import { isContract, type Alert, type Impact, type SymbolChange } from '../shared/impact.ts';
+import { isContract, type Alert, type Impact, type SymbolChange, type Use } from '../shared/impact.ts';
 import type { Agent, Change } from '../shared/types.ts';
 import { asData } from './data.ts';
 import type { Engine } from './engine.ts';
 import type { Route } from './http.ts';
 import type { Queue } from './queue.ts';
-import { startJob, type Job } from './workers.ts';
-import { changedFiles, target } from './worktrees.ts';
+import { askPredictor, type Job } from './workers.ts';
+import { changedFiles, snapshot, target } from './worktrees.ts';
 
 /** How long evidence waits for the prediction before it goes out without it. */
 const WAIT_MS = 20_000;
@@ -61,17 +61,17 @@ export class Impacts {
     if (!repo) return;
     const { commit } = await target(repo);
     if (this.get(change.id)?.target === commit || !['submitted', 'validating'].includes(this.engine.change(change.id).state)) return;
-    const found = await this.predict({ repo, base: change.base, target: commit, head: change.head })
+    const found = await this.ask<Impact>('predict', { repo, base: change.base, target: commit, head: change.head })
       .catch((e): Impact => ({ target: commit, changes: [], affected: [], tests: [], uncertain: [], relies: { changes: [], affected: [] }, problem: (e as Error).message }));
     if (this.closed) return;
     this.db.prepare('INSERT INTO impacts VALUES (?, ?) ON CONFLICT(change) DO UPDATE SET data = excluded.data').run(change.id, JSON.stringify(found));
     this.engine.announce({ kind: 'change', change: this.engine.change(change.id) });
   }
 
-  private predict(o: { repo: string; base: string; target: string; head: string }) {
-    let found: Impact;
-    this.job = startJob<Impact>(new URL('./predictor.ts', import.meta.url), o, (i) => { found = i; });
-    return this.job.done.then(() => found).finally(() => { this.job = null; });
+  private ask<T>(what: 'predict' | 'uses', input: object) {
+    const { job, answer } = askPredictor(what, input);
+    this.job = job;
+    return (answer as Promise<T>).finally(() => { this.job = null; });
   }
 
   /** A few words for the merge line. */
@@ -101,12 +101,26 @@ export class Impacts {
     if (!impact || !project) return;
     const altered = impact.changes.filter((c) => c.change !== 'added');
     if (!altered.length) return;
-    const { commit } = await target(project.path);
-    for (const agent of this.engine.agents()) {
-      if (agent.id === change.agentId || agent.status === 'canceled') continue;
-      const old = this.outdate(agent.id, change.id, altered);
-      await this.alert(agent, change, altered.filter(isContract), old, commit, impact);
+    const { commit } = await target(project.path), contract = altered.filter(isContract);
+    const others = this.engine.agents().filter((a) => a.id !== change.agentId && a.status !== 'canceled');
+    const old = new Map(others.map((a) => [a.id, this.outdate(a.id, change.id, altered)]));
+    if (!contract.length) return;
+    const uses = await this.uses(project.path, others.map((a) => a.id), contract);
+    // Working that out took a while, so each agent is looked at again as it is now.
+    for (const { id } of others) if (this.engine.agent(id).status !== 'canceled') await this.alert(this.engine.agent(id), change, contract, old.get(id)!, commit, impact, uses[id]);
+  }
+
+  /** Where each agent's unlanded edits use what changed. An agent is missing from the answer if that could not be worked out. */
+  private async uses(repo: string, ids: string[], contract: SymbolChange[]): Promise<Record<string, Use[]>> {
+    const work: { agent: string; base: string; head: string }[] = [];
+    for (const id of ids) {
+      const { worktree, base, access } = this.engine.agent(id);
+      if (!this.active(this.engine.agent(id)) || access !== 'write' || !worktree || !existsSync(worktree)) continue;
+      // It may be writing files at this very moment.
+      try { if ((await changedFiles(worktree, base)).length) work.push({ agent: id, base, head: await snapshot(worktree, base) }); } catch { /* its text is searched instead */ }
     }
+    if (!work.length || this.closed) return {};
+    return this.ask<Record<string, Use[]>>('uses', { repo, ids: contract.map((c) => c.id), work }).catch(() => ({}));
   }
 
   /** Marks what an agent was given at its start and is no longer true. */
@@ -124,11 +138,16 @@ export class Impacts {
   }
 
   /** Tells an agent once per change, and only about what it can see to rely on. */
-  private async alert(agent: Agent, change: Change, contract: SymbolChange[], old: string[], commit: string, impact: Impact) {
-    if (!contract.length || !this.active(agent)) return;
+  private async alert(agent: Agent, change: Change, contract: SymbolChange[], old: string[], commit: string, impact: Impact, found?: Use[]) {
+    if (!this.active(agent)) return;
     const own = agent.access === 'write' && agent.worktree && existsSync(agent.worktree) ? await changedFiles(agent.worktree, agent.base) : [];
-    // shortcut: finds names as text, since unlanded work is not in the graph. A common name can match by chance; read the worktree with the compiler if that annoys.
-    const uses = contract.flatMap((c) => { const f = own.find((o) => names(o.text, last(c.name))); return f ? [{ c, why: `your unlanded ${f.path} names ${c.name}` }] : []; });
+    const uses = contract.flatMap((c) => {
+      const u = found?.filter((x) => x.id === c.id).sort((x, y) => Number(x.how === 'may use') - Number(y.how === 'may use'))[0];
+      if (u) return [{ c, why: `your unlanded ${u.file} ${u.how} ${c.name}${u.how === 'may use' ? ` (${u.text} on line ${u.line})` : ''}` }];
+      // The code could not be read, so any mention counts.
+      const f = !found && own.find((o) => names(o.text, last(c.name)));
+      return f ? [{ c, why: `your unlanded ${f.path} names ${c.name}` }] : [];
+    });
     const touches = contract.flatMap((c) => {
       const a = impact.affected.find((x) => x.via === c.name && x.steps === 1 && !x.edited && (own.some((o) => o.path === x.file) || names(agent.task, x.file)));
       return a && !uses.some((u) => u.c === c) ? [{ c, why: `${a.name} in ${a.file}, which you work on, uses ${c.name}` }] : [];

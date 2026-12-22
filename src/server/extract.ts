@@ -7,7 +7,7 @@ import type { EdgeKind, GraphEdge, GraphNode, NodeKind, Wire } from '../shared/g
 export type Known = { hash: string; deps: string; global: boolean; wires: Wire[] };
 export type FileFacts = Known & { nodes: GraphNode[]; edges: GraphEdge[] };
 /** `changed` holds the files read again, `removed` those that are gone. Everything else is still right. */
-export type Extraction = { total: number; changed: Record<string, FileFacts>; removed: string[] };
+export type Extraction = { total: number; changed: Record<string, FileFacts>; removed: string[]; /** All of the commit's code, loaded in the compiler. */ project: Project };
 export type Progress = { done: number; total: number; file: string };
 type Input = { repo: string; commit: string; known: Record<string, Known> | null };
 
@@ -240,7 +240,7 @@ export function extract({ repo, commit, known }: Input, onProgress: (p: Progress
     onProgress({ done: done++, total: affected.size, file: path });
     changed[path] = connect(path);
   }
-  return { total: code.length, changed, removed };
+  return { total: code.length, changed, removed, project };
 }
 
 const lineOf = (sf: ts.SourceFile, at: number) => sf.getLineAndCharacterOfPosition(at).line + 1;

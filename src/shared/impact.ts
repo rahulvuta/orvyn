@@ -19,7 +19,7 @@ export type Affected = {
   id: string; name: string; kind: NodeKind; file: string; line: number; steps: number; via: string; edited: boolean;
   /** Missing in predictions stored by an earlier version. */
   risk?: Risk;
-  /** Where it uses `via`, in its own file. */
+  /** Where it uses `via`, in its own file. Only for a direct use. */
   usedAt?: number;
 };
 
@@ -42,6 +42,9 @@ export type Impact = {
   /** Why there is no prediction. */
   problem: string;
 };
+
+/** An agent's own edit that touches the symbol `id`. `may use`: the compiler cannot follow `text`, but the name fits. */
+export type Use = { id: string; how: 'uses' | 'may use' | 'edits'; text: string; file: string; line: number };
 
 /** Who was told about a landed change, and why. */
 export type Alert = { agentId: string; reason: string };
