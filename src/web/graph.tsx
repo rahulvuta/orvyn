@@ -52,6 +52,18 @@ function arrange(view: View, marks: Marks | null): BoxNode[] {
   });
 }
 
+/** Place the focal symbol first, then fill successively wider rings. */
+function radial(nodes:BoxNode[],center:string){
+ const ordered=nodes.slice().sort((a,b)=>Number(b.id===center)-Number(a.id===center))
+ let ring=1,first=1
+ return ordered.map((node,i)=>{
+ if(!i)return {...node,position:{x:0,y:0}}
+ if(i-first>=6*ring){first+=6*ring;ring++}
+ const angle=2*Math.PI*(i-first)/Math.min(ordered.length-first,6*ring)
+ return {...node,position:{x:Math.cos(angle)*ring*280,y:Math.sin(angle)*ring*105}}
+ })
+}
+
 const KINDS: [NodeKind, string][] = [['function', 'Functions'], ['class', 'Classes'], ['interface', 'Interfaces'], ['type', 'Types'], ['constant', 'Constants'], ['test', 'Tests']];
 
 type Props = { covered: boolean; marks: Marks | null; onClear(): void; onSelect(): void };
@@ -61,6 +73,7 @@ function Canvas({ covered, marks, onClear, onSelect }: Props) {
   const [view, setView] = useState<View | null>(null);
   const [open, setOpen] = useState<string[]>([]);
   const [focus, setFocus] = useState('');
+  const [layout,setLayout]=useState<'Architecture'|'Dependencies'>('Architecture')
   const [kind, setKind] = useState<NodeKind | ''>('');
   const [search, setSearch] = useState('');
   const [results, setResults] = useState<GraphNode[] | null>(null);
@@ -92,17 +105,18 @@ function Canvas({ covered, marks, onClear, onSelect }: Props) {
     void run(async () => {
       const next = await post<View>('graph/view', { open, focus, kind }).catch((e) => { if (focus) setFocus(''); throw e; }); // it may be gone after a landing
       if (old) return;
-      setView(next); setNodes(arrange(next, marks));
+      setView(next); const arranged=arrange(next,marks)
+      setNodes(layout==='Architecture'? radial(arranged,focus||arranged.find(n=>n.data.mark==='changed')?.id||''):arranged);
       setTimeout(() => {
-        void flow.fitView({ maxZoom: 1, padding: '24px', duration: 200 });
+        void flow.fitView({ maxZoom: 1, padding: '24px', duration: matchMedia("(prefers-reduced-motion: reduce)").matches?0:200 });
         const inside = opened.current && next.nodes.find((n) => n.id.startsWith(opened.current));
         if (inside) focusBox(inside.id);
         opened.current = '';
       }, 60);
     });
     return () => { old = true; };
-  }, [open, focus, kind, marks, status?.revision, readable]);
-  useEffect(() => { setTimeout(() => flow.fitView({ maxZoom: 1, padding: '24px', duration: 200 }), 60); }, [covered || !selected]);
+  }, [layout,open, focus, kind, marks, status?.revision, readable]);
+  useEffect(() => { setTimeout(() => flow.fitView({ maxZoom: 1, padding: '24px', duration: matchMedia("(prefers-reduced-motion: reduce)").matches?0:200 }), 60); }, [covered || !selected]);
   useEffect(() => { setNodes((all) => all.map((n) => ({ ...n, selected: n.id === selected }))); }, [selected, view]);
 
   useEffect(() => {
@@ -146,6 +160,8 @@ function Canvas({ covered, marks, onClear, onSelect }: Props) {
     <>
       <main className="desk graph">
         <div className="tools">
+          <strong>Knowledge graph</strong>
+          {(['Architecture','Dependencies'] as const).map(mode=><button key={mode} aria-pressed={layout===mode} onClick={()=>setLayout(mode)}>{mode}</button>)}
           <input type="search" aria-label="Search the code" placeholder="Search the code" value={search} onChange={(e) => setSearch(e.target.value)} spellCheck={false}
             onKeyDown={(e) => { if (e.key === 'Enter' && results?.[0]) show(results[0].id); }} />
           {results && <ul className="results" aria-label="Search results">
@@ -162,6 +178,10 @@ function Canvas({ covered, marks, onClear, onSelect }: Props) {
         </div>
         {status?.state === 'failed' && <p className="banner" role="alert">The code could not be read: {status.detail}</p>}
         {error}
+        <div className="split">
+        <section className="scroll index"><h3>Knowledge index</h3>
+        {status&&<small>{status.state} · {status.files} files</small>}
+        {nodes.map(({data:{node:n,mark}})=><button className="pick" key={n.id} disabled={n.kind==='unresolved'} aria-pressed={n.id===selected} title={about(n)} onClick={()=>act(n)}>{n.name}<small>{mark||n.kind}</small></button>)}</section>
         <div className="canvas" ref={canvas} onKeyDown={onKey}>
           {readable && <ReactFlow
             className="light" nodes={nodes} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange}
@@ -174,7 +194,7 @@ function Canvas({ covered, marks, onClear, onSelect }: Props) {
           {view && view.nodes.length === 0 && <div className="empty"><p>Nothing of this kind here.</p></div>}
           {view && view.total > view.nodes.length && <p className="capped">Showing {view.nodes.length} of {view.total.toLocaleString('en-US')}. Search to find the rest.</p>}
         </div>
-      </main>
+      </div></main>
       {selected && !covered && <aside className="panel" aria-label="Code details">
         <Details key={`${selected} ${status?.revision}`} id={selected} focused={focus === selected} onPick={show} />
         <button className="close quiet" onClick={() => setSelected('')} aria-label="Close panel">Close</button>

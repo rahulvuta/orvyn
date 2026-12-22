@@ -1,16 +1,41 @@
-import { Background, Controls, MarkerType, ReactFlow, useNodesState, useReactFlow, ReactFlowProvider, type Node, type NodeProps } from '@xyflow/react';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useState, useRef, useEffect } from 'react';
+import {
+  LayoutGrid,
+  MessageCircle,
+  Layers,
+  Network,
+  GitBranch,
+  Inbox,
+  ChartColumn,
+  Plug,
+  Settings as Gear,
+  Search,
+  Bell,
+  Folder,
+  ChevronDown,
+  Bot,
+  History,
+  Columns3,
+  MessagesSquare,
+  Plus,
+  X,
+  ArrowLeft,
+  ShieldCheck,
+} from 'lucide-react';
+import { Canvas } from './canvas.tsx';
+import { Logo, Mark, Settings, defaults, useSaved } from './ui.tsx';
+import { Tasks } from './tasks.tsx';
+import { changeLabel } from './merge.tsx';
 import type { Agent, Approval } from '../shared/types.ts';
 import { ActivityPanel } from './activity.tsx';
-import { post, useOrvyn } from './api.ts';
+import { useOrvyn } from './api.ts';
 import { GitHubPanel } from './github.tsx';
 import { GraphView } from './graph.tsx';
 import type { Marks } from './impact.tsx';
 import { ChangePanel, LandCard, MergeLine } from './merge.tsx';
-import { Anchors, edgeTypes, edgesFrom } from './links.tsx';
-import { nearest } from './move.ts';
+
 import type { News } from './news.ts';
-import { needsYou, PlanCards, PlanList, plannedNodes, PlannedCard, PlanPanel, teamEdges, teamOf, type PlannedNode } from './plans.tsx';
+import { needsYou, PlanCards, PlanList, PlanPanel } from './plans.tsx';
 import { Alerts, notify } from './notify.tsx';
 import { ApprovalCard, Inspector, NewAgent, OpenProject } from './panels.tsx';
 import { ReviewCard } from './review.tsx';
@@ -21,174 +46,514 @@ export type Label = { text: string; tone: 'working' | 'needs' | 'bad' | 'done' |
 
 export function label(a: Agent, approvals: Approval[]): Label {
   switch (a.status) {
-    case 'queued': return { text: 'Queued', tone: 'idle' };
-    case 'running': return { text: 'Working', tone: 'working' };
-    case 'waiting': return approvals.some((p) => p.agentId === a.id) ? { text: 'Needs you', tone: 'needs' } : { text: a.activity.startsWith('Interrupted') ? 'Paused' : 'Waiting', tone: 'idle' };
-    case 'completed': return { text: 'Done', tone: 'done' };
-    case 'blocked': return { text: 'Blocked', tone: 'bad' };
-    case 'failed': return { text: 'Failed', tone: 'bad' };
-    case 'disconnected': return { text: 'Disconnected', tone: 'bad' };
-    case 'canceled': return { text: 'Stopped', tone: 'idle' };
+    case 'queued':
+      return { text: 'Queued', tone: 'idle' };
+    case 'running':
+      return { text: 'Working', tone: 'working' };
+    case 'waiting':
+      return approvals.some((p) => p.agentId === a.id)
+        ? { text: 'Needs you', tone: 'needs' }
+        : { text: a.activity.startsWith('Interrupted') ? 'Paused' : 'Waiting', tone: 'idle' };
+    case 'completed':
+      return { text: 'Done', tone: 'done' };
+    case 'blocked':
+      return { text: 'Blocked', tone: 'bad' };
+    case 'failed':
+      return { text: 'Failed', tone: 'bad' };
+    case 'disconnected':
+      return { text: 'Disconnected', tone: 'bad' };
+    case 'canceled':
+      return { text: 'Stopped', tone: 'idle' };
   }
 }
 
-type Team = { size: number; hidden: boolean; toggle(): void };
-type AgentNode = Node<{ agent: Agent; label: Label; team: Team }, 'agent'>;
-
-function Card({ data: { agent, label, team } }: NodeProps<AgentNode>) {
-  return (
-    <div className="card" data-tone={label.tone}>
-      <div className="card-top"><strong>{agent.name}</strong><span className="muted">{agent.role}, {agent.model}</span><span className="status" data-tone={label.tone}>{label.text}</span></div>
-      <p className="card-task">{agent.task}</p>
-      <p className="card-activity">{agent.activity}</p>
-      {team.size > 0 && <button className="card-team nodrag" aria-expanded={!team.hidden} onClick={(e) => { e.stopPropagation(); team.toggle(); }}>{team.hidden ? 'Show' : 'Hide'} its team of {team.size}</button>}
-      <Anchors />
-    </div>
-  );
-}
-const nodeTypes = { agent: Card, planned: PlannedCard };
-
-type Panel = { show: 'agent'; id: string } | { show: 'change'; id: number } | { show: 'plan'; id: number | null } | { show: 'new'; role?: string } | { show: 'inbox' | 'project' | 'roles' | 'plans' | 'activity' | 'github' | 'usage' } | null;
-
-function Workspace() {
-  const { state, live, typing, problem, reload } = useOrvyn((n) => notify(n, () => openItem.current(n)));
-  const [panel, setPanel] = useState<Panel>(null);
-  const [view, setView] = useState<'agents' | 'graph'>('agents');
-  const [nodes, setNodes, onNodesChange] = useNodesState<AgentNode | PlannedNode>([]);
+const menu = [
+  ['canvas', 'Canvas', LayoutGrid],
+  ['agent', 'Conversations', MessageCircle],
+  ['plans', 'Project manager', Layers],
+  ['tasks', 'Tasks', Columns3],
+  ['graph', 'Knowledge graph', Network],
+  ['git', 'Integration queue', GitBranch],
+  ['reviews', 'Cross-agent reviews', MessagesSquare],
+  ['inbox', 'Approval inbox', Inbox],
+  ['roles', 'Agent library', Bot],
+  ['mcp', 'MCP hub', Plug],
+  ['usage', 'Usage', ChartColumn],
+  ['activity', 'Activity', History],
+  ['settings', 'Settings', Gear],
+] as const;
+type Page = (typeof menu)[number][0] | 'project' | 'github' | 'plan' | 'new';
+type Route = { show: Page; id?: number | string; role?: string };
+export function App() {
+  const [route, setRoute] = useState<Route>({ show: 'canvas' });
+  const [prefs, update] = useSaved('orvyn:preferences', defaults);
+  const [search, setSearch] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [marks, setMarks] = useState<Marks | null>(null);
-  const [folded, setFolded] = useState<string[]>([]);
-  const flow = useReactFlow();
-  const desk = useRef<HTMLElement>(null);
-  const agents = state?.agents ?? [];
-  // A notification can be clicked long after it was shown, so this looks at what is there now.
+  const [template, copy] = useState<number>();
+  const [filter, filterBy] = useState('All');
   const openItem = useRef((_: News) => {});
-  openItem.current = ({ agentId, change }) => {
-    if (state?.changes.some((c) => c.id === change)) setPanel({ show: 'change', id: change! });
-    else if (agents.some((a) => a.id === agentId)) setPanel({ show: 'agent', id: agentId });
-    else setNotice('That item is not in the open repository.');
+  const { state, live, typing, problem, reload } = useOrvyn((n) => notify(n, () => openItem.current(n)));
+  const go = (show: Page, id?: number | string, role?: string) => {
+    setSearch(null);
+    copy(undefined);
+    // Keep the selected conversation or proposal stable when new work arrives.
+    if (id === undefined && show === 'agent') id = state?.agents.at(-1)?.id;
+    if (id === undefined && show === 'git') id = state?.changes.at(-1)?.id;
+    if (id === undefined && show === 'reviews') id = state?.changes.findLast((c) => c.review !== 'none')?.id;
+    setRoute({ show, id, role });
+    filterBy('All');
   };
-  const approvals = state?.approvals ?? [];
-  const selected = panel?.show === 'agent' ? panel.id : null;
-
-  const plans = state?.plans ?? [];
-  const away = new Set(folded.flatMap((id) => [...teamOf(id, plans, state?.links ?? [])]));
-  const ahead = plannedNodes(plans);
-
+  const focus = (id: string) => go('agent', id);
+  const git = (id?: number) => go('git', id);
+  const plan = (id: number | null) => go('plan', id ?? undefined);
+  const add = (manager = false) => go('new', undefined, manager ? 'project-manager' : undefined);
+  const home = () => go('canvas');
+  const { show, id } = route;
   useEffect(() => {
-    setNodes((old) => [...agents.map((agent): AgentNode => {
-      const before = old.find((n): n is AgentNode => n.id === agent.id);
-      const team = { size: teamOf(agent.id, plans, state?.links ?? []).size, hidden: folded.includes(agent.id), toggle: () => setFolded((f) => (f.includes(agent.id) ? f.filter((x) => x !== agent.id) : [...f, agent.id])) };
-      const tag = label(agent, approvals);
-      return { ...before, id: agent.id, type: 'agent', position: before?.position ?? { x: agent.x, y: agent.y }, selected: agent.id === selected, hidden: away.has(agent.id), data: { agent, label: tag, team }, ariaLabel: `${agent.name}, ${agent.role}, ${tag.text}: ${agent.task}` };
-    }), ...ahead.map((n) => ({ ...n, hidden: away.has(n.id) }))]);
-  }, [state, selected, folded]);
-
-  // Bring every card into view when one is added, planned ones move or the panel changes the space, never while someone is only watching.
-  const count = agents.length + ahead.length - away.size;
-  const spots = ahead.map((n) => `${n.position.x},${n.position.y}`).join(' ');
-  useEffect(() => { if (count) setTimeout(() => flow.fitView({ maxZoom: 1, padding: '24px', duration: 200 }), 200); }, [count, spots, state?.project?.path, panel === null, view]);
-
-  useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      const typingIn = (e.target as HTMLElement).closest('input, textarea, select');
-      if (e.key === 'Escape') { setPanel(null); if (selected) focusNode(selected); }
-      if (e.key.toLowerCase() === 'a' && !typingIn && !e.metaKey && !e.ctrlKey && !e.altKey) setPanel({ show: 'inbox' });
+    const handle = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearch('');
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (search !== null) setSearch(null);
+        else if (show !== 'graph' && !(e.target as HTMLElement).closest('input,select,textarea,.modal')) home();
+      }
+      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key === 'a' && !(e.target as HTMLElement).closest('input,textarea,select'))
+        go('inbox');
     };
-    addEventListener('keydown', onKey);
-    return () => removeEventListener('keydown', onKey);
-  }, [selected]);
-
-  const focusNode = (id: string) => desk.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)?.focus();
-
-  const open = (n: AgentNode | PlannedNode) => setPanel(n.type === 'planned' ? { show: 'plan', id: n.data.plan.id } : { show: 'agent', id: n.id });
-
-  /** Arrows go to the nearest card in that direction. */
-  const onDeskKey = (e: KeyboardEvent) => {
-    if ((e.target as HTMLElement).closest('button') && !e.key.startsWith('Arrow')) return;
-    const id = (e.target as HTMLElement).closest<HTMLElement>('.react-flow__node')?.dataset.id;
-    const here = nodes.find((n) => n.id === id);
-    if (!here) return;
-    if (e.key === 'Enter') return open(here);
-    if (e.key.startsWith('Arrow')) e.preventDefault();
-    const next = nearest(nodes.filter((n) => !n.hidden), here, e.key);
-    if (next) focusNode(next);
+    window.addEventListener('keydown', handle);
+    return () => window.removeEventListener('keydown', handle);
+  }, [search, show]);
+  if (!state) return <main className="blank">{problem || 'Loading Orvyn…'}</main>;
+  const { project, agents, plans, approvals, changes } = state;
+  if (!project)
+    return (
+      <main className="welcome">
+        <div className="surface column">
+          <Logo />
+          <OpenProject
+            project={null}
+            onDone={() => {
+              home();
+              reload();
+            }}
+          />
+          {problem && <p className="error">{problem}</p>}
+        </div>
+      </main>
+    );
+  openItem.current = ({ agentId, change }) => {
+    if (changes.some((c) => c.id === change)) git(change);
+    else if (agents.some((a) => a.id === agentId)) focus(agentId);
+    else setNotice('That item is in another repository.');
   };
-
-  if (!state) return <main className="blank">{problem || 'Loading'}</main>;
-
-  const working = agents.filter((a) => a.status === 'running').length;
-  const agent = agents.find((a) => a.id === selected);
   const ready = state.changes.filter((c) => c.state === 'awaiting');
   const stuck = state.changes.filter((c) => c.state === 'submitted' && c.review === 'stuck');
   const asking = plans.filter(needsYou);
   // A reviewer that stopped is already named on the card of its review.
-  const blocked = agents.filter((a) => a.status === 'blocked' && !stuck.some((c) => c.detail.startsWith(`${a.name} `)) && !asking.some((p) => p.tasks.some((t) => t.agentId === a.id && t.state === 'blocked')));
+  const blocked = agents.filter(
+    (a) =>
+      a.status === 'blocked' &&
+      !stuck.some((c) => c.detail.startsWith(`${a.name} `)) &&
+      !asking.some((p) => p.tasks.some((t) => t.agentId === a.id && t.state === 'blocked')),
+  );
   const paused = agents.filter((a) => a.status === 'waiting' && a.activity.startsWith('Interrupted after')); // by Orvyn's step limit, not by the user
   const needs = approvals.length + ready.length + stuck.length + blocked.length + paused.length + asking.length;
-  const change = panel?.show === 'change' ? state.changes.find((c) => c.id === panel.id) : undefined;
-  const plan = panel?.show === 'plan' ? plans.find((p) => p.id === panel.id) : undefined;
-  const show = !state.project ? { show: 'project' as const } : panel;
-
+  const active =
+    show === 'project' ? 'settings' : show === 'github' ? 'git' : show === 'plan' ? 'plans' : show === 'new' ? 'agent' : show;
+  const [, title, Icon] = menu.find((m) => m[0] === active)!;
+  const a = id === undefined ? agents.at(-1) : agents.find((a) => a.id === id);
+  const p = plans.find((p) => p.id === id);
+  const choices = changes.toReversed().filter((c) => show !== 'reviews' || c.review !== 'none');
+  const c = id === undefined ? choices[0] : choices.find((c) => c.id === id);
+  const commands: [string, () => void][] = [
+    ...menu.map(([key, name]): [string, () => void] => [name, () => go(key)]),
+    ['Add agent', () => add()],
+    ['Open repository', () => go('project')],
+    ['GitHub', () => go('github')],
+    ...agents.map((a): [string, () => void] => [a.name + ' · ' + a.task, () => focus(a.id)]),
+    ...plans.flatMap((p) => [p.goal, ...p.tasks.map((t) => t.title)].map((s): [string, () => void] => [s, () => plan(p.id)])),
+    ...changes.map((c): [string, () => void] => ['#' + c.id + ' ' + c.summary, () => git(c.id)]),
+  ];
+  const results = commands.filter(([name]) => name.toLowerCase().includes(search?.trim().toLowerCase() ?? ''));
+  const chat = (agent: Agent) => (
+    <Inspector
+      key={agent.id}
+      agent={agent}
+      label={label(agent, approvals)}
+      approvals={approvals.filter((p) => p.agentId === agent.id)}
+      changes={changes.filter((c) => c.agentId === agent.id)}
+      live={live}
+      typing={typing[agent.id] ?? ''}
+    />
+  );
+  const lead = agents.find((a) => a.id === p?.agentId);
+  const tasks = [...blocked, ...paused];
+  const done = () => {
+    home();
+    setMarks(null);
+    reload();
+  };
+  const pending = [
+    ...approvals.map((item) => ({
+      group: 'Permissions',
+      name: item.action,
+      agent: item.agentId,
+      key: item.id,
+      body: <ApprovalCard approval={item} agent={agents.find((x) => x.id === item.agentId)} />,
+    })),
+    ...asking.map((item) => ({
+      group: 'Plans',
+      name: item.goal,
+      agent: item.agentId,
+      key: 'p' + item.id,
+      body: <PlanCards plans={[item]} agents={agents} onOpen={plan} />,
+    })),
+    ...[...stuck, ...ready].map((item) => ({
+      group: 'Git',
+      name: item.summary,
+      agent: item.agentId,
+      key: 'c' + item.id,
+      body:
+        item.state === 'awaiting' ? (
+          <LandCard change={item} onOpen={() => git(item.id)} />
+        ) : (
+          <ReviewCard change={item} onOpen={() => git(item.id)} />
+        ),
+    })),
+    ...tasks.map((item) => ({
+      group: 'Agents',
+      name: item.name,
+      agent: item.id,
+      key: 'a' + item.id,
+      body: (
+        <article className="tile">
+          <strong>
+            {item.name} · {item.status}
+          </strong>
+          {item.activity}
+          <button onClick={() => focus(item.id)}>Open conversation</button>
+        </article>
+      ),
+    })),
+  ].filter((r) => filter === 'All' || r.group === filter);
+  const request = pending.find((r) => r.key === id) ?? pending[0];
+  const actor = agents.find((a) => a.id === request?.agent);
   return (
-    <div className="app">
+    <div className="app" data-motion={prefs.motion} data-compact={prefs.compact}>
       <header className="bar">
-        <h1>Orvyn</h1>
-        {state.project && <button className="quiet" onClick={() => setPanel({ show: 'project' })} title={state.project.path}>{state.project.name}</button>}
-        {state.project && <span className="muted">{working} working</span>}
-        <button className={needs ? 'needs' : 'quiet'} onClick={() => setPanel({ show: 'inbox' })}>{needs} need{needs === 1 ? 's' : ''} you</button>
-        <span className="grow" />
-        {state.project && <button className="quiet" onClick={() => setPanel({ show: 'plans' })}>Plans</button>}
-        {state.project && <button className="quiet" onClick={() => setPanel({ show: 'activity' })}>Activity</button>}
-        {state.project && <button className="quiet" onClick={() => setPanel({ show: 'github' })}>GitHub</button>}
-        {state.project && <button className="quiet" onClick={() => setPanel({ show: 'roles' })}>Roles</button>}
-        {state.project && <button className="quiet" onClick={() => setPanel({ show: 'usage' })}>Usage</button>}
-        {state.project && <button className="quiet" aria-pressed={view === 'graph'} onClick={() => { setView(view === 'graph' ? 'agents' : 'graph'); setPanel(null); }}>Graph</button>}
-        {state.project && <button className="primary" onClick={() => setPanel({ show: 'new' })}>Add agent</button>}
+        <button className="quiet" aria-label="Orvyn canvas" onClick={home}>
+          <Logo />
+        </button>
+        <button title={project.path} className="project" onClick={() => go('project')}>
+          <Folder />
+          <span>{project.name}</span>
+          <ChevronDown />
+        </button>
+        <button className="search" aria-label="Search" onClick={() => setSearch('')}>
+          <Search />
+          <kbd>⌘ K</kbd>
+          <span>Command or search agents, tasks, changes…</span>
+        </button>
+        <button className="quiet bell" aria-label={'Approvals, ' + needs + ' pending'} onClick={() => go('inbox')}>
+          <Bell />
+          {!!needs && <b>{needs}</b>}
+        </button>
+        <button className="quiet" title="Settings" onClick={() => go('settings')}>
+          <Gear />
+        </button>
       </header>
-      {(problem || notice) && <p className="banner" role="alert">{problem || notice}{!problem && <button className="quiet" onClick={() => setNotice('')}>Dismiss</button>}</p>}
+      {(problem || notice) && (
+        <div className="banner" role="alert">
+          {problem || notice}
+          {!problem && <button onClick={() => setNotice('')}>Dismiss</button>}
+        </div>
+      )}
       <div className="split">
-        {state.project && view === 'graph' ? <GraphView key={state.project.path} marks={marks} onClear={() => setMarks(null)} covered={!!show} onSelect={() => setPanel(null)} /> : <main className="desk" ref={desk} onKeyDown={onDeskKey}>
-          <ReactFlow
-            className="light" nodes={nodes} edges={[...teamEdges(plans), ...edgesFrom(state.links, agents, MarkerType.ArrowClosed)].filter((e) => !away.has(e.source) && !away.has(e.target))} edgeTypes={edgeTypes} nodeTypes={nodeTypes} onNodesChange={onNodesChange}
-            nodesConnectable={false} deleteKeyCode={null} disableKeyboardA11y minZoom={0.2} maxZoom={1.5}
-            onNodeClick={(_, n) => open(n)}
-            onNodeDragStop={(_, n) => { post(`agents/${n.id}/position`, n.position).catch((e) => setNotice(`The new position was not saved: ${e.message}`)); }}
-            proOptions={{ hideAttribution: false }}
-          >
-            <Background gap={24} size={1.5} />
-            <Controls showInteractive={false} position="bottom-left" />
-          </ReactFlow>
-          {state.project && !agents.length && !ahead.length && <div className="empty"><p>No agents yet. Each one works in its own copy of <strong>{state.project.name}</strong>, so your files stay as they are.</p><div className="row"><button className="primary" onClick={() => setPanel({ show: 'new', role: 'project-manager' })}>Plan with a manager</button><button onClick={() => setPanel({ show: 'new' })}>Add one agent</button></div></div>}
-        </main>}
-        {show && (
-          <aside className="panel" aria-label="Details">
-            {show.show === 'project' && <OpenProject project={state.project} onDone={() => { setPanel(null); reload(); }} />}
-            {show.show === 'new' && <NewAgent key={show.role} role={show.role} onDone={(id) => setPanel({ show: 'agent', id })} />}
-            {show.show === 'inbox' && <section className="scroll"><h2>Needs you</h2>
-              <PlanCards plans={asking} agents={agents} onOpen={(id) => setPanel({ show: 'plan', id })} />
-              {approvals.map((p) => <ApprovalCard key={p.id} approval={p} agent={agents.find((a) => a.id === p.agentId)} />)}
-              {stuck.map((c) => <ReviewCard key={c.id} change={c} onOpen={() => setPanel({ show: 'change', id: c.id })} />)}
-              {[...blocked, ...paused].map((a) => <article key={a.id} className="approval"><p><strong>{a.name}</strong> is {a.status === 'blocked' ? 'blocked' : 'paused'}</p><p>{a.activity}</p><div className="row"><button onClick={() => setPanel({ show: 'agent', id: a.id })}>Open {a.name}</button></div></article>)}
-              {ready.map((c) => <LandCard key={c.id} change={c} onOpen={() => setPanel({ show: 'change', id: c.id })} />)}
-              {!needs && <p className="muted">Nothing is waiting for you.</p>}
-              <Alerts />
-            </section>}
-            {show.show === 'roles' && <RolesPanel />}
-            {show.show === 'github' && <GitHubPanel />}
-            {show.show === 'activity' && <ActivityPanel agents={agents} latest={live.at(-1)?.id ?? 0} onAgent={(id) => setPanel({ show: 'agent', id })} onChange={(id) => { const known = state.changes.some((c) => c.id === id); if (known) setPanel({ show: 'change', id }); return known; }} />}
-            {show.show === 'usage' && <UsagePanel agents={agents} />}
-            {(show.show === 'plans' || (show.show === 'plan' && show.id !== null && !plan)) && <PlanList plans={plans} agents={agents} onOpen={(id) => setPanel({ show: 'plan', id })} onAsk={() => setPanel({ show: 'new', role: 'project-manager' })} />}
-            {show.show === 'plan' && (show.id === null || plan) && <PlanPanel key={show.id} plan={plan ?? null} agents={agents} onAgent={(id) => setPanel({ show: 'agent', id })} onSaved={(id) => setPanel({ show: 'plan', id })} />}
-            {agent && show.show === 'agent' && <Inspector key={agent.id} agent={agent} label={label(agent, approvals)} approvals={approvals.filter((p) => p.agentId === agent.id)} changes={state.changes.filter((c) => c.agentId === agent.id)} live={live} typing={typing[agent.id] ?? ''} />}
-            {change && <ChangePanel key={change.id} change={change} agent={agents.find((a) => a.id === change.agentId)} agents={agents} onShow={(m) => { setMarks(m); setView('graph'); }} />}
-            {state.project && <button className="close quiet" onClick={() => setPanel(null)} aria-label="Close panel">Close</button>}
-          </aside>
+        <nav>
+          {menu.slice(0, -1).map(([page, name, Symbol]) => (
+            <button
+              key={page}
+              title={name}
+              aria-label={name}
+              aria-current={page === active ? 'page' : undefined}
+              onClick={() => go(page)}
+            >
+              <Symbol />
+            </button>
+          ))}
+        </nav>
+        {show === 'canvas' ? (
+          <Canvas
+            key={project.path}
+            {...{ state, live, typing, needs, prefs, focus, plan, add, git }}
+            warn={setNotice}
+            inbox={() => go('inbox')}
+          />
+        ) : show === 'graph' ? (
+          <GraphView marks={marks} covered={false} onClear={() => setMarks(null)} onSelect={() => {}} />
+        ) : (
+          <main className="page column grow">
+            <div className="page-title row">
+              <Icon />
+              <h1>{show === 'new' ? 'New session' : title}</h1>
+              {show === 'inbox' && <small>{needs} pending</small>}
+              <span className="grow" />
+              {active === 'git' && (
+                <button onClick={() => go(show === 'github' ? 'git' : 'github')}>{show === 'github' ? 'Queue' : 'GitHub'}</button>
+              )}
+              {show === 'agent' && (
+                <button className="primary" onClick={() => add()}>
+                  <Plus />
+                  Add agent
+                </button>
+              )}
+              {show === 'plan' && (
+                <button onClick={() => go('plans')}>
+                  <ArrowLeft />
+                  All plans
+                </button>
+              )}
+              <button className="quiet" onClick={home} title="Back to canvas">
+                <X />
+              </button>
+            </div>
+            <div className="workspace" key={show}>
+              {(show === 'settings' || show === 'project') && (
+                <Settings {...{ project, done, prefs, update }} repository={show === 'project'} />
+              )}
+              {show === 'tasks' && <Tasks {...{ state, focus, plan }} />}
+              {show === 'agent' && (
+                <>
+                  <section className="surface scroll side">
+                    <h2>Sessions</h2>
+                    {agents.toReversed().map((x) => (
+                      <button className="pick" key={x.id} aria-pressed={x === a} onClick={() => focus(x.id)}>
+                        <Mark provider={x.provider} />
+                        <span>
+                          {x.name}
+                          <small>{label(x, approvals).text}</small>
+                        </span>
+                      </button>
+                    ))}
+                  </section>
+                  {a ? (
+                    <>
+                      <section className="surface column grow">{chat(a)}</section>
+                      <section className="surface scroll context">
+                        <h2>Task</h2>
+                        <p>{a.task}</p>
+                        <h3>Worktree</h3>
+                        <p className="code">{a.worktree ?? 'Unavailable'}</p>
+                        <h3>Activity</h3>
+                        <p>{a.activity}</p>
+                        {plans
+                          .filter((p) => p.agentId === a.id || p.tasks.some((t) => t.agentId === a.id))
+                          .map((p) => (
+                            <button className="pick" key={p.id} onClick={() => plan(p.id)}>
+                              Plan · {p.goal}
+                            </button>
+                          ))}
+                        {changes
+                          .filter((c) => c.agentId === a.id)
+                          .map((c) => (
+                            <button className="pick" key={c.id} onClick={() => git(c.id)}>
+                              #{c.id} {c.summary}
+                            </button>
+                          ))}
+                      </section>
+                    </>
+                  ) : (
+                    <div className="placeholder grow">
+                      {id ? 'Waiting for this session…' : 'No sessions yet.'}
+                      <button onClick={() => add()}>Start a session</button>
+                    </div>
+                  )}
+                </>
+              )}
+              {show === 'new' && (
+                <div className="surface column narrow">
+                  <NewAgent role={route.role} onDone={focus} />
+                </div>
+              )}
+              {show === 'plans' && (
+                <div className="surface column grow">
+                  <PlanList
+                    plans={plans}
+                    agents={agents}
+                    onOpen={plan}
+                    onCopy={(id) => {
+                      plan(null);
+                      copy(id);
+                    }}
+                    onAsk={() => add(true)}
+                  />
+                </div>
+              )}
+              {show === 'plan' && (
+                <>
+                  {lead && <section className="surface column manager">{chat(lead)}</section>}
+                  <section className="surface column grow">
+                    {id !== undefined && !p ? (
+                      <div className="placeholder">Waiting for the plan…</div>
+                    ) : (
+                      <PlanPanel
+                        template={plans.find((item) => item.id === template)}
+                        key={id}
+                        plan={p ?? null}
+                        agents={agents}
+                        onAgent={focus}
+                        onSaved={plan}
+                      />
+                    )}
+                  </section>
+                </>
+              )}
+              {show === 'inbox' && (
+                <>
+                  <section className="surface scroll side">
+                    <select aria-label="Filter requests" value={filter} onChange={(e) => filterBy(e.target.value)}>
+                      {['All', 'Permissions', 'Plans', 'Git', 'Agents'].map((g) => (
+                        <option key={g}>{g}</option>
+                      ))}
+                    </select>
+                    {pending.map((r) => (
+                      <button className="pick" key={r.key} aria-pressed={request === r} onClick={() => setRoute({ show, id: r.key })}>
+                        <span>
+                          <small>{r.group}</small>
+                          {r.name.slice(0, 100)}
+                        </span>
+                      </button>
+                    ))}
+                  </section>
+                  <section className="surface scroll grow">
+                    {request ? (
+                      <div key={request.key}>{request.body}</div>
+                    ) : (
+                      <div className="placeholder">
+                        <ShieldCheck />
+                        Nothing is waiting for you.
+                      </div>
+                    )}
+                  </section>
+                  <section className="surface scroll context">
+                    {actor && (
+                      <>
+                        <h2>{actor.name}</h2>
+                        <p>{actor.task}</p>
+                        <small>{actor.branch}</small>
+                        <button onClick={() => focus(actor.id)}>Open conversation</button>
+                      </>
+                    )}
+                    <button onClick={() => go('activity', 'approval')}>Decision history</button>
+                    <Alerts />
+                  </section>
+                </>
+              )}
+              {(show === 'git' || show === 'reviews') && (
+                <>
+                  <section className="surface side scroll">
+                    <h2>Change proposals</h2>
+                    {choices.map((x) => (
+                      <button className="pick" key={x.id} aria-pressed={x === c} onClick={() => go(show, x.id)}>
+                        <span>
+                          #{x.id} {x.summary}
+                          <small>{changeLabel(x).text}</small>
+                        </span>
+                      </button>
+                    ))}
+                  </section>
+                  <section className="surface column grow">
+                    {c ? (
+                      <ChangePanel
+                        focus={focus}
+                        key={c.id}
+                        change={c}
+                        agent={agents.find((a) => a.id === c.agentId)}
+                        agents={agents}
+                        onShow={(m) => {
+                          setMarks(m);
+                          go('graph');
+                        }}
+                      />
+                    ) : (
+                      <div className="placeholder">
+                        {id
+                          ? 'This proposal is no longer in the queue.'
+                          : show === 'git'
+                            ? 'No changes submitted yet.'
+                            : 'No reviews yet.'}
+                        <button onClick={() => go(show === 'git' ? 'agent' : 'roles')}>
+                          {show === 'git' ? 'Open sessions' : 'Configure reviewer'}
+                        </button>
+                      </div>
+                    )}
+                  </section>
+                </>
+              )}
+              {(show === 'roles' || show === 'mcp') && (
+                <RolesPanel
+                  hub={show === 'mcp'}
+                  onHub={() => go(show === 'roles' ? 'mcp' : 'roles')}
+                  start={(role) => go('new', undefined, role)}
+                />
+              )}
+              {show === 'github' && (
+                <section className="surface column grow">
+                  <GitHubPanel />
+                </section>
+              )}
+              {show === 'usage' && <UsagePanel agents={agents} />}
+              {show === 'activity' && (
+                <section className="surface column grow">
+                  <ActivityPanel
+                    approvalsOnly={id === 'approval'}
+                    agents={agents}
+                    latest={live.at(-1)?.id ?? 0}
+                    onAgent={focus}
+                    onChange={(id) => {
+                      const known = changes.some((c) => c.id === id);
+                      if (known) git(id);
+                      return known;
+                    }}
+                  />
+                </section>
+              )}
+            </div>
+            {show === 'git' && <MergeLine state={state} onOpen={git} onSettings={() => go('project')} />}
+          </main>
         )}
       </div>
-      {state.project && <MergeLine state={state} onOpen={(id) => setPanel({ show: 'change', id })} onSettings={() => setPanel({ show: 'project' })} />}
+      {search !== null && (
+        <div
+          className="shade"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setSearch(null);
+          }}
+        >
+          <section className="surface scroll modal" role="dialog" aria-label="Search workspace">
+            <input
+              autoFocus
+              type="search"
+              placeholder="Search workspace"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') results[0]?.[1]();
+              }}
+            />
+            {results.slice(0, 60).map(([name, run], i) => (
+              <button className="pick" key={i} onClick={run}>
+                {name.slice(0, 150)}
+              </button>
+            ))}
+            {!results.length && <small>No matches</small>}
+          </section>
+        </div>
+      )}
     </div>
   );
 }
-
-export const App = () => <ReactFlowProvider><Workspace /></ReactFlowProvider>;

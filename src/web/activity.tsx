@@ -24,8 +24,8 @@ function describe({ type, data: d }: LogEvent): { what: string; text: string; co
 
 const when = (at: number) => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
-export function ActivityPanel({ agents, latest, onAgent, onChange }: { agents: Agent[]; latest: number; onAgent(id: string): void; onChange(id: number): boolean }) {
-  const [filter, setFilter] = useState({ agent: '', task: '', type: '', search: '' });
+export function ActivityPanel({ approvalsOnly,agents, latest, onAgent, onChange }: { approvalsOnly:boolean; agents: Agent[]; latest: number; onAgent(id: string): void; onChange(id: number): boolean }) {
+  const [filter, setFilter] = useState({ agent: '', task: '', type: approvalsOnly?'approval':'', search: '' });
   const [page, setPage] = useState<ActivityPage | null>(null);
   const [older, setOlder] = useState(false);
   const { busy, run, error } = useAction();

@@ -1,3 +1,8 @@
+import { memo } from 'react';
+import Markdown from 'react-markdown';
+import gfm from 'remark-gfm';
+import { SendHorizontal, Square } from 'lucide-react';
+import { Mark } from './ui.tsx';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { Agent, Approval, Change, LogEvent, Project, Provider, ProviderInfo, Role, State } from '../shared/types.ts';
 import type { Label } from './App.tsx';
@@ -9,28 +14,86 @@ export function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const run = async (action: () => Promise<unknown>) => {
-    setBusy(true); setError('');
-    try { await action(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+    setBusy(true);
+    setError('');
+    try {
+      await action();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
   };
-  return { busy, run, error: error && <p className="error" role="alert">{error}</p> };
+  return {
+    busy,
+    run,
+    error: error && (
+      <p className="error" role="alert">
+        {error}
+      </p>
+    ),
+  };
 }
 
 export function OpenProject({ project, onDone }: { project: Project | null; onDone(): void }) {
+  const picker = (window as Window & {
+    webkit?: { messageHandlers?: { chooseRepository?: { postMessage(value: null): Promise<string | null> } } };
+  }).webkit?.messageHandlers?.chooseRepository;
   const [path, setPath] = useState(project?.path ?? '');
   const [setupCommand, setSetup] = useState(project?.setupCommand ?? '');
   const [checkCommand, setCheck] = useState(project?.checkCommand ?? '');
   const { busy, run, error } = useAction();
-  const submit = (e: FormEvent) => { e.preventDefault(); void run(async () => { await post('project', { path, setupCommand, checkCommand }); onDone(); }); };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      await post('project', { path, setupCommand, checkCommand });
+      onDone();
+    });
+  };
   return (
     <form className="scroll" onSubmit={submit}>
       <h2>{project ? 'Repository' : 'Open a repository'}</h2>
-      <label>Folder<input value={path} onChange={(e) => setPath(e.target.value)} placeholder="/Users/you/projects/shop" autoFocus spellCheck={false} className="code" /></label>
-      <label>Setup command (optional)<input value={setupCommand} onChange={(e) => setSetup(e.target.value)} placeholder="npm ci" spellCheck={false} className="code" />
-        <small>Runs on your Mac in each agent's new worktree before it starts.</small></label>
-      <label>Check command<input value={checkCommand} onChange={(e) => setCheck(e.target.value)} placeholder="npm test" spellCheck={false} className="code" />
-        <small>Must pass before anything lands. It runs code your agents wrote, on your Mac.</small></label>
+      <div className="row">
+        <label htmlFor="repo-folder" className="grow">Folder</label>
+        {picker && <button type="button" disabled={busy} onClick={() => run(async () => {
+          const folder = await picker.postMessage(null);
+          if (folder) setPath(folder);
+        })}>Browse…</button>}
+      </div>
+      <input id="repo-folder"
+          value={path}
+          onChange={(e) => setPath(e.target.value)}
+          placeholder="/Users/you/projects/shop"
+          autoFocus
+          spellCheck={false}
+          className="code"
+        />
+      <label>
+        Setup command (optional)
+        <input
+          value={setupCommand}
+          onChange={(e) => setSetup(e.target.value)}
+          placeholder="npm ci"
+          spellCheck={false}
+          className="code"
+        />
+        <small>Runs on your Mac in each agent's new worktree before it starts.</small>
+      </label>
+      <label>
+        Check command
+        <input
+          value={checkCommand}
+          onChange={(e) => setCheck(e.target.value)}
+          placeholder="npm test"
+          spellCheck={false}
+          className="code"
+        />
+        <small>Must pass before anything lands. It runs code your agents wrote, on your Mac.</small>
+      </label>
       {error}
-      <button className="primary" disabled={busy || !path.trim()}>{project ? 'Save' : 'Open'}</button>
+      <button className="primary" disabled={busy || !path.trim()}>
+        {project ? 'Save' : 'Open'}
+      </button>
     </form>
   );
 }
@@ -47,13 +110,27 @@ export function NewAgent({ role: first = 'worker', onDone }: { role?: string; on
   const [roleId, setRoleId] = useState(first);
   const { busy, run, error } = useAction();
   const checking = useAction();
-  const check = () => checking.run(async () => {
-    const [found, now, r] = await Promise.all([get<ProviderInfo[]>('providers'), get<State>('state'), get<{ roles: Role[] }>('roles')]);
-    setRoles(r.roles);
-    setProviders(found); setState(now);
-    if (found.find((p) => p.provider === provider)?.problem) setProvider(found.find((p) => !p.problem)?.provider ?? provider);
-  });
-  useEffect(() => { void check(); }, []);
+  const check = () =>
+    checking.run(async () => {
+      const [found, now, r] = await Promise.all([
+        get<ProviderInfo[]>('providers'),
+        get<State>('state'),
+        get<{ roles: Role[] }>('roles'),
+      ]);
+      setRoles(r.roles);
+      const initial = r.roles.find((x) => x.id === first);
+      if (initial?.provider) {
+        setProvider(initial.provider);
+        setModel(initial.model);
+      }
+      setProviders(found);
+      setState(now);
+      if (!initial?.provider && found.find((p) => p.provider === provider)?.problem)
+        setProvider(found.find((p) => !p.problem)?.provider ?? provider);
+    });
+  useEffect(() => {
+    void check();
+  }, []);
   const role = roles.find((r) => r.id === roleId);
   const plans = roleId === 'project-manager';
   const choose = (id: string) => {
@@ -64,26 +141,95 @@ export function NewAgent({ role: first = 'worker', onDone }: { role?: string; on
   };
   const info = providers?.find((p) => p.provider === provider);
   const chosen = info?.models.find((m) => m.id === model)?.id ?? info?.models[0]?.id ?? '';
-  const submit = (e: FormEvent) => { e.preventDefault(); void run(async () => onDone((await post<{ id: string }>('agents', { provider, model: chosen, task, role: roleId })).id)); };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => onDone((await post<{ id: string }>('agents', { provider, model: chosen, task, role: roleId })).id));
+  };
   return (
     <form className="scroll" onSubmit={submit}>
       <h2>{first === 'project-manager' ? 'Plan with a manager' : 'Add agent'}</h2>
-      <label>{plans ? 'Goal' : 'Task'}<textarea value={task} onChange={(e) => setTask(e.target.value)} rows={6} autoFocus placeholder={plans ? 'Say what you want to have, or ask a question about it.' : 'Say what should be different when it is done.'} />
-        {plans && <small>It reads the code, talks it through with you and proposes a plan. It changes no files, and nothing starts until you approve.</small>}</label>
-      <label>Role<select value={roleId} onChange={(e) => choose(e.target.value)}>{roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
-        {role && <small>{role.access === 'read' ? 'Read-only: its file edits are refused. A command you allow can still change files.' : 'May edit files in its own worktree.'}</small>}</label>
-      <fieldset><legend>Provider</legend>
-        {(['claude', 'codex'] as const).map((p) => <label key={p} className="choice"><input type="radio" name="provider" checked={provider === p} onChange={() => setProvider(p)} />{NAMES[p]}</label>)}
+      <label>
+        {plans ? 'Goal' : 'Task'}
+        <textarea
+          value={task}
+          onChange={(e) => setTask(e.target.value)}
+          rows={6}
+          autoFocus
+          placeholder={
+            plans ? 'Say what you want to have, or ask a question about it.' : 'Say what should be different when it is done.'
+          }
+        />
+        {plans && (
+          <small>
+            It reads the code, talks it through with you and proposes a plan. It changes no files, and nothing starts until you
+            approve.
+          </small>
+        )}
+      </label>
+      <label>
+        Role
+        <select value={roleId} onChange={(e) => choose(e.target.value)}>
+          {roles.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.name}
+            </option>
+          ))}
+        </select>
+        {role && (
+          <small>
+            {role.access === 'read'
+              ? 'Read-only: its file edits are refused. A command you allow can still change files.'
+              : 'May edit files in its own worktree.'}
+          </small>
+        )}
+      </label>
+      <fieldset>
+        <legend>Provider</legend>
+        {(['claude', 'codex'] as const).map((p) => (
+          <label key={p} className="choice">
+            <input type="radio" name="provider" checked={provider === p} onChange={() => setProvider(p)} />
+            {NAMES[p]}
+          </label>
+        ))}
       </fieldset>
       {!providers && !checking.error && <p className="muted">Checking Claude Code and Codex</p>}
       {checking.error}
-      {info?.problem && <p className="error">{info.problem} <button type="button" className="quiet" disabled={checking.busy} onClick={check}>Check again</button></p>}
-      {info && !info.problem && <label>Model<select value={chosen} onChange={(e) => setModel(e.target.value)}>{info.models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select></label>}
-      <p className="muted">{state?.target?.landed ? 'It starts from the landed code, in its own worktree.' : 'It starts from your last commit, in its own worktree.'}
-        {!!state?.target?.behind && <strong> Your branch has {state.target.behind} {state.target.behind === 1 ? 'commit' : 'commits'} that the landed code does not.</strong>}
-        {state?.dirty && <strong> Your uncommitted edits are not included.</strong>}</p>
+      {info?.problem && (
+        <p className="error">
+          {info.problem}{' '}
+          <button type="button" className="quiet" disabled={checking.busy} onClick={check}>
+            Check again
+          </button>
+        </p>
+      )}
+      {info && !info.problem && (
+        <label>
+          Model
+          <select value={chosen} onChange={(e) => setModel(e.target.value)}>
+            {info.models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <p className="muted">
+        {state?.target?.landed
+          ? 'It starts from the landed code, in its own worktree.'
+          : 'It starts from your last commit, in its own worktree.'}
+        {!!state?.target?.behind && (
+          <strong>
+            {' '}
+            Your branch has {state.target.behind} {state.target.behind === 1 ? 'commit' : 'commits'} that the landed code does not.
+          </strong>
+        )}
+        {state?.dirty && <strong> Your uncommitted edits are not included.</strong>}
+      </p>
       {error}
-      <button className="primary" disabled={busy || !task.trim() || !chosen || !!info?.problem}>Start agent</button>
+      <button className="primary" disabled={busy || !task.trim() || !chosen || !!info?.problem}>
+        Start agent
+      </button>
     </form>
   );
 }
@@ -95,93 +241,353 @@ export function ApprovalCard({ approval: p, agent }: { approval: Approval; agent
   const decide = (allow: boolean) => run(() => post(`approvals/${p.id}`, { allow }));
   return (
     <article className="approval">
-      <p><strong>{agent?.name}</strong> {KIND[p.kind]}</p>
+      <p>
+        <strong>{agent?.name}</strong> {KIND[p.kind]}
+      </p>
       <pre>{p.action}</pre>
       {p.reason && <p>Its reason: {p.reason}</p>}
-      <p className="muted">{p.kind === 'outside' ? <>The tool runs outside Orvyn and can do whatever its server can.{agent?.access === 'read' && ' Its role is read-only, but that does not hold for an outside tool you allow.'}</> : <>In <span className="code">{p.cwd}</span>{p.kind === 'command' && <>, but if you allow it, it can reach anything on your Mac that you can.{agent?.access === 'read' && ' Its role is read-only, but that does not hold for a command you allow.'}</>}</>}</p>
+      <p className="muted">
+        {p.kind === 'outside' ? (
+          <>
+            The tool runs outside Orvyn and can do whatever its server can.
+            {agent?.access === 'read' && ' Its role is read-only, but that does not hold for an outside tool you allow.'}
+          </>
+        ) : (
+          <>
+            In <span className="code">{p.cwd}</span>
+            {p.kind === 'command' && (
+              <>
+                , but if you allow it, it can reach anything on your Mac that you can.
+                {agent?.access === 'read' && ' Its role is read-only, but that does not hold for a command you allow.'}
+              </>
+            )}
+          </>
+        )}
+      </p>
       {error}
-      <div className="row"><button disabled={busy} onClick={() => decide(false)}>Decline</button><button className="needs" disabled={busy} onClick={() => decide(true)}>Allow once</button></div>
+      <div className="row">
+        <button disabled={busy} onClick={() => decide(false)}>
+          Decline
+        </button>
+        <button className="needs" disabled={busy} onClick={() => decide(true)}>
+          Allow once
+        </button>
+      </div>
     </article>
   );
 }
 
-function Entry({ e }: { e: LogEvent }) {
+const Entry = memo(function Entry({ e, provider }: { e: LogEvent; provider: Provider }) {
+  const time = <time>{new Date(e.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>;
   const d = e.data;
   switch (e.type) {
-    case 'user': return <div className="entry you"><span className="muted">{d.from ?? 'You'}{d.fromId && `, ${d.kind} ${d.id}${d.replyTo ? `, answering ${d.replyTo}` : ''}`}</span><p>{d.text}</p></div>;
-    case 'message': return <div className="entry you"><span className="muted">To {d.to}, {d.kind} {d.id}{d.replyTo && `, answering ${d.replyTo}`}</span><p>{d.text}</p></div>;
-    case 'review': return d.verdict ? <div className="entry you"><span className="muted">{d.verdict === 'approved' ? 'Approved' : 'Asked for changes in'} #{d.change} by {d.to}</span><p>{d.text}</p></div> : <p className="entry muted">Reviewing #{d.change} by {d.to}</p>;
-    case 'text': return <p className="entry said">{d.text}</p>;
+    case 'user':
+      return (
+        <div className="entry you">
+          <span className="muted">
+            {d.from ?? 'You'}
+            {d.fromId && `, ${d.kind} ${d.id}${d.replyTo ? `, answering ${d.replyTo}` : ''}`}
+          </span>
+          <p>{d.text}</p>
+          {time}
+        </div>
+      );
+    case 'message':
+      return (
+        <div className="entry you">
+          <span className="muted">
+            To {d.to}, {d.kind} {d.id}
+            {d.replyTo && `, answering ${d.replyTo}`}
+          </span>
+          <p>{d.text}</p>
+          {time}
+        </div>
+      );
+    case 'review':
+      return d.verdict ? (
+        <div className="entry you">
+          <span className="muted">
+            {d.verdict === 'approved' ? 'Approved' : 'Asked for changes in'} #{d.change} by {d.to}
+          </span>
+          <p>{d.text}</p>
+          {time}
+        </div>
+      ) : (
+        <p className="entry muted">
+          Reviewing #{d.change} by {d.to}
+        </p>
+      );
+    case 'text':
+      return (
+        <div className="entry response">
+          <Mark provider={provider} />
+          <div>
+            <Markdown
+              remarkPlugins={[gfm]}
+              skipHtml
+              components={{
+                img: ({ alt }) => <span>{alt}</span>,
+                a: ({ href, children }) =>
+                  href && /^https?:/.test(href) ? (
+                    <a href={href} target="_blank" rel="noreferrer">
+                      {children}
+                    </a>
+                  ) : (
+                    <span>{children}</span>
+                  ),
+              }}
+            >
+              {d.text}
+            </Markdown>
+            {time}
+          </div>
+        </div>
+      );
     // Starting, continuing and asking are already visible as what happens next.
-    case 'status': return d.detail && d.detail !== 'Needs your approval' && !(d.from && ['queued', 'running'].includes(d.to)) ? <p className="entry muted">{d.detail}</p> : null;
-    case 'approval': return d.state === 'pending' ? null : <p className="entry muted">{{ allowed: 'You allowed', declined: 'You declined', expired: 'Expired without an answer' }[d.state as string]}: <span className="code">{d.action}</span></p>;
-    case 'tool': return (
-      <details className="entry tool" data-state={d.state}>
-        <summary><span className="code">{d.summary}</span> <span className="muted">{{ started: 'running', ok: 'done', failed: 'failed', cut: 'did not finish' }[d.state as string]}</span></summary>
-        <pre>{d.output || 'No output.'}</pre>
-      </details>
-    );
-    case 'change': return !d.state && d.review ? <p className="entry muted">Change #{d.id}: {d.detail}</p> : d.state && d.state !== 'validating' ? <p className="entry muted">Change #{d.id} {d.state}{d.detail && `: ${d.detail}`}</p> : null;
-    default: return null;
+    case 'status':
+      return d.detail && d.detail !== 'Needs your approval' && !(d.from && ['queued', 'running'].includes(d.to)) ? (
+        <p className="entry muted">{d.detail}</p>
+      ) : null;
+    case 'approval':
+      return d.state === 'pending' ? null : (
+        <p className="entry muted">
+          {{ allowed: 'You allowed', declined: 'You declined', expired: 'Expired without an answer' }[d.state as string]}:{' '}
+          <span className="code">{d.action}</span>
+        </p>
+      );
+    case 'tool':
+      return (
+        <details className="entry tool" data-state={d.state}>
+          <summary>
+            <span className="code">{d.summary}</span>{' '}
+            <span className="muted">
+              {{ started: 'running', ok: 'done', failed: 'failed', cut: 'did not finish' }[d.state as string]}
+            </span>
+          </summary>
+          <pre>{d.output || 'No output.'}</pre>
+        </details>
+      );
+    case 'change':
+      return !d.state && d.review ? (
+        <p className="entry muted">
+          Change #{d.id}: {d.detail}
+        </p>
+      ) : d.state && d.state !== 'validating' ? (
+        <p className="entry muted">
+          Change #{d.id} {d.state}
+          {d.detail && `: ${d.detail}`}
+        </p>
+      ) : null;
+    default:
+      return null;
   }
-}
+});
 
 /** A tool is logged when it starts and when it ends; show it once, where it started. */
 function collapse(events: LogEvent[]) {
   const ends = new Map(events.filter((e) => e.type === 'tool' && e.data.state !== 'started').map((e) => [e.data.id, e]));
   const starts = new Set(events.filter((e) => e.type === 'tool' && e.data.state === 'started').map((e) => e.data.id));
-  const turnEnd = events.findLast((e) => e.type === 'status' && (!['queued', 'running', 'waiting'].includes(e.data.to) || e.data.detail?.startsWith('Interrupted')))?.id ?? 0;
-  const open = (e: LogEvent): LogEvent => e.id < turnEnd ? { ...e, data: { ...e.data, state: 'cut' } } : e;
-  return events.flatMap((e) => e.type !== 'tool' ? [e] : e.data.state === 'started' ? [ends.get(e.data.id) ?? open(e)] : starts.has(e.data.id) ? [] : [e]);
+  const turnEnd =
+    events.findLast(
+      (e) =>
+        e.type === 'status' && (!['queued', 'running', 'waiting'].includes(e.data.to) || e.data.detail?.startsWith('Interrupted')),
+    )?.id ?? 0;
+  const open = (e: LogEvent): LogEvent => (e.id < turnEnd ? { ...e, data: { ...e.data, state: 'cut' } } : e);
+  return events.flatMap((e) =>
+    e.type !== 'tool' ? [e] : e.data.state === 'started' ? [ends.get(e.data.id) ?? open(e)] : starts.has(e.data.id) ? [] : [e],
+  );
 }
 
 export const count = (n: number) => n.toLocaleString('en-US');
 
-export function Inspector({ agent, label, approvals, changes, live, typing }: { agent: Agent; changes: Change[]; label: Label; approvals: Approval[]; live: LogEvent[]; typing: string }) {
+const drafts = new Map<string, string>();
+export function Inspector({
+  embedded = false,
+  agent,
+  label,
+  approvals,
+  changes,
+  live,
+  typing,
+}: {
+  embedded?: boolean;
+  agent: Agent;
+  changes: Change[];
+  label: Label;
+  approvals: Approval[];
+  live: LogEvent[];
+  typing: string;
+}) {
   const [past, setPast] = useState<LogEvent[] | null>(null);
   const [tab, setTab] = useState<'activity' | 'changes' | 'context'>('activity');
-  const [text, setText] = useState('');
+  const [text, setText] = useState(drafts.get(agent.id) ?? '');
   const loading = useAction();
   const { busy, run, error } = useAction();
   const list = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
-  useEffect(() => { void loading.run(async () => setPast(await get(`agents/${agent.id}/history`))); }, []);
+  useEffect(() => {
+    void loading.run(async () => setPast(await get(`agents/${agent.id}/history`)));
+  }, []);
 
   const last = past?.at(-1)?.id ?? 0;
   const events = past ? [...past, ...live.filter((e) => e.agentId === agent.id && e.id > last)] : [];
-  useLayoutEffect(() => { if (follow.current && list.current) list.current.scrollTop = list.current.scrollHeight; });
+  useLayoutEffect(() => {
+    if (follow.current && list.current) list.current.scrollTop = list.current.scrollHeight;
+  });
 
   const busyTurn = agent.status === 'running' || approvals.length > 0;
-  const send = (e: FormEvent) => { e.preventDefault(); void run(async () => { await post(`agents/${agent.id}/message`, { text }); setText(''); follow.current = true; }); };
+  const send = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      await post(`agents/${agent.id}/message`, { text });
+      drafts.delete(agent.id);
+      setText('');
+      follow.current = true;
+    });
+  };
   return (
     <>
-      <section className="head">
-        <h2>{agent.name} <span className="status" data-tone={label.tone}>{label.text}</span></h2>
-        <p className="muted">{agent.role} version {agent.roleVersion}{agent.access === 'read' && ', read-only'}. {agent.model} on <span className="code">{agent.branch}</span></p>
-        <p className="muted">{agent.usage ? `${count(agent.usage.input)} tokens in (${count(agent.usage.cached)} from cache), ${count(agent.usage.output)} out` : 'No token usage reported yet'}</p>
-        <div className="row">
-          <button aria-pressed={tab === 'activity'} className="tab" onClick={() => setTab('activity')}>Activity</button>
-          <button aria-pressed={tab === 'changes'} className="tab" onClick={() => setTab('changes')}>Changes</button>
-          <button aria-pressed={tab === 'context'} className="tab" onClick={() => setTab('context')}>Context</button>
-          <span className="grow" />
-          {busyTurn && <button disabled={busy} onClick={() => run(() => post(`agents/${agent.id}/interrupt`))}>Interrupt</button>}
-          {agent.status !== 'canceled' && <button className="danger" disabled={busy} onClick={() => { if (confirm(`Stop ${agent.name} for good? Its changes are kept, but it can't be continued. If it leads a plan, that plan is canceled and its team stops too.`)) void run(() => post(`agents/${agent.id}/stop`)); }}>Stop</button>}
-        </div>
-      </section>
-      {tab === 'context' ? <ContextTab agent={agent} /> : tab === 'changes' ? <Changes agent={agent} busy={busyTurn} submitted={changes.some((c) => ['submitted', 'validating', 'awaiting'].includes(c.state))} /> : (
-        <div className="scroll log" ref={list} tabIndex={0} aria-label="Activity" onScroll={(e) => { const t = e.currentTarget; follow.current = t.scrollHeight - t.scrollTop - t.clientHeight < 40; }}>
+      {!embedded && (
+        <section className="head">
+          <h2>
+            {agent.name}{' '}
+            <span className="status" data-tone={label.tone}>
+              {label.text}
+            </span>
+          </h2>
+          <p className="muted">
+            {agent.role} version {agent.roleVersion}
+            {agent.access === 'read' && ', read-only'}. {agent.model} on <span className="code">{agent.branch}</span>
+          </p>
+          <p className="muted">
+            {agent.usage
+              ? `${count(agent.usage.input)} tokens in (${count(agent.usage.cached)} from cache), ${count(agent.usage.output)} out`
+              : 'No token usage reported yet'}
+          </p>
+          <div className="row">
+            <button aria-pressed={tab === 'activity'} className="tab" onClick={() => setTab('activity')}>
+              Activity
+            </button>
+            <button aria-pressed={tab === 'changes'} className="tab" onClick={() => setTab('changes')}>
+              Changes
+            </button>
+            <button aria-pressed={tab === 'context'} className="tab" onClick={() => setTab('context')}>
+              Context
+            </button>
+            <span className="grow" />
+            {busyTurn && (
+              <button disabled={busy} onClick={() => run(() => post(`agents/${agent.id}/interrupt`))}>
+                Interrupt
+              </button>
+            )}
+            {agent.status !== 'canceled' && (
+              <button
+                className="danger"
+                disabled={busy}
+                onClick={() => {
+                  if (
+                    confirm(
+                      `Stop ${agent.name} for good? Its changes are kept, but it can't be continued. If it leads a plan, that plan is canceled and its team stops too.`,
+                    )
+                  )
+                    void run(() => post(`agents/${agent.id}/stop`));
+                }}
+              >
+                Stop
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+      {tab === 'context' ? (
+        <ContextTab agent={agent} />
+      ) : tab === 'changes' ? (
+        <Changes
+          agent={agent}
+          busy={busyTurn}
+          submitted={changes.some((c) => ['submitted', 'validating', 'awaiting'].includes(c.state))}
+        />
+      ) : (
+        <div
+          className="scroll log"
+          ref={list}
+          tabIndex={0}
+          aria-label="Activity"
+          onScroll={(e) => {
+            const t = e.currentTarget;
+            follow.current = t.scrollHeight - t.scrollTop - t.clientHeight < 40;
+          }}
+        >
           {loading.error}
-          {collapse(events).map((e) => <Entry key={e.id} e={e} />)}
+          {!past && !loading.error && <small>Loading conversation…</small>}
+          {past && !events.some((e) => e.type === 'user') && (
+            <div className="entry you">
+              <p>{agent.task}</p>
+            </div>
+          )}
+          {collapse(events).map((e) => (
+            <Entry provider={agent.provider} key={e.id} e={e} />
+          ))}
           {typing && <p className="entry said">{typing}</p>}
-          {approvals.map((p) => <ApprovalCard key={p.id} approval={p} agent={agent} />)}
+          {approvals.map((p) => (
+            <ApprovalCard key={p.id} approval={p} agent={agent} />
+          ))}
         </div>
       )}
       {error}
-      {agent.status === 'canceled' ? <p className="foot muted">{agent.worktree ? <>Its changes are kept in <span className="code">{agent.worktree}</span></> : 'It left no changes.'}</p> : (
+      {agent.status === 'canceled' ? (
+        <p className="foot muted">
+          {agent.worktree ? (
+            <>
+              Its changes are kept in <span className="code">{agent.worktree}</span>
+            </>
+          ) : (
+            'It left no changes.'
+          )}
+        </p>
+      ) : (
         <form className="foot" onSubmit={send}>
-          <textarea aria-label={`Message ${agent.name}`} rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder={agent.status === 'disconnected' ? 'Send a message to continue. It remembers the conversation.' : `Message ${agent.name}`}
-            onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
-          <div className="row"><small className="muted grow">{busyTurn ? 'It will read this when the current turn ends.' : '⌘ Enter sends'}</small><button className="primary" disabled={busy || !text.trim()}>Send</button></div>
+          <textarea
+            aria-label={`Message ${agent.name}`}
+            rows={embedded ? 1 : 3}
+            value={text}
+            disabled={busy}
+            onChange={(e) => {
+              drafts.set(agent.id, e.target.value);
+              setText(e.target.value);
+            }}
+            placeholder={
+              agent.status === 'disconnected' ? 'Send a message to continue. It remembers the conversation.' : `Message ${agent.name}`
+            }
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
+          />
+          <div className="row">
+            <small className="model" title={agent.model}>
+              <Mark provider={agent.provider} />
+              {agent.model}
+            </small>
+            <span className="grow" />
+            {!embedded && <small>{busyTurn ? 'Queued until this turn ends' : '⌘ Enter sends'}</small>}
+            {embedded && busyTurn && (
+              <button
+                type="button"
+                title="Interrupt"
+                aria-label="Interrupt"
+                disabled={busy}
+                onClick={() => run(() => post('agents/' + agent.id + '/interrupt'))}
+              >
+                <Square size={13} />
+              </button>
+            )}
+            <button title="Send (⌘ Enter)" aria-label="Send" className="primary" disabled={busy || !text.trim()}>
+              <SendHorizontal size={15} />
+            </button>
+          </div>
         </form>
       )}
     </>
@@ -193,19 +599,35 @@ function Changes({ agent, busy, submitted }: { agent: Agent; busy: boolean; subm
   const [summary, setSummary] = useState(agent.task.split('\n')[0].slice(0, 100));
   const loading = useAction();
   const submitting = useAction();
-  useEffect(() => { void loading.run(async () => setDiff((await get<{ diff: string }>(`agents/${agent.id}/diff`)).diff)); }, [agent.status, agent.activity, agent.base]);
-  const submit = (e: FormEvent) => { e.preventDefault(); void submitting.run(() => post(`agents/${agent.id}/submit`, { summary })); };
+  useEffect(() => {
+    void loading.run(async () => setDiff((await get<{ diff: string }>(`agents/${agent.id}/diff`)).diff));
+  }, [agent.status, agent.activity, agent.base]);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void submitting.run(() => post(`agents/${agent.id}/submit`, { summary }));
+  };
   return (
     <div className="scroll">
       {loading.error}
       {diff === '' && <p className="muted">No changes yet.</p>}
-      {diff && agent.access === 'read' && <p className="muted">A read-only role cannot submit changes. A command you allowed must have written these.</p>}
-      {diff && agent.access === 'write' && <form className="submit" onSubmit={submit}>
-        <label>What this change does<input value={summary} onChange={(e) => setSummary(e.target.value)} /></label>
-        {submitting.error}
-        <div className="row"><button className="primary" disabled={busy || submitting.busy || !summary.trim()}>{submitted ? 'Submit again' : 'Submit to merge line'}</button>
-          {busy && <small>Wait until {agent.name} finishes its turn.</small>}</div>
-      </form>}
+      {diff && agent.access === 'read' && (
+        <p className="muted">A read-only role cannot submit changes. A command you allowed must have written these.</p>
+      )}
+      {diff && agent.access === 'write' && (
+        <form className="submit" onSubmit={submit}>
+          <label>
+            What this change does
+            <input value={summary} onChange={(e) => setSummary(e.target.value)} />
+          </label>
+          {submitting.error}
+          <div className="row">
+            <button className="primary" disabled={busy || submitting.busy || !summary.trim()}>
+              {submitted ? 'Submit again' : 'Submit to merge line'}
+            </button>
+            {busy && <small>Wait until {agent.name} finishes its turn.</small>}
+          </div>
+        </form>
+      )}
       {diff && <Diff diff={diff} />}
     </div>
   );
@@ -216,8 +638,21 @@ export function Diff({ diff }: { diff: string }) {
   const LIMIT = 3000;
   return (
     <>
-      <pre className="diff">{lines.slice(0, LIMIT).map((l, i) => <span key={i} data-line={l.startsWith('diff ') ? 'file' : /^(\+\+\+|---|index |new file|deleted file)/.test(l) ? 'meta' : l[0]}>{l + '\n'}</span>)}</pre>
-      {lines.length > LIMIT && <p className="muted">Showing the first {count(LIMIT)} of {count(lines.length)} lines.</p>}
+      <pre className="diff">
+        {lines.slice(0, LIMIT).map((l, i) => (
+          <span
+            key={i}
+            data-line={l.startsWith('diff ') ? 'file' : /^(\+\+\+|---|index |new file|deleted file)/.test(l) ? 'meta' : l[0]}
+          >
+            {l + '\n'}
+          </span>
+        ))}
+      </pre>
+      {lines.length > LIMIT && (
+        <p className="muted">
+          Showing the first {count(LIMIT)} of {count(lines.length)} lines.
+        </p>
+      )}
     </>
   );
 }

@@ -36,7 +36,7 @@ export function ReviewCard({ change: c, onOpen }: { change: Change; onOpen(): vo
 }
 
 /** The reviews of this change and of the versions it replaced, newest first. */
-export function Reviews({ change: c, agents }: { change: Change; agents: Agent[] }) {
+export function Reviews({ focus,change: c, agents }: {focus(id:string):void; change: Change; agents: Agent[] }) {
   const [found, setFound] = useState<Review[]>([]);
   const { run, error } = useAction();
   useEffect(() => { void run(async () => setFound(await get(`changes/${c.id}/reviews`))); }, [c.id, c.review, c.at]);
@@ -49,6 +49,7 @@ export function Reviews({ change: c, agents }: { change: Change; agents: Agent[]
         return (
           <div key={r.change} className="review">
             <p><strong>#{r.change}</strong> {VERDICT[r.verdict]}{who && <span className="muted">, {who.name} ({who.role})</span>}</p>
+            {who&&<button onClick={()=>focus(who.id)}>Open {who.name}</button>}
             {r.summary && <p>{r.summary}</p>}
             {r.findings.map((f, i) => <div key={i} className="finding"><p className="code">{f.file}:{f.line}</p><pre>{f.code}</pre><p>{f.problem}</p></div>)}
           </div>

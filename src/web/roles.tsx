@@ -8,23 +8,57 @@ import { NAMES, useAction } from './panels.tsx';
 type ToolInfo = { name: string; description: string; writes: boolean };
 type Draft = Omit<Role, 'id' | 'version'> & { id?: string };
 
-const BLANK: Draft = { name: '', instructions: '', provider: null, model: '', access: 'read', tools: ['send_message', 'report_blocker'], servers: [] };
+const BLANK: Draft = {
+  name: '',
+  instructions: '',
+  provider: null,
+  model: '',
+  access: 'read',
+  tools: ['send_message', 'report_blocker'],
+  servers: [],
+};
 
-export function RolesPanel() {
+export function RolesPanel({ hub, onHub, start }: { hub: boolean; onHub(): void; start(id: string): void }) {
   const [roles, setRoles] = useState<Role[]>([]);
   const [reviewer, setReviewer] = useState<string | null>(null);
   const [tools, setTools] = useState<ToolInfo[]>([]);
   const [servers, setServers] = useState<ListedServer[]>([]);
-  const [outside, setOutside] = useState(false);
+
   const [draft, setDraft] = useState<Draft | null>(null);
   const { busy, run, error } = useAction();
   const load = async () => {
-    const [r, t, s] = await Promise.all([get<{ roles: Role[]; reviewer: string | null }>('roles'), get<ToolInfo[]>('tools'), get<ListedServer[]>('servers')]);
-    setRoles(r.roles); setReviewer(r.reviewer); setTools(t); setServers(s);
+    const [r, t, s] = await Promise.all([
+      get<{ roles: Role[]; reviewer: string | null }>('roles'),
+      get<ToolInfo[]>('tools'),
+      get<ListedServer[]>('servers'),
+    ]);
+    setRoles(r.roles);
+    setReviewer(r.reviewer);
+    setTools(t);
+    setServers(s);
   };
-  useEffect(() => { void run(load); }, []);
-  if (outside) return <OutsidePanel roles={roles} onClose={() => { setOutside(false); void run(load); }} />;
-  if (draft) return <Editor draft={draft} tools={tools} servers={servers} onClose={() => { setDraft(null); void run(load); }} />;
+  useEffect(() => {
+    void run(load);
+  }, []);
+  if (hub)
+    return (
+      <>
+        {error}
+        <OutsidePanel roles={roles} onClose={onHub} />
+      </>
+    );
+  if (draft)
+    return (
+      <Editor
+        draft={draft}
+        tools={tools}
+        servers={servers}
+        onClose={() => {
+          setDraft(null);
+          void run(load);
+        }}
+      />
+    );
   const canReview = roles.filter((r) => r.tools.includes('submit_review'));
   const copy = (r: Role) => {
     let name = `${r.name} copy`;
@@ -32,23 +66,60 @@ export function RolesPanel() {
     setDraft({ ...r, id: undefined, name });
   };
   return (
-    <section className="scroll">
+    <section className="scroll surface grow">
       <h2>Roles</h2>
-      <label>When a change is submitted<select value={reviewer ?? ''} disabled={busy} onChange={(e) => { const role = e.target.value || null; void run(async () => { await post('reviewer', { role }); await load(); }); }}>
-        <option value="">No review</option>
-        {canReview.map((r) => <option key={r.id} value={r.id}>Review by {r.name}</option>)}
-      </select><small>An agent from the other provider reviews it. It is always read-only.</small></label>
+      <label>
+        When a change is submitted
+        <select
+          value={reviewer ?? ''}
+          disabled={busy}
+          onChange={(e) => {
+            const role = e.target.value || null;
+            void run(async () => {
+              await post('reviewer', { role });
+              await load();
+            });
+          }}
+        >
+          <option value="">No review</option>
+          {canReview.map((r) => (
+            <option key={r.id} value={r.id}>
+              Review by {r.name}
+            </option>
+          ))}
+        </select>
+        <small>An agent from the other provider reviews it. It is always read-only.</small>
+      </label>
       {error}
-      <ul className="roles">
+      <ul className="roles grid">
         {roles.map((r) => (
           <li key={r.id}>
-            <p><strong>{r.name}</strong> <span className="muted">version {r.version}, {r.access === 'read' ? 'read-only' : 'may edit files'}{r.provider && `, ${NAMES[r.provider]}`}</span></p>
+            <p>
+              <strong>{r.name}</strong>{' '}
+              <span className="muted">
+                version {r.version}, {r.access === 'read' ? 'read-only' : 'may edit files'}
+                {r.provider && `, ${NAMES[r.provider]}`}
+              </span>
+            </p>
             <p className="role-text">{r.instructions}</p>
-            <div className="row"><button aria-label={`Edit ${r.name}`} onClick={() => setDraft(r)}>Edit</button><button aria-label={`Duplicate ${r.name}`} onClick={() => copy(r)}>Duplicate</button></div>
+            <div className="row">
+              <button onClick={() => start(r.id)}>Use role</button>
+              <button aria-label={`Edit ${r.name}`} onClick={() => setDraft(r)}>
+                Edit
+              </button>
+              <button aria-label={`Duplicate ${r.name}`} onClick={() => copy(r)}>
+                Duplicate
+              </button>
+            </div>
           </li>
         ))}
       </ul>
-      <div className="row"><button className="primary" onClick={() => setDraft(BLANK)}>New role</button><button onClick={() => setOutside(true)}>Outside tools</button></div>
+      <div className="row">
+        <button className="primary" onClick={() => setDraft(BLANK)}>
+          New role
+        </button>
+        <button onClick={() => onHub()}>Outside tools</button>
+      </div>
     </section>
   );
 }
@@ -57,7 +128,9 @@ function Editor({ draft, tools, servers, onClose }: { draft: Draft; tools: ToolI
   const [d, setD] = useState(draft);
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const { busy, run, error } = useAction();
-  useEffect(() => { void run(async () => setProviders(await get('providers'))); }, []);
+  useEffect(() => {
+    void run(async () => setProviders(await get('providers')));
+  }, []);
   const set = (change: Partial<Draft>) => setD((old) => ({ ...old, ...change }));
   const models = providers.find((p) => p.provider === d.provider)?.models ?? [];
   const allowed = (t: ToolInfo) => !(t.writes && d.access === 'read');
@@ -65,36 +138,138 @@ function Editor({ draft, tools, servers, onClose }: { draft: Draft; tools: ToolI
     e.preventDefault();
     const { id, ...role } = d;
     const kept = role.tools.filter((name) => tools.some((t) => t.name === name && allowed(t)));
-    void run(async () => { await post(id ? `roles/${id}` : 'roles', { ...role, tools: kept, servers: role.servers.filter((s) => servers.some((x) => x.id === s)) }); onClose(); });
+    void run(async () => {
+      await post(id ? `roles/${id}` : 'roles', {
+        ...role,
+        tools: kept,
+        servers: role.servers.filter((s) => servers.some((x) => x.id === s)),
+      });
+      onClose();
+    });
   };
   return (
-    <form className="scroll" onSubmit={submit}>
-      <h2>{d.id ? `Edit ${draft.name}` : 'New role'}</h2>
-      <label>Name<input value={d.name} onChange={(e) => set({ name: e.target.value })} maxLength={60} autoFocus /></label>
-      <label>What it does<textarea rows={8} value={d.instructions} onChange={(e) => set({ instructions: e.target.value })} placeholder="Say what it is responsible for, what to look at, and when it is done." /></label>
-      <label>Provider<select value={d.provider ?? ''} onChange={(e) => set({ provider: (e.target.value || null) as Provider | null, model: '' })}>
-        <option value="">Either</option><option value="claude">{NAMES.claude}</option><option value="codex">{NAMES.codex}</option>
-      </select></label>
-      {d.provider && <label>Model<select value={d.model} onChange={(e) => set({ model: e.target.value })}>
-        <option value="">Provider's default</option>
-        {d.model && !models.some((m) => m.id === d.model) && <option value={d.model}>{d.model}</option>}
-        {models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-      </select></label>}
-      <fieldset className="stack"><legend>Files</legend>
-        <label className="choice"><input type="radio" name="access" checked={d.access === 'read'} onChange={() => set({ access: 'read' })} />Read-only</label>
-        <label className="choice"><input type="radio" name="access" checked={d.access === 'write'} onChange={() => set({ access: 'write' })} />May edit files in its worktree</label>
-        {d.access === 'read' && <small>Orvyn refuses its file edits. A command you allow can still change files.</small>}
-      </fieldset>
-      <fieldset className="stack"><legend>Orvyn tools</legend>
-        {tools.map((t) => <label key={t.name} className="choice"><input type="checkbox" disabled={!allowed(t)} checked={allowed(t) && d.tools.includes(t.name)} onChange={(e) => set({ tools: e.target.checked ? [...d.tools, t.name] : d.tools.filter((x) => x !== t.name) })} /><span><span className="code">{t.name}</span> <small>{t.description.split('. ')[0]}.</small></span></label>)}
-      </fieldset>
-      {servers.length > 0 && <fieldset className="stack"><legend>Outside tools</legend>
-        {servers.map((s) => <label key={s.id} className="choice"><input type="checkbox" checked={d.servers.includes(s.id)} onChange={(e) => set({ servers: e.target.checked ? [...d.servers, s.id] : d.servers.filter((x) => x !== s.id) })} /><span><span className="code">{s.name}</span> <small><Reach server={s} /></small></span></label>)}
-        <small>A chosen server starts with each agent of this role, without asking. Every call to its tools asks you first.{d.access === 'read' && ' Read-only does not hold for it: a call you allow can change files or anything else its server can reach.'}</small>
-      </fieldset>}
-      {d.id && <p className="muted">Saving makes a new version. Agents that already started keep theirs.</p>}
-      {error}
-      <div className="row"><button className="primary" disabled={busy || !d.name.trim() || !d.instructions.trim()}>Save</button><button type="button" onClick={onClose}>Back</button></div>
-    </form>
+    <>
+      <form className="scroll surface grow" onSubmit={submit}>
+        <h2>{d.id ? `Edit ${draft.name}` : 'New role'}</h2>
+        <label>
+          Name
+          <input value={d.name} onChange={(e) => set({ name: e.target.value })} maxLength={60} autoFocus />
+        </label>
+        <label>
+          What it does
+          <textarea
+            rows={8}
+            value={d.instructions}
+            onChange={(e) => set({ instructions: e.target.value })}
+            placeholder="Say what it is responsible for, what to look at, and when it is done."
+          />
+        </label>
+        <label>
+          Provider
+          <select value={d.provider ?? ''} onChange={(e) => set({ provider: (e.target.value || null) as Provider | null, model: '' })}>
+            <option value="">Either</option>
+            <option value="claude">{NAMES.claude}</option>
+            <option value="codex">{NAMES.codex}</option>
+          </select>
+        </label>
+        {d.provider && (
+          <label>
+            Model
+            <select value={d.model} onChange={(e) => set({ model: e.target.value })}>
+              <option value="">Provider's default</option>
+              {d.model && !models.some((m) => m.id === d.model) && <option value={d.model}>{d.model}</option>}
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <fieldset className="stack">
+          <legend>Files</legend>
+          <label className="choice">
+            <input type="radio" name="access" checked={d.access === 'read'} onChange={() => set({ access: 'read' })} />
+            Read-only
+          </label>
+          <label className="choice">
+            <input type="radio" name="access" checked={d.access === 'write'} onChange={() => set({ access: 'write' })} />
+            May edit files in its worktree
+          </label>
+          {d.access === 'read' && <small>Orvyn refuses its file edits. A command you allow can still change files.</small>}
+        </fieldset>
+        <fieldset className="stack">
+          <legend>Orvyn tools</legend>
+          {tools.map((t) => (
+            <label key={t.name} className="choice">
+              <input
+                type="checkbox"
+                disabled={!allowed(t)}
+                checked={allowed(t) && d.tools.includes(t.name)}
+                onChange={(e) => set({ tools: e.target.checked ? [...d.tools, t.name] : d.tools.filter((x) => x !== t.name) })}
+              />
+              <span>
+                <span className="code">{t.name}</span> <small>{t.description.split('. ')[0]}.</small>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        {servers.length > 0 && (
+          <fieldset className="stack">
+            <legend>Outside tools</legend>
+            {servers.map((s) => (
+              <label key={s.id} className="choice">
+                <input
+                  type="checkbox"
+                  checked={d.servers.includes(s.id)}
+                  onChange={(e) => set({ servers: e.target.checked ? [...d.servers, s.id] : d.servers.filter((x) => x !== s.id) })}
+                />
+                <span>
+                  <span className="code">{s.name}</span>{' '}
+                  <small>
+                    <Reach server={s} />
+                  </small>
+                </span>
+              </label>
+            ))}
+            <small>
+              A chosen server starts with each agent of this role, without asking. Every call to its tools asks you first.
+              {d.access === 'read' &&
+                ' Read-only does not hold for it: a call you allow can change files or anything else its server can reach.'}
+            </small>
+          </fieldset>
+        )}
+        {d.id && <p className="muted">Saving makes a new version. Agents that already started keep theirs.</p>}
+        {error}
+        <div className="row">
+          <button className="primary" disabled={busy || !d.name.trim() || !d.instructions.trim()}>
+            Save
+          </button>
+          <button type="button" onClick={onClose}>
+            Back
+          </button>
+        </div>
+      </form>
+      <aside className="scroll surface context">
+        <h2>Agent preview</h2>
+        <article className="tile">
+          <strong>{d.name || 'New role'}</strong>
+          <p>{d.instructions}</p>
+          <small>
+            {d.provider ? NAMES[d.provider] : 'Either provider'} · {d.model || 'Default model'}
+          </small>
+        </article>
+        <h3>File access</h3>
+        {d.access === 'read' ? 'Read-only' : 'Worktree edits'}
+        <h3>Allowed tools</h3>
+        {tools
+          .filter((t) => allowed(t) && d.tools.includes(t.name))
+          .map((t) => (
+            <span className="code" key={t.name}>
+              {t.name}
+            </span>
+          ))}
+      </aside>
+    </>
   );
 }

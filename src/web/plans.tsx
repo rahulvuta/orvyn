@@ -73,7 +73,7 @@ export function teamOf(id: string, plans: Plan[], links: Link[]): Set<string> {
 
 // --- the panel ---
 
-export function PlanList({ plans, agents, onOpen, onAsk }: { plans: Plan[]; agents: Agent[]; onOpen(id: number | null): void; onAsk(): void }) {
+export function PlanList({ plans, agents, onOpen,onCopy, onAsk }: { plans: Plan[]; agents: Agent[]; onOpen(id: number | null): void; onCopy(id:number):void;onAsk(): void }) {
   return (
     <section className="scroll">
       <h2>Plans</h2>
@@ -84,7 +84,7 @@ export function PlanList({ plans, agents, onOpen, onAsk }: { plans: Plan[]; agen
           <li key={p.id}>
             <p><strong>{p.goal}</strong> <span className="status" data-tone={tag.tone}>{tag.text}</span></p>
             <p className="muted">{p.tasks.filter((t) => t.state === 'done').length} of {p.tasks.length} tasks done, by {agents.find((a) => a.id === p.agentId)?.name ?? 'you'}</p>
-            <div className="row"><button aria-label={`Open the plan: ${p.goal}`} onClick={() => onOpen(p.id)}>Open</button></div>
+            <div className="row"><button aria-label={`Open the plan: ${p.goal}`} onClick={() => onOpen(p.id)}>Open</button><button onClick={()=>onCopy(p.id)}>Use as template</button></div>
           </li>
         ); })}
       </ul>
@@ -105,8 +105,8 @@ export function PlanCards({ plans, agents, onOpen }: { plans: Plan[]; agents: Ag
 }
 export const needsYou = (p: Plan) => p.state === 'proposed' || p.state === 'paused' || (p.state === 'running' && p.tasks.some((t) => t.state === 'blocked'));
 
-export function PlanPanel({ plan, agents, onAgent, onSaved }: { plan: Plan | null; agents: Agent[]; onAgent(id: string): void; onSaved(id: number): void }) {
-  return !plan || plan.state === 'proposed' || plan.state === 'returned' ? <Editor plan={plan} agents={agents} onSaved={onSaved} /> : <Running plan={plan} agents={agents} onAgent={onAgent} />;
+export function PlanPanel({ template,plan, agents, onAgent, onSaved }: {template?:Plan; plan: Plan | null; agents: Agent[]; onAgent(id: string): void; onSaved(id: number): void }) {
+  return !plan || plan.state === 'proposed' || plan.state === 'returned' ? <Editor template={template} plan={plan} agents={agents} onSaved={onSaved} /> : <Running plan={plan} agents={agents} onAgent={onAgent} />;
 }
 
 function Running({ plan, agents, onAgent }: { plan: Plan; agents: Agent[]; onAgent(id: string): void }) {
@@ -152,8 +152,8 @@ const tidy = (list: string[]) => list.map((s) => s.trim()).filter(Boolean);
 const blank = (id: string): TaskSpec => ({ id, title: '', instructions: '', role: 'Worker', provider: null, dependsOn: [], files: [], acceptance: [], tests: '' });
 
 /** The plan as it will run. Whatever is shown here when you approve is what starts. */
-function Editor({ plan, agents, onSaved }: { plan: Plan | null; agents: Agent[]; onSaved(id: number): void }) {
-  const [d, setD] = useState<PlanSpec>(plan ?? { goal: '', risks: [], tasks: [blank('task-1')] });
+function Editor({ template,plan, agents, onSaved }: { template?:Plan; plan: Plan | null; agents: Agent[]; onSaved(id: number): void }) {
+  const [d, setD] = useState<PlanSpec>(plan ?? template ?? { goal: '', risks: [], tasks: [blank('task-1')] });
   const [roles, setRoles] = useState<Role[] | null>(null);
   const [text, setText] = useState('');
   const { busy, run, error } = useAction();
