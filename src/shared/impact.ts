@@ -21,6 +21,8 @@ export type Affected = {
   risk?: Risk;
   /** Where it uses `via`, in its own file. */
   usedAt?: number;
+  /** A test file that ran `via` in the last check that passed, though the compiler sees no link. */
+  ran?: boolean;
 };
 
 /** A type error that the change causes. `id` is the code it is in. */

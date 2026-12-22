@@ -4,6 +4,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { AgentPack } from '../shared/graph.ts';
 import { isContract, type Alert, type Impact, type SymbolChange } from '../shared/impact.ts';
 import type { Agent, Change } from '../shared/types.ts';
+import { moreTests } from './coverage.ts';
 import { asData } from './data.ts';
 import type { Engine } from './engine.ts';
 import type { Route } from './http.ts';
@@ -159,7 +160,10 @@ export class Impacts {
 
   routes: Route = async (method, [area, id, action]) => {
     if (area !== 'changes' || !/^\d+$/.test(id ?? '') || method !== 'GET' || action !== 'impact') return;
-    return { impact: this.get(Number(id)), alerts: this.db.prepare('SELECT agent AS agentId, reason FROM alerts WHERE change = ? ORDER BY rowid').all(Number(id)) as Alert[] };
+    const impact = this.get(Number(id)), repo = this.engine.project()?.path;
+    // Looked up now and not in the prediction, as this change's own check may have run since.
+    if (impact && repo) impact.tests.push(...moreTests(this.db, repo, impact.changes, impact.tests));
+    return { impact, alerts: this.db.prepare('SELECT agent AS agentId, reason FROM alerts WHERE change = ? ORDER BY rowid').all(Number(id)) as Alert[] };
   };
 
   async close() { this.closed = true; await this.job?.stop(); }
