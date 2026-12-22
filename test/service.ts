@@ -16,6 +16,8 @@ import { graphTools } from '../src/server/graph-tools.ts';
 import { createServer } from '../src/server/http.ts';
 import { Impacts } from '../src/server/impacts.ts';
 import { Queue } from '../src/server/queue.ts';
+import { claude } from '../src/server/adapters/claude.ts';
+import { codex } from '../src/server/adapters/codex.ts';
 import { createTeam } from '../src/server/team.ts';
 import { tempRepo } from '../spikes/shared.ts';
 import { fakeAdapter } from './fake.ts';
@@ -31,12 +33,12 @@ after(() => { for (const s of servers) { s.closeAllConnections(); s.close(); } }
 export const newShop = () => { const path = join(realpathSync(mkdtempSync(join(tmpdir(), 'orvyn-shop-'))), 'shop'); execFileSync(join(import.meta.dirname, '../demo/new-shop.sh'), [path]); return path; };
 
 /** The whole service with scripted providers. Tools are called over HTTP, as a real agent does. */
-export async function setup(o: { patience?: number; reviews?: boolean; check?: string; shop?: boolean; impact?: boolean } = {}) {
+export async function setup(o: { patience?: number; reviews?: boolean; check?: string; shop?: boolean; impact?: boolean; /** The real adapters, which find the programs in test/bin if those come first on PATH. */ adapters?: boolean } = {}) {
   const repo = o.shop ? newShop() : realpathSync(tempRepo({ 'a.ts': 'one\ntwo\nthree\n', 'gone.ts': 'old\n' }));
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'orvyn-home-')));
   const db = openDb(join(home, 'orvyn.db'));
   const fakes = { claude: fakeAdapter('claude'), codex: fakeAdapter('codex') };
-  const adapters = { claude: fakes.claude.adapter, codex: fakes.codex.adapter };
+  const adapters = o.adapters ? { claude, codex } : { claude: fakes.claude.adapter, codex: fakes.codex.adapter };
   let port = 0;
   const wait = http.createServer();
   await new Promise<void>((ok) => wait.listen(0, '127.0.0.1', ok));

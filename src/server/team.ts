@@ -6,6 +6,7 @@ import type { Engine } from './engine.ts';
 import type { Route } from './http.ts';
 import { Mcp, type Tool } from './mcp.ts';
 import { Messages } from './messages.ts';
+import { Outside } from './outside.ts';
 import { Plans } from './plans.ts';
 import { Reviews } from './reviews.ts';
 import { Roles } from './roles.ts';
@@ -17,10 +18,11 @@ export function createTeam(o: { engine: Engine; db: DatabaseSync; adapters: Reco
   const { engine, db, adapters } = o;
   const tools: Record<string, Tool> = {};
   const known = { all: [] as string[], writing: [] as string[] };
-  const roles = new Roles(db, known);
+  const outside = new Outside(db);
+  const roles = new Roles(db, known, () => outside.list().map((s) => s.id));
   const messages = new Messages(engine, o.patience);
   const reviews = new Reviews({ engine, db, roles, adapters });
-  const mcp = new Mcp({ engine, roles, tools, url: o.url });
+  const mcp = new Mcp({ engine, roles, tools, url: o.url, outside: () => outside.list() });
   const duties = new Duties({ engine, allowed: (a) => mcp.allowed(a), owed: (a) => reviews.owed(a), waitingFor: (id) => plans.waiting(id) ?? messages.waitingFor(id), tasked: (id) => plans.tasked(id), delegated: (id) => plans.delegated(id) });
   // After the duties, which decide first whether an agent that stopped is really done.
   const plans = new Plans({ engine, db, roles, adapters, reviewersOf: (id) => reviews.reviewersOf(id) });
@@ -33,5 +35,5 @@ export function createTeam(o: { engine: Engine; db: DatabaseSync; adapters: Reco
     if (area === 'tools' && method === 'GET') return known.all.map((name) => ({ name, description: tools[name].description, writes: !!tools[name].writes }));
     if (area === 'roles' && method === 'POST') return roles.save(body, id);
   };
-  return { roles, mcp, reviews, routes: [roleRoutes, reviews.routes, plans.routes] };
+  return { roles, mcp, reviews, routes: [roleRoutes, outside.routes, reviews.routes, plans.routes] };
 }

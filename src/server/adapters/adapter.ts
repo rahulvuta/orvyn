@@ -1,3 +1,4 @@
+import type { OutsideServer } from '../../shared/outside.ts';
 import type { Approval, Provider, ProviderInfo, Usage } from '../../shared/types.ts';
 
 export type AgentEvent =
@@ -5,6 +6,7 @@ export type AgentEvent =
   | { type: 'delta'; text: string }
   | { type: 'text'; text: string }
   | { type: 'tool'; id: string; summary: string; state: 'started' | 'ok' | 'failed'; output?: string }
+  | { type: 'notice'; text: string } // for the user; the agent goes on
   | { type: 'usage'; usage: Usage } // this turn only; input includes cached
   | { type: 'turn_ended'; outcome: 'completed' | 'interrupted' | 'failed'; error?: string }
   | { type: 'closed'; reason: string };
@@ -24,8 +26,10 @@ export type OpenOptions = {
   instructions: string;
   /** With `read`, every file edit is refused. A command the user allows can still write. */
   access: 'read' | 'write';
-  /** Orvyn's tool server, the only one an agent may load. The token says which agent is calling. */
+  /** Orvyn's tool server, the only one an agent may load besides `outside`. The token says which agent is calling. */
   mcp?: { url: string; token: string; tools: string[] };
+  /** Servers from outside, granted by the role. Every call to one asks the user. */
+  outside?: OutsideServer[];
   onEvent(e: AgentEvent): void;
   onApproval(a: Ask): Promise<{ allow: boolean; note?: string }>;
 };

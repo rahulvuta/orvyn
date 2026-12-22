@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { query, type Options, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { ProviderInfo } from '../../shared/types.ts';
+import { launch, usable } from '../outside.ts';
 import { writesInside } from '../worktrees.ts';
 import { cheap, INSTRUCTIONS, offered, type Adapter, type OpenOptions, type Session } from './adapter.ts';
 
@@ -16,7 +17,9 @@ const EDITS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 // Native subagents would work out of sight, and questions belong in the agent's reply.
 /** Read from the environment by Claude Code, so the token is not on a command line that `ps` shows. */
 const TOKEN = 'ORVYN_AGENT_TOKEN';
-const HIDDEN = ['Agent', 'Task', 'AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'EnterWorktree', 'ExitWorktree'];
+const HIDDEN = ['Agent', 'Task', 'AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'EnterWorktree', 'ExitWorktree',
+  // Reading a server's resources would reach it without asking the user.
+  'ListMcpResourcesTool', 'ReadMcpResourceTool', 'ReadMcpResourceDirTool'];
 
 const isolated: Options = {
   settingSources: [], strictMcpConfig: true, permissionMode: 'default', disallowedTools: HIDDEN,
@@ -25,7 +28,7 @@ const isolated: Options = {
 };
 
 const describe = (name: string, input: Record<string, any>) =>
-  name === 'Bash' ? `$ ${input.command}` : name.startsWith('mcp__orvyn__') ? `orvyn: ${name.slice(12)}` : `${name} ${input.file_path ?? input.notebook_path ?? input.pattern ?? input.path ?? input.url ?? input.query ?? ''}`.trim();
+  name === 'Bash' ? `$ ${input.command}` : name.startsWith('mcp__') ? name.slice(5).replace('__', ': ') : `${name} ${input.file_path ?? input.notebook_path ?? input.pattern ?? input.path ?? input.url ?? input.query ?? ''}`.trim();
 
 const resultText = (content: unknown): string =>
   typeof content === 'string' ? content : Array.isArray(content) ? content.map((c) => c.text ?? '').join('\n') : '';
@@ -60,6 +63,14 @@ export const claude: Adapter = {
       }
     }
 
+    const outside = usable(o);
+    const granted = Object.fromEntries(outside.map((s) => [s.name, {
+      // Loaded before the first turn, so the agent has its tools from the start. The key's name is filled in by Claude Code.
+      alwaysLoad: true,
+      ...(s.url ? { type: 'http' as const, url: s.url, ...(s.key && { headers: { Authorization: `Bearer \${${s.key}}` } }) }
+        : { ...launch(s), ...(s.key && { env: { [s.key]: `\${${s.key}}` } }) }),
+    }]));
+
     const q = query({
       prompt: input(),
       options: {
@@ -69,8 +80,9 @@ export const claude: Adapter = {
         systemPrompt: { type: 'preset', preset: 'claude_code', append: `${INSTRUCTIONS}\n\n${o.instructions}` },
         disallowedTools: o.access === 'read' ? [...HIDDEN, ...EDITS] : HIDDEN,
         ...(o.mcp && {
-          env: { ...isolated.env, [TOKEN]: o.mcp.token },
-          mcpServers: { orvyn: { type: 'http', url: o.mcp.url, headers: { Authorization: `Bearer \${${TOKEN}}` } } },
+          // Without the allowlist setting, an outside command would get every variable you have set.
+          env: { ...isolated.env, [TOKEN]: o.mcp.token, CLAUDE_CODE_MCP_ALLOWLIST_ENV: '1' },
+          mcpServers: { orvyn: { type: 'http', url: o.mcp.url, headers: { Authorization: `Bearer \${${TOKEN}}` } }, ...granted },
           allowedTools: o.mcp.tools.map((t) => `mcp__orvyn__${t}`), // these skip canUseTool; Orvyn's server checks them itself
         }),
         canUseTool: async (name, toolInput, { blockedPath, decisionReason }) => {
@@ -80,9 +92,10 @@ export const claude: Adapter = {
             // Edits inside the worktree are the job, edits outside never happen.
             return path && writesInside(o.cwd, path) ? { behavior: 'allow', updatedInput: toolInput } : { behavior: 'deny', message: 'Orvyn only allows edits inside your own worktree.' };
           }
+          const from = outside.find((s) => name.startsWith(`mcp__${s.name}__`))?.name;
           const { allow, note } = await o.onApproval({
-            kind: name === 'Bash' ? 'command' : 'tool',
-            action: name === 'Bash' ? String(toolInput.command) : `${name} ${JSON.stringify(toolInput, null, 2)}`,
+            kind: name === 'Bash' ? 'command' : from ? 'outside' : 'tool',
+            action: name === 'Bash' ? String(toolInput.command) : from ? `${from}: ${name.slice(from.length + 7)} ${JSON.stringify(toolInput, null, 2)}` : `${name} ${JSON.stringify(toolInput, null, 2)}`,
             cwd: o.cwd,
             reason: String(toolInput.description ?? decisionReason ?? '') + (blockedPath ? ` (path: ${blockedPath})` : ''),
           });
@@ -93,14 +106,23 @@ export const claude: Adapter = {
 
     void (async () => {
       const names = new Map<string, string>();
+      let waiting = new Set(outside.map((s) => s.name));
+      /** Says once which outside servers did not start. A slow one is looked at again after the turn. */
+      const missing = (servers: { name: string; status: string; error?: string }[]) => {
+        for (const s of servers) if (waiting.has(s.name) && s.status !== 'pending') {
+          waiting.delete(s.name);
+          if (s.status !== 'connected') o.onEvent({ type: 'notice', text: `Working without the tool server ${s.name}: ${s.error ?? 'it did not start'}. Test it under Roles, Outside tools.` });
+        }
+      };
       let reason = 'Claude Code stopped unexpectedly.';
       try {
         for await (const m of q) {
           if (m.type === 'system' && m.subtype === 'init') {
             // Fail closed: personal tool servers must never reach an agent.
-            const other = m.mcp_servers.find((s) => !o.mcp || s.name !== 'orvyn');
+            const other = m.mcp_servers.find((s) => !(o.mcp && s.name === 'orvyn') && !Object.hasOwn(granted, s.name));
             if (other) { q.close(); throw new Error(`Stopped: Claude Code loaded the tool server ${other.name}, which Orvyn did not allow.`); }
-            if (m.mcp_servers.some((s) => s.status === 'failed')) { q.close(); throw new Error("Stopped: Claude Code could not reach Orvyn's tools."); }
+            if (m.mcp_servers.some((s) => s.name === 'orvyn' && s.status === 'failed')) { q.close(); throw new Error("Stopped: Claude Code could not reach Orvyn's tools."); }
+            missing(m.mcp_servers);
             o.onEvent({ type: 'session', id: m.session_id });
           }
           else if (m.type === 'stream_event' && m.event.type === 'content_block_delta' && m.event.delta.type === 'text_delta') o.onEvent({ type: 'delta', text: m.event.delta.text });
@@ -120,6 +142,7 @@ export const claude: Adapter = {
               names.delete(b.tool_use_id);
             }
           } else if (m.type === 'result') {
+            if (waiting.size) void q.mcpServerStatus().then(missing, () => {});
             const u = m.usage;
             o.onEvent({ type: 'usage', usage: { input: u.input_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens, cached: u.cache_read_input_tokens, output: u.output_tokens } });
             const ok = m.subtype === 'success' && !m.is_error;

@@ -2,6 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 import type { ProviderInfo, Usage } from '../../shared/types.ts';
+import { launch, usable } from '../outside.ts';
 import { writesInside } from '../worktrees.ts';
 import { cheap, INSTRUCTIONS, offered, type Adapter, type Ask, type OpenOptions, type Session } from './adapter.ts';
 
@@ -90,9 +91,14 @@ export const codex: Adapter = {
     const usage = (t: Msg): Usage => ({ input: t.inputTokens, cached: t.cachedInputTokens, output: t.outputTokens });
     const minus = (a: Usage, b: Usage): Usage => ({ input: a.input - b.input, cached: a.cached - b.cached, output: a.output - b.output });
 
+    let outside = usable(o);
     const c = await connect({
       exit: (reason) => o.onEvent({ type: 'closed', reason }),
       notice({ method, params }) {
+        if (method === 'mcpServer/startupStatus/updated' && outside.some((s) => s.name === params.name)) { // may come before the thread's id
+          if (params.status === 'failed') o.onEvent({ type: 'notice', text: `Working without the tool server ${params.name}: ${params.error ?? 'it did not start'}. Test it under Roles, Outside tools.` });
+          return;
+        }
         if (params?.threadId !== undefined && params.threadId !== threadId) return;
         // Fail closed: personal tool servers must never reach an agent.
         if (method === 'mcpServer/startupStatus/updated') { 
@@ -115,7 +121,7 @@ export const codex: Adapter = {
           const text = summary(item);
           if (!text) return;
           const failed = item.status === 'failed' || item.status === 'declined' || (item.exitCode ?? 0) !== 0;
-          o.onEvent({ type: 'tool', id: item.id, summary: text, state: !done ? 'started' : failed ? 'failed' : 'ok', output: done ? item.aggregatedOutput ?? undefined : undefined });
+          o.onEvent({ type: 'tool', id: item.id, summary: text, state: !done ? 'started' : failed ? 'failed' : 'ok', output: done ? item.aggregatedOutput ?? item.error?.message ?? item.result?.content?.map((x: Msg) => x.text ?? '').join('\n') : undefined });
         } else if (method === 'turn/completed') {
           turnId = '';
           if (latest && total) { o.onEvent({ type: 'usage', usage: minus(latest, total) }); total = latest; }
@@ -138,6 +144,13 @@ export const codex: Adapter = {
         }
         if (method === 'item/permissions/requestApproval') return { permissions: {}, scope: 'turn' };
         if (method === 'mcpServer/elicitation/request') {
+          const from = outside.find((s) => s.name === params.serverName)?.name;
+          if (from) {
+            // A server may also ask for typed input or open a page. Orvyn has no screen for that.
+            if (params.mode === 'url' || Object.keys(params.requestedSchema?.properties ?? {}).length) return { action: 'decline', content: null, _meta: null };
+            const { decision } = await put({ kind: 'outside', action: `${from}: ${params.message} ${JSON.stringify(params._meta?.tool_params ?? {}, null, 2)}`, cwd: o.cwd, reason: '' });
+            return { action: decision, content: decision === 'accept' ? {} : null, _meta: null };
+          }
           // Codex asks before every tool call. Only Orvyn's own server is trusted: it checks the role itself.
           const ours = o.mcp && params.serverName === 'orvyn';
           return { action: ours ? 'accept' : 'decline', content: ours ? {} : null, _meta: null };
@@ -149,9 +162,19 @@ export const codex: Adapter = {
     try {
       // Codex does not keep these with the thread, so both start and resume must send them.
       const { config: current } = await c.request('config/read', { includeLayers: false });
+      // Codex would mix these settings with yours, so your own server of the same name stays off and ours is left out.
+      outside = outside.filter((s) => {
+        const mine = Object.hasOwn(current.mcp_servers ?? {}, s.name);
+        if (mine) o.onEvent({ type: 'notice', text: `Working without the tool server ${s.name}: your own Codex settings have one with that name. Add it to Orvyn under another name.` });
+        return !mine;
+      });
       const config: Msg = cheap() ? { model_reasoning_effort: 'low' } : {};
       for (const name of Object.keys(current.mcp_servers ?? {})) config[`mcp_servers.${name}.enabled`] = false;
       if (o.mcp) { delete config['mcp_servers.orvyn.enabled']; config['mcp_servers.orvyn'] = { url: o.mcp.url, bearer_token_env_var: 'ORVYN_AGENT_TOKEN' }; }
+      for (const s of outside) config[`mcp_servers.${s.name}`] = {
+        ...(s.url ? { url: s.url, ...(s.key && { bearer_token_env_var: s.key }) } : { ...launch(s), ...(s.key && { env_vars: [s.key] }) }),
+        required: false, default_tools_approval_mode: 'prompt', // otherwise a tool that calls itself read-only may run without asking
+      };
       const settings = { cwd: o.cwd, model: o.model, approvalPolicy: 'untrusted', approvalsReviewer: 'user', sandbox: o.access === 'read' ? 'read-only' : 'workspace-write', developerInstructions: `${INSTRUCTIONS}\n\n${o.instructions}`, config };
       const { thread } = await c.request(o.resumeId ? 'thread/resume' : 'thread/start', o.resumeId ? { threadId: o.resumeId, ...settings } : settings);
       threadId = thread.id;

@@ -88,7 +88,7 @@ export function NewAgent({ role: first = 'worker', onDone }: { role?: string; on
   );
 }
 
-const KIND = { command: 'wants to run', files: 'wants to change', tool: 'wants to use' };
+const KIND = { command: 'wants to run', files: 'wants to change', tool: 'wants to use', outside: 'wants to use an outside tool' };
 
 export function ApprovalCard({ approval: p, agent }: { approval: Approval; agent?: Agent }) {
   const { busy, run, error } = useAction();
@@ -98,7 +98,7 @@ export function ApprovalCard({ approval: p, agent }: { approval: Approval; agent
       <p><strong>{agent?.name}</strong> {KIND[p.kind]}</p>
       <pre>{p.action}</pre>
       {p.reason && <p>Its reason: {p.reason}</p>}
-      <p className="muted">In <span className="code">{p.cwd}</span>{p.kind === 'command' && <>, but if you allow it, it can reach anything on your Mac that you can.{agent?.access === 'read' && ' Its role is read-only, but that does not hold for a command you allow.'}</>}</p>
+      <p className="muted">{p.kind === 'outside' ? <>The tool runs outside Orvyn and can do whatever its server can.{agent?.access === 'read' && ' Its role is read-only, but that does not hold for an outside tool you allow.'}</> : <>In <span className="code">{p.cwd}</span>{p.kind === 'command' && <>, but if you allow it, it can reach anything on your Mac that you can.{agent?.access === 'read' && ' Its role is read-only, but that does not hold for a command you allow.'}</>}</>}</p>
       {error}
       <div className="row"><button disabled={busy} onClick={() => decide(false)}>Decline</button><button className="needs" disabled={busy} onClick={() => decide(true)}>Allow once</button></div>
     </article>
