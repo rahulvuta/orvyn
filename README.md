@@ -132,6 +132,16 @@ A new agent gets the pieces that matter for its task with its first message, up 
 - **GitHub** shows your branch, open pull requests and their checks, under **Integrations** and in the **Integration queue**. It needs the `gh` tool, signed in with `gh auth login`, and only reads.
 - **Notifications** for approvals, blocked changes and landings are turned on under **Approvals** or **Integrations**. They work while Orvyn is open in a tab.
 
+## Token budgets
+
+Off unless you set one. Give an agent a budget when you start it or later, above its conversation in **Sessions**. Give a plan one before you approve it or while it runs; its agents, their reviewers and their own teams share it, but the manager that proposed it is not counted.
+
+A budget counts new input and output. Input read from the provider's cache is left out: it is most of what the totals show and costs a fraction.
+
+When it is used up, the turn is interrupted, the agent or the plan waits, and you choose under **Approvals**: add more, or stop. Until then nothing starts a turn for it, neither messages from other agents nor news from the merge line, which wait and are read when it goes on. Your own message is refused with the reason and stays in the field, because writing should not raise a limit unnoticed. Work that is finished when the budget runs out still counts as finished.
+
+It can go over. Usage is known after each step of the model, never during one, and some of it only when the turn ends.
+
 ## Integrations and outside tool servers
 
 **Integrations** lists what Orvyn connects to: Claude Code, Codex, GitHub, your repository, MCP servers and browser notifications. Gemini CLI is listed but not supported yet.
@@ -167,6 +177,7 @@ Orvyn reads the folder as it is on your disk, and picks up a change the next tim
 - If Orvyn closes while agents work, they show as disconnected and nothing runs again by itself. Send a message to continue the same conversation.
 - If Orvyn is killed or crashes, a command that is already running finishes first. Closing the terminal window or pressing Ctrl-C stops everything.
 - An agent that uses 200 tools in one turn is paused until you write to it.
+- There is no limit on tokens unless you set one. See [Token budgets](#token-budgets).
 - An agent that goes in circles is stopped, told what it repeats, and goes on. If it happens again in the same task, it is paused until you write to it. Circles are four identical failures, six reads of the same lines, or twenty identical answers of anything else, such as waiting for a server, with no edit and nothing new in between. An agent that runs something new each time is not noticed.
 - Stopping an agent is final. Its worktree and branch stay if it changed anything.
 - Task names are written by a small model of the provider that did the work, from what you asked in that conversation. Codex conversations keep their own name if they have one, to spare its limits. Without an answer the first words of your request are used.

@@ -60,6 +60,7 @@ export function openDb(file: string) {
   add('agents', 'role_version', 'INTEGER NOT NULL DEFAULT 1');
   add('agents', 'role_name', "TEXT NOT NULL DEFAULT 'Worker'");
   add('agents', 'access', "TEXT NOT NULL DEFAULT 'write'");
+  add('agents', 'budget', 'INTEGER');
   add('messages', 'sender', 'TEXT');
   add('messages', 'kind', 'TEXT');
   add('messages', 'reply_to', 'INTEGER');

@@ -161,6 +161,7 @@ export const codex: Adapter = {
           const { total: t, last } = params.tokenUsage;
           total ??= minus(usage(t), usage(last)); // a resumed thread already has history
           latest = usage(t);
+          o.onEvent({ type: 'spending', usage: minus(latest, total) });
         } else if (method === 'item/started' || method === 'item/completed') {
           const { item } = params;
           const done = method === 'item/completed';

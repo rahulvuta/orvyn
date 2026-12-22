@@ -36,6 +36,12 @@ export type Plan = Omit<PlanSpec, 'tasks'> & {
   /** `paused` is a running plan after Orvyn was closed: nothing new starts until you continue it. */
   state: 'proposed' | 'returned' | 'replaced' | 'running' | 'paused' | 'done' | 'canceled';
   tasks: PlanTask[];
+  /** How many tokens its agents may use together before it pauses. */
+  budget?: number | null;
+  /** Why it is paused, if that is a budget. */
+  held?: string;
+  /** Agents whose task went to another one. What they used still counts. */
+  former?: string[];
 };
 
 export const MAX_TASKS = 8;

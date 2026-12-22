@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Agent, Approval, Change, Link, LiveMessage, LogEvent, Project, Provider, Role, State, Status, Usage } from '../shared/types.ts';
+import { spent } from '../shared/budget.ts';
 import { headline } from '../shared/title.ts';
 import type { Adapter, AgentEvent, Ask, OpenOptions, Session } from './adapters/adapter.ts';
 import type { Plan } from '../shared/plan.ts';
@@ -17,7 +18,7 @@ export class UserError extends Error {}
 type Row = Record<string, any>;
 type Decision = { allow: boolean; note?: string };
 /** `cut` says why Orvyn interrupted it, and `nudge` what the agent hears so that it goes on by itself. */
-type Turn = { abort: AbortController; started: Promise<void>; begun: boolean; steps: number; loop: Loop; cut?: string; nudge?: string; byUser?: boolean };
+type Turn = { abort: AbortController; started: Promise<void>; begun: boolean; steps: number; spending?: Usage; loop: Loop; cut?: string; nudge?: string; byUser?: boolean };
 
 /** Who wrote a message. No sender means the user. */
 type From = { id: string; name: string; kind?: string; replyTo?: number; hops: number };
@@ -27,13 +28,19 @@ const MAX_HOPS = 6;
 /** How many tools an agent may use in one turn, so that one stuck in a loop cannot use up the plan unnoticed. */
 const MAX_STEPS = 200;
 
+/** The start of what an agent shows while it waits for more tokens. */
+const HELD = /^Reached (its|the plan's) budget/;
+
+/** Null means no limit. */
+export const asBudget = (v: unknown): number | null => { if (v === null || (Number.isSafeInteger(v) && (v as number) > 0)) return v as number | null; throw new UserError('Give the budget as a whole number of tokens.'); };
+
 const firstLine = (s: string) => s.trim().split('\n')[0].slice(0, 160);
 export const redact = (s: string) => s.replace(/\b(sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[\w-]{10,})/g, '[hidden key]');
 
 const toAgent = (r: Row): Agent => ({
   id: r.id, name: r.name, role: r.role_name, roleId: r.role, roleVersion: r.role_version, access: r.access, provider: r.provider, model: r.model, chosen: r.chosen, task: r.task, title: r.title || headline(r.task), status: r.status, activity: r.activity,
   branch: r.branch, base: r.base, worktree: r.worktree, x: r.x, y: r.y,
-  usage: r.input === null ? null : { input: r.input, cached: r.cached, output: r.output },
+  usage: r.input === null ? null : { input: r.input, cached: r.cached, output: r.output }, budget: r.budget,
 });
 const toApproval = (r: Row): Approval => ({ id: r.id, agentId: r.agent, kind: r.kind, action: r.action, cwd: r.cwd, reason: r.reason, state: r.state });
 const toChange = (r: Row): Omit<Change, 'impact'> => ({ id: r.id, agentId: r.agent, summary: r.summary, base: r.base, head: r.head, state: r.state, review: r.review, detail: r.detail, at: r.at });
@@ -46,6 +53,8 @@ export class Engine {
   plans: () => Plan[] = () => [];
   /** What a change is predicted to affect, in a few words. */
   impact: (change: number) => string = () => '';
+  /** Why an agent may not go on, if its plan has used up its tokens. */
+  planOver: (id: string) => string | undefined = () => undefined;
   /** What an agent's role adds when its session opens. */
   equip: (a: Agent) => Pick<OpenOptions, 'instructions' | 'mcp' | 'outside'> = () => ({ instructions: '' });
   /** Put in front of the messages of a turn. Empty when there is nothing new to say. */
@@ -111,6 +120,15 @@ export class Engine {
   /** True during its turn. */
   working(id: string) { return this.turns.has(id); }
 
+  /** Tokens it has used that count towards a budget, with what is known of a turn that still runs. */
+  spent(id: string) { return spent(this.agent(id).usage) + spent(this.turns.get(id)?.spending); }
+
+  /** Why it may not start a turn: a token budget is used up. */
+  over(id: string): string | undefined {
+    const { budget } = this.agent(id);
+    return budget !== null && this.spent(id) >= budget ? `Reached its budget of ${budget.toLocaleString('en-US')} tokens. Add more to let it go on.` : this.planOver(id);
+  }
+
   expects(id: string) { return this.expecting.has(id); }
 
   lastChange(agentId: string): Change | undefined {
@@ -152,7 +170,7 @@ export class Engine {
     return !!this.db.prepare('SELECT 1 FROM agents WHERE provider = ? AND session = ?').get(provider, session);
   }
 
-  async createAgent(o: { forkId?: string; provider: Provider; model: string; task: string; role?: Pick<Role, 'id' | 'version' | 'name' | 'access'>; message?: string; base?: string; near?: string; at?: { x: number; y: number }; /** Why Auto took this model. */ chosen?: string }) {
+  async createAgent(o: { forkId?: string; provider: Provider; model: string; task: string; role?: Pick<Role, 'id' | 'version' | 'name' | 'access'>; message?: string; base?: string; near?: string; at?: { x: number; y: number }; /** Why Auto took this model. */ chosen?: string; budget?: number | null }) {
     const project = this.project();
     if (!project) throw new UserError('Open a repository first.');
     if (!o.task.trim()) throw new UserError('Describe the task first.');
@@ -163,8 +181,8 @@ export class Engine {
     const { x, y } = o.at ?? this.freeSpot(o.near);
     const id = randomUUID();
     const name = `${o.provider === 'claude' ? 'Claude' : 'Codex'} ${count}`;
-    this.db.prepare("INSERT INTO agents (id, project, name, provider, model, task, status, activity, branch, base, x, y, role, role_version, role_name, access, fork_source, title, chosen) VALUES (?, ?, ?, ?, ?, ?, 'queued', 'Starting', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(id, project.path, name, o.provider, o.model, o.task.trim(), `orvyn/${o.provider}-${count}-${randomBytes(3).toString('hex')}`, base, x, y, role.id, role.version, role.name, role.access, o.forkId ?? null, headline(o.task), o.chosen ?? '');
+    this.db.prepare("INSERT INTO agents (id, project, name, provider, model, task, status, activity, branch, base, x, y, role, role_version, role_name, access, fork_source, title, chosen, budget) VALUES (?, ?, ?, ?, ?, ?, 'queued', 'Starting', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, project.path, name, o.provider, o.model, o.task.trim(), `orvyn/${o.provider}-${count}-${randomBytes(3).toString('hex')}`, base, x, y, role.id, role.version, role.name, role.access, o.forkId ?? null, headline(o.task), o.chosen ?? '', o.budget ?? null);
     this.log(id, 'task', { text: o.task.trim(), ...(!o.message && { typed: true }) });
     if (o.chosen) this.log(id, 'status', { to: 'queued', detail: `Auto: ${o.chosen}` });
     this.addMessage(id, o.message ?? o.task.trim(), o.message ? this.orvyn(id) : undefined);
@@ -180,14 +198,16 @@ export class Engine {
     for (let n = 0; ; n++) { const x = 40 + (n % 3) * 380, y = 40 + Math.floor(n / 3) * 200; if (free(x, y)) return { x, y }; }
   }
 
-  /** Delivered now if the agent is free, otherwise together with other waiting messages when its turn ends. */
+  /** Delivered now if the agent is free, otherwise together with other waiting messages when its turn ends. Refused without tokens left, so that you choose: writing never raises a budget by itself. */
   message(agentId: string, text: string) {
     const a = this.row(agentId);
     if (!text.trim()) throw new UserError('The message is empty.');
     if (a.status === 'canceled') throw new UserError('This agent was stopped. Start a new one.');
+    const over = this.over(agentId);
+    if (over) throw new UserError(`Not sent. ${over}`);
     this.nudged.delete(agentId);
     this.addMessage(agentId, text.trim());
-    if (!this.turns.has(agentId) && a.status !== 'queued') { this.move(agentId, 'queued', 'Starting'); this.pump(); }
+    this.wake(a);
   }
 
   /** A message from Orvyn itself. `bringIn` is merged into the worktree first, between turns, so the agent sees that code. Without `wake` it reads this whenever its next turn starts. */
@@ -196,7 +216,36 @@ export class Engine {
     if (a.status === 'canceled') throw new UserError('This agent was stopped, so it cannot fix the change.');
     if (bringIn) this.patch(agentId, { bring_in: bringIn });
     this.addMessage(agentId, text, this.orvyn(agentId), !wake);
-    if (wake && !this.turns.has(agentId) && a.status !== 'queued') { this.move(agentId, 'queued', 'Starting'); this.pump(); }
+    if (wake) this.wake(a);
+  }
+
+  /** Starts a turn for an agent that is not in one. Without tokens left `pump` makes it wait, and one that already does stays as it is. */
+  private wake(a: Row) {
+    if (this.turns.has(a.id) || a.status === 'queued' || (this.held(a) && this.over(a.id))) return;
+    this.move(a.id, 'queued', 'Starting');
+    this.pump();
+  }
+
+  private held(a: Row) { return a.status === 'waiting' && HELD.test(a.activity); }
+
+  /** Sets, changes or removes its token budget. One that waited for tokens goes on if it has some again. */
+  setBudget(agentId: string, budget: number | null) {
+    const { status } = this.row(agentId);
+    if (status === 'canceled') throw new UserError('This agent was stopped.');
+    this.log(agentId, 'status', { to: status, detail: budget === null ? 'You removed its token budget' : `You set its budget to ${budget.toLocaleString('en-US')} tokens` }, { budget });
+    this.check(agentId);
+    this.resume(agentId);
+  }
+
+  /** Interrupts its turn if there are no tokens left for it. */
+  check(agentId: string) {
+    const over = this.over(agentId);
+    if (over) this.cut(agentId, over);
+  }
+
+  /** Lets an agent go on that waited for tokens and nothing else. */
+  resume(agentId: string) {
+    if (this.held(this.row(agentId)) && !this.over(agentId)) this.tell(agentId, 'You were stopped because your token budget was used up. The user gave you more. Go on where you left off.');
   }
 
   /** Gives an idle agent its next task, on top of `base`. */
@@ -243,6 +292,7 @@ export class Engine {
     if (a.status === 'canceled') return;
     const turn = this.turns.get(agentId);
     turn?.abort.abort();
+    this.settleUsage(agentId);
     this.turns.delete(agentId);
     this.sessions.get(agentId)?.close();
     this.sessions.delete(agentId);
@@ -316,6 +366,8 @@ export class Engine {
   private pump() {
     const queued = this.db.prepare("SELECT id FROM agents WHERE status = 'queued'").all() as Row[];
     for (const { id } of queued) {
+      const over = this.over(id);
+      if (over) { this.move(id, 'waiting', over); continue; }
       const turn: Turn = { abort: new AbortController(), started: Promise.resolve(), begun: false, steps: 0, loop: new Loop() };
       this.turns.set(id, turn);
       this.move(id, 'running', 'Working');
@@ -357,6 +409,8 @@ export class Engine {
     }
     const context = a.session ? '' : await this.firstMessage(toAgent(a));
     if (signal.aborted) return;
+    const over = this.over(id); // others in its plan may have used the rest meanwhile
+    if (over) { this.turns.delete(id); return this.move(id, 'waiting', over); }
     let session = this.sessions.get(id);
     if (!session) {
       session = await this.connect(a);
@@ -392,7 +446,7 @@ export class Engine {
   /** Orvyn interrupts a turn, once. */
   private cut(id: string, why: string, nudge?: string) {
     const turn = this.turns.get(id), session = this.sessions.get(id);
-    if (!turn || !session || turn.cut) return;
+    if (!turn?.begun || !session || turn.cut) return;
     turn.cut = why; turn.nudge = nudge;
     session.interrupt().catch((err) => {
       if (this.turns.get(id) !== turn) return; // it ended by itself first
@@ -426,15 +480,18 @@ export class Engine {
         break;
       }
       case 'notice': this.log(id, 'status', { to: this.row(id).status, detail: e.text }); break;
+      case 'spending': { const turn = this.turns.get(id); if (turn) { turn.spending = e.usage; this.check(id); } break; }
       case 'usage': {
-        const { input, cached, output } = this.row(id);
-        const total: Usage = { input: (input ?? 0) + e.usage.input, cached: (cached ?? 0) + e.usage.cached, output: (output ?? 0) + e.usage.output };
-        this.log(id, 'usage', { ...e.usage }, total);
+        const turn = this.turns.get(id), known = turn?.spending;
+        if (turn) turn.spending = undefined;
+        // An interrupted turn may be reported short.
+        this.use(id, spent(known) > spent(e.usage) ? known! : e.usage);
         break;
       }
       case 'turn_ended': if (this.turns.has(id)) this.endTurn(id, e.outcome, e.error); break;
       case 'closed':
         this.sessions.delete(id);
+        this.settleUsage(id);
         if (!this.turns.delete(id)) break; // idle: the next message opens the session again
         this.expire(id);
         this.move(id, 'disconnected', `${e.reason} Send a message to continue where it left off.`);
@@ -442,14 +499,28 @@ export class Engine {
     }
   }
 
+  private use(id: string, usage: Usage) {
+    const { input, cached, output } = this.row(id);
+    this.log(id, 'usage', { ...usage }, { input: (input ?? 0) + usage.input, cached: (cached ?? 0) + usage.cached, output: (output ?? 0) + usage.output });
+  }
+
+  /** Keeps what a turn used if it ended without saying it. */
+  private settleUsage(id: string) {
+    const turn = this.turns.get(id), known = turn?.spending;
+    if (turn && known) { turn.spending = undefined; this.use(id, known); }
+  }
+
   private endTurn(id: string, outcome: 'completed' | 'interrupted' | 'failed', error?: string) {
     const { cut, nudge, byUser } = this.turns.get(id) ?? {};
+    this.settleUsage(id);
     this.turns.delete(id);
     this.expire(id);
     if (outcome === 'completed') this.move(id, 'completed');
     else if (outcome === 'interrupted') this.move(id, 'waiting', !byUser && cut || 'Interrupted. Send a message to continue.');
     else this.move(id, 'failed', error ?? 'The turn failed without an explanation.');
     if (outcome === 'interrupted' && nudge && !byUser) { this.nudged.add(id); this.addMessage(id, nudge, this.orvyn(id)); this.move(id, 'queued', 'Starting'); }
+    // It waits for tokens, unless you added some before the turn had ended.
+    else if (this.held(this.row(id))) this.resume(id);
     // After any other interrupt only the user's own message may start it again.
     else if (outcome !== 'failed' && this.db.prepare(`SELECT 1 FROM messages WHERE agent = ? AND delivered_at IS NULL AND NOT quiet ${outcome === 'interrupted' ? 'AND sender IS NULL' : ''}`).get(id)) this.move(id, 'queued', 'Starting');
     this.pump();
@@ -488,6 +559,7 @@ export class Engine {
     const live = this.db.prepare("SELECT DISTINCT a.id, a.status FROM agents a LEFT JOIN approvals p ON p.agent = a.id AND p.state = 'pending' WHERE a.status IN ('queued', 'running', 'waiting') OR p.id IS NOT NULL").all() as Row[];
     for (const { id, status } of live) {
       this.expire(id);
+      if (this.held(this.row(id))) continue; // it still waits for tokens
       if (canMove(status, 'disconnected')) this.move(id, 'disconnected', 'Orvyn was closed. Send a message to continue where it left off.');
     }
   }

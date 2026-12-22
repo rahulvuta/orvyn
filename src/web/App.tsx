@@ -50,7 +50,7 @@ export function label(a: Agent, approvals: Approval[]): Label {
     case 'waiting':
       return approvals.some((p) => p.agentId === a.id)
         ? { text: 'Needs you', tone: 'needs' }
-        : { text: a.activity.startsWith('Interrupted') ? 'Paused' : 'Waiting', tone: 'idle' };
+        : { text: /^(Interrupted|Reached)/.test(a.activity) ? 'Paused' : 'Waiting', tone: 'idle' };
     case 'completed':
       return { text: 'Done', tone: 'done' };
     case 'blocked':

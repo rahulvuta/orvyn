@@ -23,6 +23,7 @@ import { pausedByOrvyn, type ActivityPage, type Agent, type Approval, type State
 import { get, post } from './api.ts';
 import { LandCard } from './merge.tsx';
 import { Consequence, Diff, NAMES, useAction } from './panels.tsx';
+import { AgentBudgetReached } from './budget.tsx';
 import { needsYou } from './plans.tsx';
 import { Alerts } from './notify.tsx';
 import { ReviewCard } from './review.tsx';
@@ -125,7 +126,7 @@ export function Inbox({
       key: 'p' + p.id,
       group: 'Plans',
       kind: 'Plan',
-      title: p.state === 'proposed' ? 'Approve a plan' : p.state === 'paused' ? 'A plan is paused' : 'A plan is blocked',
+      title: p.state === 'proposed' ? 'Approve a plan' : p.state === 'paused' ? (p.held ? 'A plan used up its budget' : 'A plan is paused') : 'A plan is blocked',
       about: p.goal,
       agent: p.agentId,
       Icon: ListChecks,
@@ -183,6 +184,7 @@ export function Inbox({
         <>
           <p>{a.activity}</p>
           <p className="muted">{a.task}</p>
+          <AgentBudgetReached agent={a} />
           <div className="decide">
             <button className="primary" onClick={() => focus(a.id)}>
               Open conversation

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { query, type Options, type Query, type SDKControlGetUsageResponse, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import type { Limit, Limits, ProviderInfo } from '../../shared/types.ts';
+import type { Limit, Limits, ProviderInfo, Usage } from '../../shared/types.ts';
 import { launch, usable } from '../outside.ts';
 import { writesInside } from '../worktrees.ts';
 import { cheap, INSTRUCTIONS, offered, SMALL, type Adapter, type OpenOptions, type Session } from './adapter.ts';
@@ -149,6 +149,8 @@ export const claude: Adapter = {
         }
       };
       let reason = 'Claude Code stopped unexpectedly.';
+      let begun: { input_tokens: number; cache_read_input_tokens: number | null; cache_creation_input_tokens: number | null } | undefined;
+      let sum: Usage = { input: 0, cached: 0, output: 0 };
       try {
         for await (const m of q) {
           if (m.type === 'system' && m.subtype === 'init') {
@@ -161,7 +163,13 @@ export const claude: Adapter = {
             o.onEvent({ type: 'session', id: m.session_id });
           }
           else if (m.type === 'stream_event' && m.event.type === 'content_block_delta' && m.event.delta.type === 'text_delta') o.onEvent({ type: 'delta', text: m.event.delta.text });
-          else if (m.type === 'assistant') {
+          else if (m.type === 'stream_event' && m.event.type === 'message_start') begun = m.event.message.usage;
+          else if (m.type === 'stream_event' && m.event.type === 'message_delta') {
+            const u = m.event.usage, cached = u.cache_read_input_tokens ?? begun?.cache_read_input_tokens ?? 0;
+            sum = { input: sum.input + (u.input_tokens ?? begun?.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? begun?.cache_creation_input_tokens ?? 0) + cached, cached: sum.cached + cached, output: sum.output + u.output_tokens };
+            // After any other reason the turn is over anyway, and its exact usage comes next.
+            if (m.event.delta.stop_reason === 'tool_use') o.onEvent({ type: 'spending', usage: sum });
+          } else if (m.type === 'assistant') {
             for (const b of m.message.content) {
               if (b.type === 'text' && b.text.trim()) o.onEvent({ type: 'text', text: b.text });
               if (b.type === 'tool_use') {
@@ -179,6 +187,7 @@ export const claude: Adapter = {
           } else if (m.type === 'result') {
             if (waiting.size) void q.mcpServerStatus().then(missing, () => {});
             const u = m.usage;
+            sum = { input: 0, cached: 0, output: 0 };
             o.onEvent({ type: 'usage', usage: { input: u.input_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens, cached: u.cache_read_input_tokens, output: u.output_tokens } });
             const ok = m.subtype === 'success' && !m.is_error;
             // Claude reports a requested interrupt exactly like a failure, so remember who asked.

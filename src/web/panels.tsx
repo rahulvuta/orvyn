@@ -10,6 +10,8 @@ import type { Label } from './App.tsx';
 import { get, post } from './api.ts';
 import { ModelRules } from './auto.tsx';
 import { ContextTab } from './context.tsx';
+import { spent } from '../shared/budget.ts';
+import { AgentBudgetReached, Budget, BudgetField, budgetOf, stopForGood } from './budget.tsx';
 
 /** Runs an action once at a time and keeps its error next to the button that caused it. */
 export function useAction() {
@@ -123,6 +125,7 @@ export function NewAgent({ role: first = 'worker', onDone }: { role?: string; on
   const [provider, setProvider] = useState<Provider | 'auto'>('claude');
   const [model, setModel] = useState('');
   const [task, setTask] = useState('');
+  const [budget, setBudget] = useState('');
   const [roles, setRoles] = useState<Role[]>([]);
   const [roleId, setRoleId] = useState(first);
   const { busy, run, error } = useAction();
@@ -163,7 +166,7 @@ export function NewAgent({ role: first = 'worker', onDone }: { role?: string; on
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run(async () =>
-      onDone((await post<{ id: string }>('agents', { provider, model: chosen, task, role: roleId })).id),
+      onDone((await post<{ id: string }>('agents', { provider, model: chosen, task, role: roleId, budget: budgetOf(budget) })).id),
     );
   };
   return (
@@ -245,6 +248,7 @@ export function NewAgent({ role: first = 'worker', onDone }: { role?: string; on
         </label>
       )}
       {auto && <ModelRules providers={providers ?? []} only={provider === 'auto' ? undefined : provider} />}
+      <BudgetField text={budget} onChange={setBudget} />
       <p className="muted">
         {state?.target?.landed
           ? 'It starts from the landed code, in its own worktree.'
@@ -259,7 +263,7 @@ export function NewAgent({ role: first = 'worker', onDone }: { role?: string; on
       </p>
       {error}
       <div className="row actions">
-        <button className="primary" disabled={busy || !task.trim() || !chosen || !ready}>
+        <button className="primary" disabled={busy || !task.trim() || !chosen || !ready || budgetOf(budget) === undefined}>
           Start agent
         </button>
       </div>
@@ -509,7 +513,7 @@ function collapse(events: LogEvent[]) {
   const turnEnd =
     events.findLast(
       (e) =>
-        e.type === 'status' && (!['queued', 'running', 'waiting'].includes(e.data.to) || e.data.detail?.startsWith('Interrupted')),
+        e.type === 'status' && (!['queued', 'running', 'waiting'].includes(e.data.to) || /^(Interrupted|Reached)/.test(e.data.detail ?? '')),
     )?.id ?? 0;
   const open = (e: LogEvent): LogEvent => (e.id < turnEnd ? { ...e, data: { ...e.data, state: 'cut' } } : e);
   return events.flatMap((e) =>
@@ -572,6 +576,7 @@ export function Inspector({
               ? `${count(agent.usage.input)} tokens in (${count(agent.usage.cached)} from cache), ${count(agent.usage.output)} out`
               : 'No token usage reported yet'}
           </p>
+          {agent.status !== 'canceled' && <Budget path={`agents/${agent.id}`} budget={agent.budget} used={spent(agent.usage)} />}
           <div className="row">
             <button aria-pressed={tab === 'activity'} className="tab" onClick={() => setTab('activity')}>
               Activity
@@ -592,14 +597,7 @@ export function Inspector({
               <button
                 className="danger"
                 disabled={busy}
-                onClick={() => {
-                  if (
-                    confirm(
-                      `Stop ${agent.name} for good? Its changes are kept, but it can't be continued. If it leads a plan, that plan is canceled and its team stops too.`,
-                    )
-                  )
-                    void run(() => post(`agents/${agent.id}/stop`));
-                }}
+                onClick={() => run(() => stopForGood(agent))}
               >
                 Stop
               </button>
@@ -641,6 +639,7 @@ export function Inspector({
           {approvals.map((p) => (
             <ApprovalCard key={p.id} approval={p} agent={agent} />
           ))}
+          <AgentBudgetReached agent={agent} />
         </div>
       )}
       {error}

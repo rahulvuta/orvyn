@@ -7,6 +7,7 @@ export type AgentEvent =
   | { type: 'text'; text: string }
   | { type: 'tool'; id: string; summary: string; state: 'started' | 'ok' | 'failed'; output?: string }
   | { type: 'notice'; text: string } // for the user; the agent goes on
+  | { type: 'spending'; usage: Usage } // so far in this turn, when the provider says so before its end
   | { type: 'usage'; usage: Usage } // this turn only; input includes cached
   | { type: 'turn_ended'; outcome: 'completed' | 'interrupted' | 'failed'; error?: string }
   | { type: 'closed'; reason: string };

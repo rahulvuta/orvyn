@@ -251,6 +251,9 @@ p.foot { padding: 12px 14px; }
 .approval :is(.muted, small) { color: #565b63; } .approval .error { color: #b3261e; }
 .approval pre { background: #1618190f; padding: 11px 13px; border-radius: 10px; max-height: 320px; overflow: auto; font-size: 13px; }
 .approval .row { justify-content: flex-end; }
+.budget { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; } .budget button { min-height: 28px; padding: 3px 8px; color: var(--soft); } .budget button:first-child { margin-left: -8px; } .budget-edit { display: grid; gap: 7px; }
+.budget-field > summary { font-weight: 600; } .budget-field > summary small { margin-left: 6px; } .budget-field > :not(summary) { margin-top: 8px; } .budget-field > small { display: block; } small.error { color: var(--bad); }
+.budget-reached { flex-shrink: 0; }
 .approval button { background: #16181914; } .approval button:hover:not(:disabled) { background: #16181924; } .approval button.needs { background: var(--dark); color: var(--ink); } .approval button.needs:hover:not(:disabled) { background: #000; }
 
 /* --- pages --- */

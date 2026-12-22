@@ -7,7 +7,7 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, join } from 'node:path';
 import type { LiveMessage, Provider, ProviderInfo } from '../shared/types.ts';
 import type { Adapter } from './adapters/adapter.ts';
-import { UserError, type Engine } from './engine.ts';
+import { asBudget, UserError, type Engine } from './engine.ts';
 import type { Guests } from './guests.ts';
 import type { Team } from './team.ts';
 
@@ -126,11 +126,12 @@ export function createServer(o: { engine: Engine; adapters: Record<Provider, Ada
         if (typeof model !== 'string' || !info.models.some((m) => m.id === model)) throw new UserError('Choose a model from the list.');
         const forkId = b.forkId === undefined ? undefined : text(b.forkId, 'Session');
         if (forkId !== undefined) await lookup(to, text(b.project,'Project'), forkId);
-        return { id: await engine.createAgent({ forkId, provider: to, model, task: text(b.task, 'Task'), role, chosen: pick?.reason }) };
+        return { id: await engine.createAgent({ forkId, provider: to, model, task: text(b.task, 'Task'), role, chosen: pick?.reason, budget: asBudget(b.budget ?? null) }) };
       }
       if (area === 'agents' && action === 'message') return engine.message(id, text(b.text, 'Message')), {};
       if (area === 'agents' && action === 'submit') return engine.submitChange(id, text(b.summary, 'Summary'));
       if (area === 'agents' && action === 'interrupt') return await engine.interrupt(id), {};
+      if (area === 'agents' && action === 'budget') return engine.setBudget(id, asBudget(b.budget)), {};
       if (area === 'agents' && action === 'stop') return engine.stop(id), {};
       if (area === 'agents' && action === 'position') return engine.place(id, number(b.x, 'x'), number(b.y, 'y')), {};
       if (area === 'approvals' && id && !action) {

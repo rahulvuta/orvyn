@@ -1,7 +1,8 @@
 import type { Status } from '../shared/types.ts';
 
 const next: Record<Status, Status[]> = {
-  queued: ['running', 'failed', 'canceled', 'disconnected'],
+  // Waiting: a token budget is used up.
+  queued: ['running', 'waiting', 'failed', 'canceled', 'disconnected'],
   running: ['waiting', 'completed', 'failed', 'canceled', 'disconnected'],
   // Waiting again: an interrupt turns an open request into waiting for your next message.
   waiting: ['queued', 'running', 'waiting', 'completed', 'failed', 'canceled', 'disconnected'],

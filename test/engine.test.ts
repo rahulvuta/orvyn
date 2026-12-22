@@ -35,7 +35,7 @@ test('status changes follow the table exactly', () => {
   const all: Status[] = ['queued', 'running', 'waiting', 'completed', 'failed', 'canceled', 'disconnected', 'blocked'];
   const allowed = all.flatMap((a) => all.filter((b) => canMove(a, b)).map((b) => `${a}>${b}`));
   assert.deepEqual(allowed, [
-    'queued>running', 'queued>failed', 'queued>canceled', 'queued>disconnected',
+    'queued>running', 'queued>waiting', 'queued>failed', 'queued>canceled', 'queued>disconnected',
     'running>waiting', 'running>completed', 'running>failed', 'running>canceled', 'running>disconnected',
     'waiting>queued', 'waiting>running', 'waiting>waiting', 'waiting>completed', 'waiting>failed', 'waiting>canceled', 'waiting>disconnected',
     'completed>queued', 'completed>waiting', 'completed>canceled', 'completed>blocked', 'failed>queued', 'failed>canceled', 'disconnected>queued', 'disconnected>canceled',

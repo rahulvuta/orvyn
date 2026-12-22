@@ -5,7 +5,8 @@ import type { Agent, Link, Provider, Role } from '../shared/types.ts';
 import type { Label } from './App.tsx';
 import { get, post } from './api.ts';
 import { Anchors, arrow } from './links.tsx';
-import { NAMES, useAction } from './panels.tsx';
+import { Budget, BudgetField, budgetOf, BudgetReached, usePlanUse } from './budget.tsx';
+import { count, NAMES, useAction } from './panels.tsx';
 
 export const isOpen = (p: Plan) => ['proposed', 'returned', 'running', 'paused'].includes(p.state);
 
@@ -85,20 +86,28 @@ function Running({ plan, agents, onAgent, onCopy }: { onCopy(id: number): void; 
   const tag = planLabel(plan);
   const lead = agents.find((a) => a.id === plan.agentId);
   const left = plan.tasks.filter((t) => t.state !== 'done').length;
+  const budget = plan.budget ?? null, used = usePlanUse(plan.id, budget, agents);
+  const live = plan.state === 'running' || plan.state === 'paused';
+  const cancel = () => { if (confirm(`Cancel this plan? The agents of ${left} unfinished ${left === 1 ? 'task' : 'tasks'} are stopped for good. Finished work is kept.`)) void act('cancel'); };
   return (
     <section className="scroll">
       <h2>Plan <span className="status" data-tone={tag.tone}>{tag.text}</span></h2>
       <p>{plan.goal}</p>
       <p className="muted">{lead ? <>Proposed by {lead.name}, which hears how it goes. </> : 'You wrote it. '}{plan.state === 'canceled' && 'Finished tasks were kept.'}</p>
-      {plan.state === 'paused' && <div className="row"><button className="needs" disabled={busy} onClick={() => act('continue')}>Continue the plan</button></div>}
+      {plan.state === 'paused' && !plan.held && <div className="row"><button className="needs" disabled={busy} onClick={() => act('continue')}>Continue the plan</button></div>}
+      {live && plan.held && (budget !== null && used >= budget
+        ? <BudgetReached path={`plans/${plan.id}`} budget={budget} used={used} who="This plan"><button disabled={busy} onClick={cancel}>Cancel the plan</button></BudgetReached>
+        : <p className="warn">{plan.held}</p>)}
+      {live && <Budget path={`plans/${plan.id}`} budget={budget} used={used} />}
       {error}
       <ul className="roles">
         {plan.tasks.map((t) => {
           const agent = agents.find((a) => a.id === t.agentId);
+          const state = plan.held && t.state === 'running' ? planLabel(plan) : TASK[t.state];
           const other: Provider = agent?.provider === 'claude' ? 'codex' : 'claude';
           return (
             <li key={t.id}>
-              <p><strong>{t.title}</strong> <span className="status" data-tone={TASK[t.state].tone}>{TASK[t.state].text}</span></p>
+              <p><strong>{t.title}</strong> <span className="status" data-tone={state.tone}>{state.text}</span></p>
               <p className="muted">{t.role}{agent && `, ${agent.name}`}{t.dependsOn.length > 0 && `, after ${after(t, plan.tasks)}`}</p>
               {(t.detail || t.result) && <p className="role-text">{t.detail || t.result}</p>}
               <div className="row">
@@ -112,7 +121,7 @@ function Running({ plan, agents, onAgent, onCopy }: { onCopy(id: number): void; 
           );
         })}
       </ul>
-      <div className="row"><button onClick={() => onCopy(plan.id)}>Use as template</button>{(plan.state === 'running' || plan.state === 'paused') && <button className="danger" disabled={busy} onClick={() => { if (confirm(`Cancel this plan? The agents of ${left} unfinished ${left === 1 ? 'task' : 'tasks'} are stopped for good. Finished work is kept.`)) void act('cancel'); }}>Cancel plan</button>}</div>
+      <div className="row"><button onClick={() => onCopy(plan.id)}>Use as template</button>{live && <button className="danger" disabled={busy} onClick={cancel}>Cancel plan</button>}</div>
     </section>
   );
 }
@@ -126,6 +135,7 @@ function Editor({ template,plan, agents, onSaved }: { template?:Plan; plan: Plan
   const [d, setD] = useState<PlanSpec>(plan ?? template ?? { goal: '', risks: [], tasks: [blank('task-1')] });
   const [roles, setRoles] = useState<Role[] | null>(null);
   const [text, setText] = useState('');
+  const [budget, setBudget] = useState(() => { const b = (plan ?? template)?.budget; return b ? count(b) : ''; });
   const { busy, run, error } = useAction();
   const loading = useAction();
   useEffect(() => { void loading.run(async () => setRoles((await get<{ roles: Role[] }>('roles')).roles)); }, []);
@@ -138,7 +148,7 @@ function Editor({ template,plan, agents, onSaved }: { template?:Plan; plan: Plan
   const lead = agents.find((a) => a.id === plan?.agentId);
   const add = () => setD((old) => { let n = old.tasks.length + 1; while (old.tasks.some((t) => t.id === `task-${n}`)) n++; return { ...old, tasks: [...old.tasks, blank(`task-${n}`)] }; });
   const drop = (id: string) => setD((old) => ({ ...old, tasks: old.tasks.filter((t) => t.id !== id).map((t) => ({ ...t, dependsOn: t.dependsOn.filter((x) => x !== id) })) }));
-  const save = async () => (await post<Plan>(plan ? `plans/${plan.id}` : 'plans', spec)).id;
+  const save = async () => (await post<Plan>(plan ? `plans/${plan.id}` : 'plans', { ...spec, budget: budgetOf(budget) })).id;
   return (
     <section className="scroll">
       <h2>{plan ? 'Review the plan' : 'Write a plan'}</h2>
@@ -169,10 +179,11 @@ function Editor({ template,plan, agents, onSaved }: { template?:Plan; plan: Plan
       <label>Risks<textarea rows={Math.max(2, d.risks.length)} value={d.risks.join('\n')} onChange={(e) => setD({ ...d, risks: lines(e.target.value) })} placeholder="One per line" /></label>
       {overlaps(spec.tasks).map((o) => <p key={o.a + o.b} className="warn">{o.a} and {o.b} run at the same time and both name {o.files.join(', ')}. The second to land may be blocked. Let one start after the other to avoid that.</p>)}
       {wrong.length > 0 && <ul className="wrong">{wrong.map((p) => <li key={p}>{p}</li>)}</ul>}
+      <BudgetField plan text={budget} onChange={setBudget} />
       {loading.error}{error}
       <div className="row">
-        <button className="needs" disabled={busy || !roles || wrong.length > 0} onClick={() => run(async () => { const id = plan?.id ?? await save(); await post(`plans/${id}/approve`, spec); onSaved(id); })}>Approve and start</button>
-        <button disabled={busy || !roles || wrong.length > 0} onClick={() => run(async () => onSaved(await save()))}>Save</button>
+        <button className="needs" disabled={busy || !roles || wrong.length > 0 || budgetOf(budget) === undefined} onClick={() => run(async () => { const id = plan?.id ?? await save(); await post(`plans/${id}/approve`, { ...spec, budget: budgetOf(budget) }); onSaved(id); })}>Approve and start</button>
+        <button disabled={busy || !roles || wrong.length > 0 || budgetOf(budget) === undefined} onClick={() => run(async () => onSaved(await save()))}>Save</button>
         {plan && <button className="danger" disabled={busy} onClick={() => run(() => post(`plans/${plan.id}/cancel`))}>Discard</button>}
       </div>
       {lead && lead.status !== 'canceled' && plan?.state === 'proposed' && <form className="submit" onSubmit={(e) => { e.preventDefault(); void run(() => post(`plans/${plan.id}/return`, { text })); }}>

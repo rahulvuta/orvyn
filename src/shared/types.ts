@@ -50,12 +50,14 @@ export type Agent = {
   worktree: string | null;
   /** Null until the provider reports usage. */
   usage: Usage | null;
+  /** How many tokens it may use before it waits for you, counted by `spent`. Null means no limit. */
+  budget: number | null;
   x: number;
   y: number;
 };
 
 /** Orvyn paused it, not the user, and only the user can let it go on. */
-export const pausedByOrvyn = (a: Agent) => a.status === 'waiting' && a.activity.startsWith('Interrupted after');
+export const pausedByOrvyn = (a: Agent) => a.status === 'waiting' && /^(Interrupted after|Reached its budget)/.test(a.activity);
 
 export type Approval = {
   id: string;

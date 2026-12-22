@@ -5,7 +5,7 @@ import type { Agent, Provider } from '../shared/types.ts';
 import type { Adapter } from './adapters/adapter.ts';
 import type { Auto } from './auto.ts';
 import { asData } from './data.ts';
-import { UserError, type Engine } from './engine.ts';
+import { asBudget, UserError, type Engine } from './engine.ts';
 import type { Route } from './http.ts';
 import { tool, type Tool } from './mcp.ts';
 import type { Roles } from './roles.ts';
@@ -46,6 +46,10 @@ export class Plans {
     // Nothing continues by itself after a restart.
     for (const p of this.running()) this.save({ ...p, state: 'paused' });
     o.engine.plans = () => this.list();
+    o.engine.planOver = (id) => {
+      const plan = this.list().find((p) => p.budget && (p.state === 'running' || p.state === 'paused') && this.over(p) && this.members(p).has(id));
+      return plan && `Reached the plan's budget of ${plan.budget!.toLocaleString('en-US')} tokens. Add more to the plan to let it go on.`;
+    };
     // The engine ends every session when another repository opens.
     const before = o.engine.onProject;
     o.engine.onProject = () => { before(); const here = this.list(); for (const p of this.running()) if (!here.some((h) => h.id === p.id)) this.save({ ...p, state: 'paused' }); };
@@ -112,6 +116,49 @@ export class Plans {
     return plan && (plan.state === 'proposed' ? 'Waiting for you to approve its plan' : 'Waiting for its team');
   }
 
+  // --- its token budget ---
+
+  /** Everyone whose tokens count: the agents of its tasks, their reviewers and their own teams. Not the agent that proposed it. */
+  private members(plan: Plan, found = new Set<string>()) {
+    for (const id of [...plan.tasks.map((t) => t.agentId), ...plan.former ?? []]) if (id && !found.has(id)) {
+      found.add(id);
+      for (const r of this.reviewersOf(id)) found.add(r);
+      for (const p of this.list()) if (p.agentId === id) this.members(p, found);
+    }
+    return found;
+  }
+
+  private used(plan: Plan) { return [...this.members(plan)].reduce((sum, id) => sum + this.engine.spent(id), 0); }
+
+  private over(plan: Plan) { return plan.budget && this.used(plan) >= plan.budget ? `Reached its budget of ${plan.budget.toLocaleString('en-US')} tokens` : undefined; }
+
+  /** Why it may not run: its own budget, or that of the plan its lead works for. */
+  private stopped(plan: Plan) { return this.over(plan) ?? (plan.agentId ? this.engine.planOver(plan.agentId) : undefined); }
+
+  /** Pauses it and the plans below it, and interrupts everyone in it. */
+  private hold(plan: Plan, held: string) {
+    this.save({ ...plan, state: 'paused', held });
+    for (const id of this.members(plan)) {
+      for (const p of this.list()) if (p.agentId === id && p.state === 'running') this.hold(p, held);
+      this.engine.check(id);
+    }
+  }
+
+  /** Runs a paused plan again, and what was held with it. */
+  private go(plan: Plan) {
+    if (this.stopped(plan)) return;
+    this.save({ ...plan, state: 'running', held: undefined });
+    for (const t of plan.tasks) if (active(t)) {
+      if (!t.agentId) this.set(plan.id, t.id, { state: 'planned', detail: '' });
+      else if (this.engine.agent(t.agentId).status === 'disconnected') this.engine.tell(t.agentId, 'Orvyn was closed while you worked. Look at what you already have, and finish the task.');
+    }
+    for (const id of this.members(plan)) {
+      this.engine.resume(id);
+      for (const p of this.list()) if (p.agentId === id && p.state === 'paused' && p.held) this.go(p);
+    }
+    this.tick(plan.id);
+  }
+
   // --- proposing ---
 
   private check(input: unknown): PlanSpec {
@@ -122,11 +169,13 @@ export class Plans {
     return read.data;
   }
 
-  private propose(input: unknown, agentId: string | null, id?: number): Plan {
+  /** Only the user sets a `budget`. A new proposal keeps the one of the plan it replaces. */
+  private propose(input: unknown, agentId: string | null, id?: number, budget?: number | null): Plan {
     const read = this.check(input);
     const plan: Plan = { ...read, id: id ?? 0, agentId, state: 'proposed', tasks: this.arrange(read, agentId, id).map((t) => ({ ...t, state: 'planned', detail: '', agentId: null, roleVersion: 0, result: '', retried: false })) };
     const old = agentId ? this.list().filter((p) => p.agentId === agentId && p.id !== id && ['proposed', 'returned'].includes(p.state)) : [];
     for (const p of old) this.save({ ...p, state: 'replaced' });
+    plan.budget = budget === undefined ? old.at(-1)?.budget : budget;
     if (!id) plan.id = Number(this.db.prepare('INSERT INTO plans (project, data) VALUES (?, ?)').run(this.engine.project()!.path, '{}').lastInsertRowid);
     this.save(plan);
     return plan;
@@ -171,8 +220,10 @@ export class Plans {
   /** Starts every task whose dependencies are done, and closes the plan when all are. */
   private tick(id: number) {
     const plan = this.get(id);
-    if (plan.state !== 'running') return;
+    // One that used up its budget with its last task is done, not paused.
+    if (plan.state !== 'running' && !plan.held) return;
     if (plan.tasks.every((t) => t.state === 'done')) return this.close(plan);
+    if (plan.held) return;
     for (const t of plan.tasks) if (t.state === 'planned' && t.dependsOn.every((d) => plan.tasks.find((x) => x.id === d)!.state === 'done')) void this.start(id, t.id);
   }
 
@@ -232,6 +283,7 @@ export class Plans {
 
   /** Reacts to what a task's agent is doing now. */
   private async follow(agentId: string) {
+    for (const p of this.list()) if (p.state === 'running') { const why = this.over(p); if (why) this.hold(p, why); }
     const agent = this.engine.agent(agentId);
     if (agent.status === 'canceled') { const led = this.ledBy(agentId); if (led) this.cancel(led); }
     const found = this.taskOf(agentId);
@@ -284,7 +336,7 @@ export class Plans {
   }
 
   private close(plan: Plan) {
-    this.save({ ...plan, state: 'done' });
+    this.save({ ...plan, state: 'done', held: undefined });
     if (!plan.agentId || this.engine.agent(plan.agentId).status === 'canceled') return;
     const lead = plan.agentId;
     void target(this.engine.project()!.path).then(({ commit }) => this.engine.tell(lead,
@@ -316,15 +368,18 @@ export class Plans {
   // --- what the user can do ---
 
   routes: Route = async (method, [area, id, action, taskId], body) => {
+    if (area === 'plans' && method === 'GET' && action === 'used') return { used: this.used(this.get(Number(id))) };
     if (area !== 'plans' || method !== 'POST') return;
     if (!this.engine.project()) throw new UserError('Open a repository first.');
-    if (!id) return this.propose(body, null);
+    const budget = body.budget === undefined ? undefined : asBudget(body.budget);
+    if (!id) return this.propose(body, null, undefined, budget);
     const plan = this.get(Number(id));
+    const edited = () => this.propose(body, plan.agentId, plan.id, budget === undefined ? plan.budget : budget);
     const proposed = () => { if (!['proposed', 'returned'].includes(plan.state)) throw new UserError('This plan was already approved or canceled.'); };
     switch (action) {
-      case undefined: proposed(); return this.propose(body, plan.agentId, plan.id);
+      case undefined: proposed(); return edited();
       // What is approved is what the user saw, so it comes along and is saved first.
-      case 'approve': proposed(); this.approve(this.propose(body, plan.agentId, plan.id)); return {};
+      case 'approve': proposed(); this.approve(edited()); return {};
       case 'return': {
         proposed();
         if (!plan.agentId) throw new UserError('You wrote this plan, so change it here.');
@@ -336,12 +391,19 @@ export class Plans {
       case 'cancel': this.cancel(plan.state === 'returned' ? { ...plan, state: 'proposed' } : plan); return {};
       case 'continue': {
         if (plan.state !== 'paused') throw new UserError('This plan is not paused.');
-        this.save({ ...plan, state: 'running' });
-        for (const t of plan.tasks) if (active(t)) {
-          if (!t.agentId) this.set(plan.id, t.id, { state: 'planned', detail: '' });
-          else if (this.engine.agent(t.agentId).status === 'disconnected') this.engine.tell(t.agentId, 'Orvyn was closed while you worked. Look at what you already have, and finish the task.');
-        }
-        this.tick(plan.id);
+        const why = this.stopped(plan);
+        if (why) throw new UserError(`${why.split('.')[0]}. Add more tokens first.`);
+        this.go(plan);
+        return {};
+      }
+      case 'budget': {
+        if (budget === undefined) throw new UserError('Say how many tokens.');
+        if (!OPEN.includes(plan.state) && plan.state !== 'returned') throw new UserError('This plan has ended.');
+        const next = { ...plan, budget };
+        this.save(next);
+        const why = this.stopped(next);
+        if (why && next.state === 'running') this.hold(next, why);
+        else if (!why && next.held) this.go(next);
         return {};
       }
       case 'done': case 'reassign': {
@@ -350,6 +412,7 @@ export class Plans {
         if (action === 'done') { this.done(plan.id, task.id, 'The user marked it as done.'); return {}; }
         if (body.provider !== 'claude' && body.provider !== 'codex') throw new UserError('Choose Claude or Codex.');
         const old = task.agentId;
+        if (old) this.save({ ...plan, former: [...plan.former ?? [], old] });
         this.set(plan.id, task.id, { agentId: null, retried: false });
         if (old) this.dismiss(old);
         void this.start(plan.id, task.id, body.provider);
