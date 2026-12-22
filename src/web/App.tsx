@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Agent, Approval } from '../shared/types.ts';
 import { ActivityPanel } from './activity.tsx';
 import { post, useOrvyn } from './api.ts';
+import { GitHubPanel } from './github.tsx';
 import { GraphView } from './graph.tsx';
 import type { Marks } from './impact.tsx';
 import { ChangePanel, LandCard, MergeLine } from './merge.tsx';
@@ -44,7 +45,7 @@ function Card({ data: { agent, label, team } }: NodeProps<AgentNode>) {
 }
 const nodeTypes = { agent: Card, planned: PlannedCard };
 
-type Panel = { show: 'agent'; id: string } | { show: 'change'; id: number } | { show: 'plan'; id: number | null } | { show: 'new'; role?: string } | { show: 'inbox' | 'project' | 'roles' | 'plans' | 'activity' } | null;
+type Panel = { show: 'agent'; id: string } | { show: 'change'; id: number } | { show: 'plan'; id: number | null } | { show: 'new'; role?: string } | { show: 'inbox' | 'project' | 'roles' | 'plans' | 'activity' | 'github' } | null;
 
 function Workspace() {
   const { state, live, typing, problem, reload } = useOrvyn();
@@ -128,6 +129,7 @@ function Workspace() {
         <span className="grow" />
         {state.project && <button className="quiet" onClick={() => setPanel({ show: 'plans' })}>Plans</button>}
         {state.project && <button className="quiet" onClick={() => setPanel({ show: 'activity' })}>Activity</button>}
+        {state.project && <button className="quiet" onClick={() => setPanel({ show: 'github' })}>GitHub</button>}
         {state.project && <button className="quiet" onClick={() => setPanel({ show: 'roles' })}>Roles</button>}
         {state.project && <button className="quiet" aria-pressed={view === 'graph'} onClick={() => { setView(view === 'graph' ? 'agents' : 'graph'); setPanel(null); }}>Graph</button>}
         {state.project && <button className="primary" onClick={() => setPanel({ show: 'new' })}>Add agent</button>}
@@ -160,6 +162,7 @@ function Workspace() {
               {!needs && <p className="muted">Nothing is waiting for you.</p>}
             </section>}
             {show.show === 'roles' && <RolesPanel />}
+            {show.show === 'github' && <GitHubPanel />}
             {show.show === 'activity' && <ActivityPanel agents={agents} latest={live.at(-1)?.id ?? 0} onAgent={(id) => setPanel({ show: 'agent', id })} onChange={(id) => { const known = state.changes.some((c) => c.id === id); if (known) setPanel({ show: 'change', id }); return known; }} />}
             {(show.show === 'plans' || (show.show === 'plan' && show.id !== null && !plan)) && <PlanList plans={plans} agents={agents} onOpen={(id) => setPanel({ show: 'plan', id })} onAsk={() => setPanel({ show: 'new', role: 'project-manager' })} />}
             {show.show === 'plan' && (show.id === null || plan) && <PlanPanel key={show.id} plan={plan ?? null} agents={agents} onAgent={(id) => setPanel({ show: 'agent', id })} onSaved={(id) => setPanel({ show: 'plan', id })} />}

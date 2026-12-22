@@ -10,6 +10,7 @@ import { codex } from './adapters/codex.ts';
 import { contextRoutes, giveContext } from './context.ts';
 import { openDb } from './db.ts';
 import { Engine } from './engine.ts';
+import { githubRoutes } from './github.ts';
 import { Graph } from './graph.ts';
 import { graphTools } from './graph-tools.ts';
 import { createServer } from './http.ts';
@@ -37,7 +38,7 @@ const graph = new Graph({ engine, file: join(home, 'graph.db') });
 giveContext({ engine, graph, db });
 const impacts = new Impacts({ engine, db, queue });
 const team = createTeam({ engine, db, adapters, url: `http://127.0.0.1:${port}/mcp`, tools: graphTools({ graph, db }) });
-const server = createServer({ engine, adapters, key, port: () => port, web: join(import.meta.dirname, '../../dist/web'), routes: [queue.routes, impacts.routes, graph.routes, contextRoutes(db), activityRoutes({ engine, db }), ...team.routes], team });
+const server = createServer({ engine, adapters, key, port: () => port, web: join(import.meta.dirname, '../../dist/web'), routes: [queue.routes, impacts.routes, graph.routes, contextRoutes(db), activityRoutes({ engine, db }), githubRoutes({ engine }), ...team.routes], team });
 
 const quit = async () => { engine.close(); await Promise.all([graph.close(), impacts.close(), queue.close()]); lock.close(); process.exit(0); };
 process.on('SIGINT', quit);

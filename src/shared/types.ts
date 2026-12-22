@@ -129,6 +129,14 @@ export const ACTIVITY_TYPES = {
 /** One page of the activity log. `tasks` comes with the first page only; its ids are those of the events that started them. */
 export type ActivityPage = { events: LogEvent[]; more: boolean; tasks: { id: number; agentId: string; title: string }[] };
 
+export type PullRequest = { number: number; title: string; branch: string; /** It comes from the branch you are on. */ mine: boolean; draft: boolean; checks: { name: string; result: 'passed' | 'failed' | 'pending' }[] };
+
+/** What GitHub said at one moment, or why it could not be asked. The counts are null when both sides have commits the other lacks and nobody can count them. */
+export type GitHub = { problem: string } | {
+  problem: null; repo: string; at: number; pulls: PullRequest[]; more: boolean;
+  branch: { name: string; remote: string; published: boolean; ahead: number | null; behind: number | null } | null;
+};
+
 /** Something that really happened between two agents, read from the event log. */
 export type Link = { from: string; to: string; kind: 'message' | 'review' };
 
