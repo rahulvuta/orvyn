@@ -33,6 +33,18 @@ export type Approval = {
   state: 'pending' | 'allowed' | 'declined' | 'expired';
 };
 
+/** Committed work an agent handed in. The merge queue owns `state`; review owns `review`. */
+export type Change = {
+  id: number;
+  agentId: string;
+  summary: string;
+  base: string;
+  head: string;
+  state: 'submitted' | 'validating' | 'awaiting' | 'blocked' | 'landed' | 'canceled' | 'replaced';
+  /** The queue only takes a change whose review is `none` or `approved`. */
+  review: 'none' | 'pending' | 'approved' | 'changes_requested';
+};
+
 export type Project = { path: string; name: string; setupCommand: string };
 
 export type ProviderInfo = {
@@ -43,11 +55,11 @@ export type ProviderInfo = {
   problem: string | null;
 };
 
-export type LogEvent = { id: number; agentId: string; type: 'status' | 'user' | 'text' | 'tool' | 'usage' | 'approval'; at: number; data: Record<string, any> };
+export type LogEvent = { id: number; agentId: string; type: 'status' | 'user' | 'text' | 'tool' | 'usage' | 'approval' | 'change'; at: number; data: Record<string, any> };
 
-export type State = { project: Project | null; dirty: boolean; agents: Agent[]; approvals: Approval[]; lastEvent: number };
+export type State = { project: Project | null; dirty: boolean; agents: Agent[]; approvals: Approval[]; changes: Change[]; lastEvent: number };
 
 /** What the live stream carries. `delta` is unsaved partial text; the finished text follows as a saved event. */
 export type LiveMessage =
-  | { kind: 'event'; event: LogEvent; agent: Agent; approval?: Approval }
+  | { kind: 'event'; event: LogEvent; agent: Agent; approval?: Approval; change?: Change }
   | { kind: 'delta'; agentId: string; text: string };

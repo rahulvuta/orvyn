@@ -175,6 +175,24 @@ test('stopping keeps a worktree with changes and removes an empty one', async ()
   assert.equal(git(t.repo, 'branch', '--list', 'orvyn/*').trim().split('\n').length, 1);
 });
 
+test('submitting commits the work; submitting again replaces it', async () => {
+  const t = await setup();
+  const id = await t.create();
+  await t.sent(t.claude);
+  await assert.rejects(t.engine.submitChange(id, 'empty'), /nothing to submit/);
+  const { worktree, base } = await t.agent(id);
+  writeFileSync(join(worktree!, 'new.txt'), 'one\n');
+  const first = await t.engine.submitChange(id, 'Add new.txt');
+  assert.deepEqual([first.base, first.state, first.review], [base, 'submitted', 'none']);
+  assert.equal(git(worktree!, 'show', `${first.head}:new.txt`), 'one\n');
+  await assert.rejects(t.engine.submitChange(id, 'again'), /already submitted/);
+  writeFileSync(join(worktree!, 'new.txt'), 'two\n');
+  const second = await t.engine.submitChange(id, 'Fix new.txt');
+  assert.equal(t.engine.change(first.id).state, 'replaced');
+  assert.deepEqual((await t.engine.state()).changes, [second]);
+  assert.equal(git(t.repo, 'status', '--porcelain'), '');
+});
+
 test('only the allowed number of agents run at once', async () => {
   const t = await setup({ maxRunning: 1 });
   const [x, y] = [await t.create(), await t.create()];

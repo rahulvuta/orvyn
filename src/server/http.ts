@@ -25,11 +25,14 @@ async function readJson(req: IncomingMessage): Promise<Record<string, any>> {
 const text = (v: unknown, name: string) => { if (typeof v !== 'string') throw new UserError(`${name} must be text.`); return v; };
 const number = (v: unknown, name: string) => { if (typeof v !== 'number' || !Number.isFinite(v)) throw new UserError(`${name} must be a number.`); return v; };
 
+/** A feature's own API. Return undefined when the path is not yours. */
+export type Route = (method: string, path: string[], body: Record<string, any>) => Promise<object | undefined>;
+
 /**
  * Only this machine's browser, holding this launch's key, may talk to the service.
  * The key arrives once in the opening link and is kept in a cookie scripts cannot read.
  */
-export function createServer(o: { engine: Engine; adapters: Record<Provider, Adapter>; key: string; port: () => number; web: string }) {
+export function createServer(o: { engine: Engine; adapters: Record<Provider, Adapter>; key: string; port: () => number; web: string; routes?: Route[] }) {
   const { engine } = o;
   const files = new Map<string, Buffer>();
   if (existsSync(o.web)) for (const f of readdirSync(o.web, { recursive: true, withFileTypes: true })) {
@@ -69,8 +72,12 @@ export function createServer(o: { engine: Engine; adapters: Record<Provider, Ada
       if (area === 'agents' && action === 'history') return engine.history(id);
       if (area === 'agents' && action === 'diff') return { diff: await engine.changes(id) };
     }
+    const b = req.method === 'POST' ? await readJson(req) : {};
+    for (const route of o.routes ?? []) {
+      const result = await route(req.method ?? '', url.pathname.split('/').slice(2), b);
+      if (result) return result;
+    }
     if (req.method === 'POST') {
-      const b = await readJson(req);
       if (area === 'project') { await engine.openProject(text(b.path, 'Path'), text(b.setupCommand, 'Setup command')); return engine.state(); }
       if (area === 'agents' && !id) {
         if (b.provider !== 'claude' && b.provider !== 'codex') throw new UserError('Choose Claude or Codex.');
@@ -80,6 +87,7 @@ export function createServer(o: { engine: Engine; adapters: Record<Provider, Ada
         return { id: await engine.createAgent({ provider: b.provider, model: b.model, task: text(b.task, 'Task') }) };
       }
       if (area === 'agents' && action === 'message') return engine.message(id, text(b.text, 'Message')), {};
+      if (area === 'agents' && action === 'submit') return engine.submitChange(id, text(b.summary, 'Summary'));
       if (area === 'agents' && action === 'interrupt') return await engine.interrupt(id), {};
       if (area === 'agents' && action === 'stop') return engine.stop(id), {};
       if (area === 'agents' && action === 'position') return engine.place(id, number(b.x, 'x'), number(b.y, 'y')), {};

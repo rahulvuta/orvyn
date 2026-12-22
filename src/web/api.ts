@@ -13,7 +13,7 @@ async function answer(r: Response) {
   return body;
 }
 
-const upsert = <T extends { id: string }>(list: T[], item: T) => list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item];
+const upsert = <T extends { id: string | number }>(list: T[], item: T) => list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item];
 
 /** The service is the source of truth: load once, then apply each event as it arrives. */
 export function useOrvyn() {
@@ -39,12 +39,13 @@ export function useOrvyn() {
       source.onmessage = ({ data }) => {
         const m: LiveMessage = JSON.parse(data);
         if (m.kind === 'delta') return setTyping((t) => ({ ...t, [m.agentId]: (t[m.agentId] ?? '') + m.text }));
-        const { event, agent, approval } = m;
+        const { event, agent, approval, change } = m;
         if (event.type === 'text' || event.type === 'status') setTyping((t) => ({ ...t, [agent.id]: '' }));
         setLive((l) => [...l, event]);
         setState((old) => old && {
           ...old, agents: upsert(old.agents, agent),
           approvals: approval ? upsert<Approval>(old.approvals, approval).filter((a) => a.state === 'pending') : old.approvals,
+          changes: change ? upsert(old.changes, change).filter((c) => c.state !== 'replaced') : old.changes,
         });
       };
     }, (e) => { if (!gone) setProblem(e.message); });

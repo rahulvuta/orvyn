@@ -42,6 +42,17 @@ export async function diff(worktree: string, base: string) {
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
+/** Records everything in the worktree as a commit on the agent's branch. Agents never commit; Orvyn does. */
+export async function commitAll(worktree: string, message: string) {
+  await git(worktree, ['add', '-A']);
+  if ((await git(worktree, ['status', '--porcelain'])).trim()) {
+    const known = await git(worktree, ['config', 'user.email']).then(() => true, () => false);
+    const who = known ? [] : ['-c', 'user.name=Orvyn', '-c', 'user.email=orvyn@localhost'];
+    await git(worktree, [...who, 'commit', '-q', '--no-gpg-sign', '-m', message]);
+  }
+  return head(worktree);
+}
+
 /** Deletes the worktree only if the agent left nothing in it. Returns whether it was removed. */
 export async function removeIfUnchanged(repo: string, worktree: string, branch: string, base: string) {
   if (existsSync(worktree)) {

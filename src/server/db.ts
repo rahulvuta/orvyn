@@ -28,6 +28,11 @@ export function openDb(file: string) {
       kind TEXT NOT NULL, action TEXT NOT NULL, cwd TEXT NOT NULL, reason TEXT NOT NULL,
       state TEXT NOT NULL, decided_at INTEGER
     );
+    CREATE TABLE IF NOT EXISTS changes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL REFERENCES agents(id),
+      summary TEXT NOT NULL, base TEXT NOT NULL, head TEXT NOT NULL,
+      state TEXT NOT NULL DEFAULT 'submitted', review TEXT NOT NULL DEFAULT 'none'
+    );
     CREATE TABLE IF NOT EXISTS events (
       id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL REFERENCES agents(id),
       type TEXT NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL

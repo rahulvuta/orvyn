@@ -2,10 +2,10 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import type { Agent, Approval, LiveMessage, LogEvent, Project, Provider, State, Status, Usage } from '../shared/types.ts';
+import type { Agent, Approval, Change, LiveMessage, LogEvent, Project, Provider, State, Status, Usage } from '../shared/types.ts';
 import type { Adapter, AgentEvent, Ask, Session } from './adapters/adapter.ts';
 import { canMove } from './status.ts';
-import { addWorktree, diff, git, head, isDirty, removeIfUnchanged, repoRoot, runSetup } from './worktrees.ts';
+import { addWorktree, commitAll, diff, git, head, isDirty, removeIfUnchanged, repoRoot, runSetup } from './worktrees.ts';
 
 /** A problem to show the user as it is, not a fault in Orvyn. */
 export class UserError extends Error {}
@@ -23,6 +23,7 @@ const toAgent = (r: Row): Agent => ({
   usage: r.input === null ? null : { input: r.input, cached: r.cached, output: r.output },
 });
 const toApproval = (r: Row): Approval => ({ id: r.id, agentId: r.agent, kind: r.kind, action: r.action, cwd: r.cwd, reason: r.reason, state: r.state });
+const toChange = (r: Row): Change => ({ id: r.id, agentId: r.agent, summary: r.summary, base: r.base, head: r.head, state: r.state, review: r.review });
 const toEvent = (r: Row): LogEvent => ({ id: r.id, agentId: r.agent, type: r.type, at: r.at, data: JSON.parse(r.data) });
 
 /** Owns agents. Nothing changes status except `move`, which also writes the event the screen is drawn from. */
@@ -58,8 +59,9 @@ export class Engine {
     const dirty = project ? await isDirty(project.path).catch(() => false) : false;
     const agents = this.db.prepare('SELECT * FROM agents WHERE project = ? ORDER BY rowid').all(project?.path ?? '') as Row[];
     const approvals = this.db.prepare("SELECT p.* FROM approvals p JOIN agents a ON a.id = p.agent WHERE a.project = ? AND p.state = 'pending' ORDER BY p.rowid").all(project?.path ?? '') as Row[];
+    const changes = this.db.prepare("SELECT c.* FROM changes c JOIN agents a ON a.id = c.agent WHERE a.project = ? AND c.state <> 'replaced' ORDER BY c.id").all(project?.path ?? '') as Row[];
     const last = this.db.prepare('SELECT max(id) AS id FROM events').get() as Row;
-    return { project, dirty, agents: agents.map(toAgent), approvals: approvals.map(toApproval), lastEvent: last.id ?? 0 };
+    return { project, dirty, agents: agents.map(toAgent), approvals: approvals.map(toApproval), changes: changes.map(toChange), lastEvent: last.id ?? 0 };
   }
 
   history(agentId: string) {
@@ -150,6 +152,33 @@ export class Engine {
     if (!waiting || !this.settle(approvalId, d.allow ? 'allowed' : 'declined', d)) throw new UserError('That request is no longer open.');
     const more = [...this.asking.values()].some((a) => a.agentId === waiting.agentId);
     if (!more && this.row(waiting.agentId).status === 'waiting') this.move(waiting.agentId, 'running', d.allow ? 'Continuing' : 'Continuing without it');
+  }
+
+  /** Commits the agent's work and hands it in. Handing in again replaces what has not landed. */
+  async submitChange(agentId: string, summary: string): Promise<Change> {
+    const a = this.row(agentId);
+    if (!summary.trim()) throw new UserError('Say what the change does.');
+    if (!a.worktree || await diff(a.worktree, a.base) === '') throw new UserError('There is nothing to submit yet.');
+    const commit = await commitAll(a.worktree, summary.trim());
+    const old = this.db.prepare("SELECT * FROM changes WHERE agent = ? AND state NOT IN ('landed', 'canceled', 'replaced') ORDER BY id DESC").all(agentId) as Row[];
+    if (old.some((c) => c.head === commit && c.state !== 'blocked')) throw new UserError('This work was already submitted.');
+    for (const c of old) this.setChange(c.id, { state: 'replaced' });
+    const id = Number(this.db.prepare('INSERT INTO changes (agent, summary, base, head) VALUES (?, ?, ?, ?)').run(agentId, summary.trim(), a.base, commit).lastInsertRowid);
+    this.log(agentId, 'change', { id, state: 'submitted', detail: summary.trim() });
+    return this.change(id);
+  }
+
+  change(id: number): Change {
+    const r = this.db.prepare('SELECT * FROM changes WHERE id = ?').get(id) as Row | undefined;
+    if (!r) throw new UserError('That change does not exist.');
+    return toChange(r);
+  }
+
+  /** The one place a change moves on. The queue passes `state`, review passes `review`. */
+  setChange(id: number, to: { state?: Change['state']; review?: Change['review'] }, detail?: string) {
+    const now = { ...this.change(id), ...to };
+    this.db.prepare('UPDATE changes SET state = ?, review = ? WHERE id = ?').run(now.state, now.review, id);
+    this.log(now.agentId, 'change', { id, ...to, detail });
   }
 
   close() { for (const s of this.sessions.values()) s.close(); this.sessions.clear(); }
@@ -333,6 +362,6 @@ export class Engine {
   }
 
   private live(event: LogEvent): LiveMessage {
-    return { kind: 'event', event, agent: toAgent(this.row(event.agentId)), ...(event.type === 'approval' ? { approval: this.approval(event.data.id) } : {}) };
+    return { kind: 'event', event, agent: toAgent(this.row(event.agentId)), ...(event.type === 'approval' ? { approval: this.approval(event.data.id) } : {}), ...(event.type === 'change' ? { change: this.change(event.data.id) } : {}) };
   }
 }
