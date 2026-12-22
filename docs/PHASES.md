@@ -370,12 +370,11 @@ Also fixed: stopping a background read while it loaded could take the whole serv
 
 **Needs:** the full demo path working twice in a row.
 
-**Demo path, tried live three times** on Haiku and GPT-6-Luna, from a goal to landed changes, with automatic review on. In each run the plan was edited by hand before approval so that both tasks ran at once: given both tasks, the manager orders them and prevents the conflict.
+**Demo path, tried live five times** on Haiku and GPT-6-Luna, from a goal to landed changes, with automatic review on. In each run the plan was edited by hand before approval so that both tasks ran at once: given both tasks, the manager orders them and prevents the conflict.
 - Run 1: worked. One change was blocked by the other, fixed by its agent, reviewed and landed.
 - Run 2: got stuck. An agent waited for code to land and was not woken when it did. Fixed.
 - Run 3, with the fixes: worked, without detours.
-
-Two good runs in a row are still to be shown.
+- Runs 4 and 5, with everything in Phase 6 merged: both worked, one after the other. Each time one change was blocked, its agent fixed it, and the combined code passed its tests.
 
 | Order | Feature | Accept when |
 |---|---|---|
@@ -387,7 +386,7 @@ Two good runs in a row are still to be shown.
 | 6 | **Architecture debate:** two proposals, one critique each, you decide | Ends within its limit |
 | 7 | **Command palette** and saved teams | Every action also exists elsewhere |
 
-**Built:** 1 to 5. Not started: 6 and 7. The usage panel was tried with real limits from both providers. Claude's come from a call its SDK marks as experimental.
+**Built:** 1 to 5. Not started: 6 and 7. Tried live: the limits of both providers, and an outside tool with one Claude and one Codex agent. Each call asked first, a declined call did not run, and a server that could not start was skipped and named. Claude's come from a call its SDK marks as experimental.
 
 **Known limits**
 - Notifications need Orvyn open in a tab, and a plan waiting for approval sends none.
