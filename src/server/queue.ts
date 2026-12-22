@@ -92,7 +92,7 @@ export class Queue {
     return place;
   }
 
-  /** A commit is tested once per command; the same commit gives the same answer. */
+  /** A commit that passed is not tested again. A failure is, since it may have been a timeout or a flaky test. */
   private async check(place: string, commit: string, setup: string, command: string, signal: AbortSignal): Promise<CheckResult> {
     signal.throwIfAborted();
     const key = `${setup}\n${command}`;
@@ -102,7 +102,7 @@ export class Queue {
     if (setup) result = await runCommand(setup, place, signal);
     if (!result || result.code === 0) result = await runCommand(command, place, signal);
     signal.throwIfAborted();
-    this.db.prepare('INSERT INTO checks VALUES (?, ?, ?)').run(commit, key, JSON.stringify(result));
+    if (result.code === 0) this.db.prepare('INSERT INTO checks VALUES (?, ?, ?)').run(commit, key, JSON.stringify(result));
     return result;
   }
 
@@ -110,10 +110,10 @@ export class Queue {
     signal.throwIfAborted();
     this.save(change.id, v);
     this.engine.setChange(change.id, { state: 'blocked' }, why);
-    const rounds = (this.db.prepare(`SELECT count(*) AS n FROM changes WHERE agent = ? AND state IN ('blocked', 'replaced')
-      AND id > coalesce((SELECT max(id) FROM changes WHERE agent = ? AND state = 'landed'), 0)`).get(change.agentId, change.agentId) as { n: number }).n;
+    const rounds = (this.db.prepare(`SELECT count(*) AS n FROM changes c JOIN validations v ON v.change = c.id WHERE c.agent = ? AND v.data ->> 'sentAt' IS NOT NULL
+      AND c.id > coalesce((SELECT max(id) FROM changes WHERE agent = ? AND state = 'landed'), 0)`).get(change.agentId, change.agentId) as { n: number }).n;
     const theirs = v.conflicts.length > 0 || v.before?.code === 0;
-    if (theirs && rounds <= AUTOMATIC_ROUNDS && this.engine.agent(change.agentId).status !== 'canceled') this.send(change.id);
+    if (theirs && rounds < AUTOMATIC_ROUNDS && this.engine.agent(change.agentId).status !== 'canceled') this.send(change.id);
   }
 
   // --- what the user can do ---

@@ -9,6 +9,7 @@ import { openDb } from '../src/server/db.ts';
 import { Engine } from '../src/server/engine.ts';
 import { Queue } from '../src/server/queue.ts';
 import { git, tempRepo } from '../spikes/shared.ts';
+import { DatabaseSync } from 'node:sqlite';
 import { fakeAdapter } from './fake.ts';
 
 const demo = join(import.meta.dirname, '../demo');
@@ -207,4 +208,33 @@ test('after repeated failures the user decides', async () => {
     t.finish(a);
   }
   assert.equal(t.sent(a).length, 3, 'the third failure was not sent by itself');
+});
+
+test('a failure is not remembered: the landed code is tested again next time', async () => {
+  const flag = join(realpathSync(mkdtempSync(join(tmpdir(), 'orvyn-flag-'))), 'up');
+  const t = await setup(realpathSync(tempRepo({ 'a.txt': 'a\n' })), `test -f '${flag}' && ! test -f bad.txt`);
+  const a = await t.worker('claude', write('bad.txt', ''));
+  const first = await t.engine.submitChange(a, 'bad');
+  await t.reach(first, 'blocked');
+  assert.match(t.engine.change(first.id).detail, /already fails without this change/);
+  writeFileSync(flag, '');
+  const second = await t.engine.submitChange(a, 'bad again');
+  await t.reach(second, 'blocked');
+  assert.equal(t.engine.change(second.id).detail, 'This change fails by itself');
+});
+
+test('replacing work before it was tested does not use up the automatic rounds', async () => {
+  const t = await setup(realpathSync(tempRepo({ 'a.txt': 'a\n' })), '');
+  const a = await t.worker('claude', write('bad.txt', '0'));
+  for (const n of [1, 2, 3]) { write('bad.txt', String(n))(t.engine.agent(a).worktree!); await t.engine.submitChange(a, `try ${n}`); }
+  await t.engine.openProject(t.repo, '', '! test -f bad.txt');
+  await until('the evidence', () => t.sent(a).length === 2);
+});
+
+test('data from before the merge queue still opens', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'orvyn-old-')), 'orvyn.db');
+  const old = new DatabaseSync(file);
+  old.exec('CREATE TABLE changes (id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL, summary TEXT NOT NULL, base TEXT NOT NULL, head TEXT NOT NULL, state TEXT NOT NULL, review TEXT NOT NULL)');
+  old.close();
+  openDb(file).prepare('SELECT detail, at FROM changes').all();
 });
