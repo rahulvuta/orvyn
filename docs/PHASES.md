@@ -269,7 +269,7 @@ After phases 1, 2 and 5A, this must work live without help: *two providers, two 
 
 ---
 
-## Phase 3: Manager, plans and delegation
+## Phase 3: Manager, plans and delegation (done)
 
 **Purpose:** go from a conversation to a coordinated team, with one clear approval.
 
@@ -285,31 +285,33 @@ After phases 1, 2 and 5A, this must work live without help: *two providers, two 
 **Approach:** the manager is a read-only role with graph tools and `propose_plan`. After approval, **ordinary code** creates agents and starts tasks in dependency order. This is easier to test than letting a model run the schedule, and makes limits real. The Feature Lead uses the same tool to refine one task; its refinement needs approval too.
 
 **Tasks**
-- [ ] Manager conversation that survives restarts
-- [ ] Plan format: goal, tasks, roles, dependencies, file scope, acceptance criteria, tests, risks
-- [ ] Reject plans with cycles, unknown roles or too many tasks; return the reason to the manager
-- [ ] Plan review: edit, ask for changes, approve
-- [ ] Scheduler: dependencies, concurrency, reuse of idle agents
-- [ ] Warn when parallel tasks share files
-- [ ] Children report to their parent automatically
-- [ ] Cancel a parent: stop its children, keep finished work, say which is which
-- [ ] Failure: retry once, then blocked, with reassign offered
-- [ ] Hierarchy on the canvas: collapse and expand a team; planned agents look different from running ones
+- [x] Manager conversation that survives restarts
+- [x] Plan format: goal, tasks, roles, dependencies, file scope, acceptance criteria, tests, risks
+- [x] Reject plans with cycles, unknown roles or too many tasks; return the reason to the manager
+- [x] Plan review: edit, ask for changes, approve
+- [x] Scheduler: dependencies, concurrency, reuse of idle agents
+- [x] Warn when parallel tasks share files
+- [x] Children report to their parent automatically
+- [x] Cancel a parent: stop its children, keep finished work, say which is which
+- [x] Failure: retry once, then blocked, with reassign offered
+- [x] Hierarchy on the canvas: collapse and expand a team; planned agents look different from running ones
 
 **Tests**
 - Nothing starts before approval
 - Cycles and excess tasks are refused
-- A child can't gain access its parent lacks
+- A child's access comes only from the role version you approved; a plan can't widen it (a manager is read-only, so "no more than its parent" would leave it without writers)
 - Canceling a parent leaves no running child
 - A failed dependency holds back what depends on it
 
 **Accept when**
-- [ ] A chat request becomes an approved plan and at least two real agents, under a visible parent
-- [ ] A finished child updates its parent with no copying by you
-- [ ] Discussion alone never changes a file
+- [x] A chat request becomes an approved plan and at least two real agents, under a visible parent
+- [x] A finished child updates its parent with no copying by you
+- [x] Discussion alone never changes a file
 
 **Risks:** weak plans. Give the manager graph context and a good example, and let the user edit directly.
 **Fallback:** write a plan by hand in the same screen. Everything after approval is identical.
+
+**Built.** Tested offline with scripted agents. One live run on Haiku and GPT-6-Luna: a manager turned a chat into two tasks, Claude and Codex did one each at the same time, both landed, and the manager summed up after one extra turn. Not tried live: canceling, retries, reassigning, a Feature Lead's own plan, and plans together with automatic review.
 
 ---
 

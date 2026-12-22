@@ -10,8 +10,9 @@ export class Duties {
   private blockers = new Map<string, string>();
   private reminded = new Set<string>();
 
-  /** `owed` names what else an agent still has to do. `waitingFor` names who it needs an answer from. */
-  constructor(o: { engine: Engine; allowed(a: Agent): string[]; owed(a: Agent): string | undefined; waitingFor(id: string): string | undefined }) {
+  /** `owed` names what else an agent still has to do. `waitingFor` says what has to happen before it can go on.
+   *  `tasked` agents owe a plan a result, and `delegated` ones may have left all the work to their team. */
+  constructor(o: { engine: Engine; allowed(a: Agent): string[]; owed(a: Agent): string | undefined; waitingFor(id: string): string | undefined; tasked(id: string): boolean; delegated(id: string): boolean }) {
     const { engine } = o;
     this.engine = engine;
     engine.subscribe((m) => {
@@ -48,22 +49,24 @@ export class Duties {
     }),
   };
 
-  private async ended(id: string, o: { allowed(a: Agent): string[]; owed(a: Agent): string | undefined; waitingFor(id: string): string | undefined }) {
+  private async ended(id: string, o: { allowed(a: Agent): string[]; owed(a: Agent): string | undefined; waitingFor(id: string): string | undefined; tasked(id: string): boolean; delegated(id: string): boolean }) {
     const a = this.engine.agent(id);
     if (a.status !== 'completed') return; // more messages were waiting
     const reason = this.blockers.get(id);
     if (reason) return this.engine.mark(id, 'blocked', reason);
     const other = o.waitingFor(id);
-    if (other) return this.engine.mark(id, 'waiting', `Waiting for an answer from ${other}`);
-    const owed = o.owed(a) ?? (o.allowed(a).includes('submit_change') && await this.unsubmitted(a) ? 'call submit_change' : undefined);
+    if (other) return this.engine.mark(id, 'waiting', other);
+    const owed = o.owed(a) ?? (o.allowed(a).includes('submit_change') && await this.unsubmitted(a, o.tasked(id), o.delegated(id)) ? 'call submit_change' : undefined);
     if (!owed || this.engine.agent(id).status !== 'completed') return;
     if (this.reminded.has(id)) return this.engine.mark(id, 'blocked', `Finished twice, but did not ${owed}`);
     this.engine.tell(id, `You ended your turn, but did not ${owed}. Do it now if the work is ready. If you cannot finish or nothing needs to change, call report_blocker and say why.`);
     this.reminded.add(id);
   }
 
-  private async unsubmitted(a: Agent) {
+  private async unsubmitted(a: Agent, tasked: boolean, delegated: boolean) {
     const last = this.engine.lastChange(a.id);
+    if (!last && delegated) return await this.engine.changes(a.id) !== '';
+    if (last && tasked && ['landed', 'canceled'].includes(last.state)) return true; // that was an earlier task
     if (!last || last.state === 'blocked' || (last.state === 'submitted' && last.review === 'changes_requested')) return true;
     return !!a.worktree && await diff(a.worktree, last.head) !== '';
   }

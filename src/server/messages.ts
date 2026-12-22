@@ -39,10 +39,10 @@ export class Messages {
     }),
   };
 
-  /** Who this agent is still waiting for, if anyone. */
+  /** Whose answer this agent is still waiting for, if anyone's. */
   waitingFor(agentId: string) {
     const r = [...this.open.values()].find((x) => x.from === agentId);
-    return r && this.engine.agent(r.to).name;
+    return r && `Waiting for an answer from ${this.engine.agent(r.to).name}`;
   }
 
   /** The other agents, once and again whenever the list changes. */

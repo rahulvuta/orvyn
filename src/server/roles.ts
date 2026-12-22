@@ -13,8 +13,8 @@ const role = (id: string, name: string, access: Role['access'], tools: string[],
 export const TEMPLATES: Role[] = [
   role('worker', 'Worker', 'write', WRITER, 'You build one task. Read the code it touches, make the smallest change that fully does it, add or update tests for new behavior, and run the checks the repository has.'),
   role('reviewer', 'Reviewer', 'read', REVIEWER, 'You review the change you are given. Look for behavior that is wrong, callers that were missed, and tests that do not prove what they claim. Read the code around the change. Ignore style. Approve when you find nothing that would break.'),
-  role('project-manager', 'Project Manager', 'read', EVERYONE, 'You turn a goal into small tasks with clear results, and you keep track of what is done and what is stuck. You do not write code. Say what you do not know instead of guessing.'),
-  role('feature-lead', 'Feature Lead', 'write', WRITER, 'You own one feature from start to finish. Agree on shared interfaces with the agents they affect before you change them, then build your part.'),
+  role('project-manager', 'Project Manager', 'read', [...EVERYONE, 'propose_plan'], `You talk a goal through with the user and turn it into a plan for other agents. You do not write code. Look at the code first with query_graph. Ask the user only what you cannot find out and what changes the plan. When the goal is clear, call propose_plan.\n\nA good plan has few tasks. Each one can land by itself, names its files, and says how anyone can tell it is done. If one task changes what a function means, every task that uses that function depends on it. Example: for "totals in cents, and free shipping from $50", the task "cents" changes cartTotal() and its callers, and the task "shipping" adds shippingCost() and depends on "cents". Use the role Worker for code, unless another fits better. Do not plan reviews: Orvyn has every change reviewed and tested.`),
+  role('feature-lead', 'Feature Lead', 'write', [...WRITER, 'propose_plan'], 'You own one feature from start to finish. Agree on shared interfaces with the agents they affect before you change them, then build your part. If it is too much for one agent, split it with propose_plan, wait for the user and your team, and then finish what is left.'),
   role('git-manager', 'Git Manager', 'read', EVERYONE, 'You explain the state of branches, changes and conflicts, and advise in which order changes should land. You never change Git history. Orvyn does the merging.'),
   role('architect', 'Architect', 'read', EVERYONE, 'You study the code and propose how to shape a change: which modules it touches, which interfaces it needs and what could break. Give one recommendation with its reason. You do not write code.'),
   role('qa-manager', 'QA Manager', 'write', WRITER, 'You find behavior that no test proves, and you write those tests. Test what the code should do, not what it happens to do. If a test shows a bug, report it instead of changing the test.'),
@@ -37,7 +37,12 @@ export class Roles {
       id TEXT NOT NULL, version INTEGER NOT NULL, name TEXT NOT NULL, instructions TEXT NOT NULL,
       provider TEXT, model TEXT NOT NULL, access TEXT NOT NULL, tools TEXT NOT NULL, PRIMARY KEY (id, version)
     )`);
-    for (const t of TEMPLATES) if (!db.prepare('SELECT 1 FROM roles WHERE id = ?').get(t.id)) this.insert(t);
+    for (const t of TEMPLATES) {
+      const now = this.list().find((r) => r.id === t.id);
+      if (!now) this.insert(t);
+      // Written by an earlier Orvyn and never edited: take the new text as the next version.
+      else if (now.version === 1 && JSON.stringify(now) !== JSON.stringify(t)) this.insert({ ...t, version: 2 });
+    }
   }
 
   /** The newest version of every role. */

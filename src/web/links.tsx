@@ -19,7 +19,7 @@ export function edgesFrom(links: Link[], agents: Agent[], type: MarkerType): Edg
   return [...found.values()];
 }
 
-/** Dashed for messages, double for review. Drawn from card edge to card edge, side by side when a pair has both. */
+/** Dashed for messages, double for review, solid from a parent to its team. Drawn from card edge to card edge, side by side when a pair has both. */
 function LinkLine({ id, source, target, type, markerStart, markerEnd }: EdgeProps) {
   const a = useInternalNode(source), b = useInternalNode(target);
   if (!a?.measured.width || !b?.measured.width) return null;
@@ -27,7 +27,7 @@ function LinkLine({ id, source, target, type, markerStart, markerEnd }: EdgeProp
   const [p, q] = [box(a), box(b)];
   const dx = q.x - p.x, dy = q.y - p.y, length = Math.hypot(dx, dy) || 1;
   const cut = (n: typeof p) => Math.min(dx ? n.w / Math.abs(dx) : Infinity, dy ? n.h / Math.abs(dy) : Infinity);
-  const side = type === 'message' ? -14 : 14, ox = (-dy / length) * side, oy = (dx / length) * side;
+  const side = type === 'message' ? -14 : type === 'review' ? 14 : 0, ox = (-dy / length) * side, oy = (dx / length) * side;
   const [s, e] = [cut(p), 1 - cut(q)];
   const [x1, y1, x2, y2] = [p.x + dx * s + ox, p.y + dy * s + oy, p.x + dx * e + ox, p.y + dy * e + oy];
   const flat = Math.abs(dx) > Math.abs(dy); // the label goes below a flat line and to the right of a steep one
@@ -36,9 +36,9 @@ function LinkLine({ id, source, target, type, markerStart, markerEnd }: EdgeProp
     <>
       <BaseEdge id={id} path={path} className={`link-${type}`} markerStart={markerStart} markerEnd={markerEnd} />
       {type === 'review' && <path d={path} className="link-gap" />}
-      <EdgeLabelRenderer><span className="link-label" style={{ transform: `translate(${(x1 + x2) / 2 + (flat ? 0 : 6)}px, ${(y1 + y2) / 2 + (flat ? 4 : 0)}px) translate(${flat ? '-50%, 0' : '0, -50%'})` }}>{type === 'review' ? 'review' : 'messages'}</span></EdgeLabelRenderer>
+      {type !== 'team' && <EdgeLabelRenderer><span className="link-label" style={{ transform: `translate(${(x1 + x2) / 2 + (flat ? 0 : 6)}px, ${(y1 + y2) / 2 + (flat ? 4 : 0)}px) translate(${flat ? '-50%, 0' : '0, -50%'})` }}>{type === 'review' ? 'review' : 'messages'}</span></EdgeLabelRenderer>}
     </>
   );
 }
 
-export const edgeTypes = { message: LinkLine, review: LinkLine };
+export const edgeTypes = { message: LinkLine, review: LinkLine, team: LinkLine };

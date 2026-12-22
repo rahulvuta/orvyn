@@ -218,8 +218,8 @@ The service looks up the caller from its token and checks the role's allowed too
 |---|---|
 | `projects` | repository path, target branch, setup and check commands, limits |
 | `roles` | name, version, instructions, provider, model, access, allowed tools, triggers, limits |
-| `agents` | role version, parent, task, provider session id, status, worktree, canvas position |
-| `plans`, `tasks`, `task_deps` | goal, acceptance criteria, file scope, assigned role, state |
+| `agents` | role version, task, provider session id, status, worktree, canvas position |
+| `plans` | project; goal, risks and state; its tasks with acceptance criteria, file scope, dependencies, role version, agent and state, saved as one record |
 | `messages` | sender, receiver, task, reply-to, kind, body, delivered time |
 | `approvals` | agent, exact action, state, decision, decided time |
 | `events` | ordered id, type, agent, task, payload |

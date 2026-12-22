@@ -39,6 +39,7 @@ export function useOrvyn() {
       source.onmessage = ({ data }) => {
         const m: LiveMessage = JSON.parse(data);
         if (m.kind === 'delta') return setTyping((t) => ({ ...t, [m.agentId]: (t[m.agentId] ?? '') + m.text }));
+        if (m.kind === 'plans') return setState((old) => old && { ...old, plans: m.plans });
         const { event, agent, approval, change } = m;
         if (event.type === 'text' || event.type === 'status') setTyping((t) => ({ ...t, [agent.id]: '' }));
         setLive((l) => [...l, event]);

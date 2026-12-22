@@ -6,6 +6,7 @@ import type { Engine } from './engine.ts';
 import type { Route } from './http.ts';
 import { Mcp, type Tool } from './mcp.ts';
 import { Messages } from './messages.ts';
+import { Plans } from './plans.ts';
 import { Reviews } from './reviews.ts';
 import { Roles } from './roles.ts';
 
@@ -20,8 +21,10 @@ export function createTeam(o: { engine: Engine; db: DatabaseSync; adapters: Reco
   const messages = new Messages(engine, o.patience);
   const reviews = new Reviews({ engine, db, roles, adapters });
   const mcp = new Mcp({ engine, roles, tools, url: o.url });
-  const duties = new Duties({ engine, allowed: (a) => mcp.allowed(a), owed: (a) => reviews.owed(a), waitingFor: (id) => messages.waitingFor(id) });
-  Object.assign(tools, messages.tools, duties.tools, reviews.tools, o.tools);
+  const duties = new Duties({ engine, allowed: (a) => mcp.allowed(a), owed: (a) => reviews.owed(a), waitingFor: (id) => plans.waiting(id) ?? messages.waitingFor(id), tasked: (id) => plans.tasked(id), delegated: (id) => plans.delegated(id) });
+  // After the duties, which decide first whether an agent that stopped is really done.
+  const plans = new Plans({ engine, db, roles, adapters, reviewersOf: (id) => reviews.reviewersOf(id) });
+  Object.assign(tools, messages.tools, duties.tools, reviews.tools, plans.tools, o.tools);
   known.all = Object.keys(tools);
   known.writing = known.all.filter((t) => tools[t].writes);
   engine.brief = (a) => mcp.allowed(a).includes('send_message') ? messages.brief(a) : '';
@@ -30,5 +33,5 @@ export function createTeam(o: { engine: Engine; db: DatabaseSync; adapters: Reco
     if (area === 'tools' && method === 'GET') return known.all.map((name) => ({ name, description: tools[name].description, writes: !!tools[name].writes }));
     if (area === 'roles' && method === 'POST') return roles.save(body, id);
   };
-  return { roles, mcp, reviews, routes: [roleRoutes, reviews.routes] };
+  return { roles, mcp, reviews, routes: [roleRoutes, reviews.routes, plans.routes] };
 }

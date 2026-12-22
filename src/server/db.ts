@@ -23,7 +23,7 @@ export function openDb(file: string) {
     CREATE TABLE IF NOT EXISTS messages (
       id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL REFERENCES agents(id),
       body TEXT NOT NULL, delivered_at INTEGER,
-      sender TEXT, kind TEXT, reply_to INTEGER, hops INTEGER NOT NULL DEFAULT 0
+      sender TEXT, kind TEXT, reply_to INTEGER, hops INTEGER NOT NULL DEFAULT 0, quiet INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS approvals (
       id TEXT PRIMARY KEY, agent TEXT NOT NULL REFERENCES agents(id),
@@ -58,5 +58,6 @@ export function openDb(file: string) {
   add('messages', 'kind', 'TEXT');
   add('messages', 'reply_to', 'INTEGER');
   add('messages', 'hops', 'INTEGER NOT NULL DEFAULT 0');
+  add('messages', 'quiet', 'INTEGER NOT NULL DEFAULT 0');
   return db;
 }

@@ -37,14 +37,14 @@ export function OpenProject({ project, onDone }: { project: Project | null; onDo
 
 export const NAMES: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex' };
 
-export function NewAgent({ onDone }: { onDone(id: string): void }) {
+export function NewAgent({ role: first = 'worker', onDone }: { role?: string; onDone(id: string): void }) {
   const [providers, setProviders] = useState<ProviderInfo[] | null>(null);
   const [state, setState] = useState<State | null>(null);
   const [provider, setProvider] = useState<Provider>('claude');
   const [model, setModel] = useState('');
   const [task, setTask] = useState('');
   const [roles, setRoles] = useState<Role[]>([]);
-  const [roleId, setRoleId] = useState('worker');
+  const [roleId, setRoleId] = useState(first);
   const { busy, run, error } = useAction();
   const checking = useAction();
   const check = () => checking.run(async () => {
@@ -55,6 +55,7 @@ export function NewAgent({ onDone }: { onDone(id: string): void }) {
   });
   useEffect(() => { void check(); }, []);
   const role = roles.find((r) => r.id === roleId);
+  const plans = roleId === 'project-manager';
   const choose = (id: string) => {
     const next = roles.find((r) => r.id === id);
     setRoleId(id);
@@ -66,8 +67,9 @@ export function NewAgent({ onDone }: { onDone(id: string): void }) {
   const submit = (e: FormEvent) => { e.preventDefault(); void run(async () => onDone((await post<{ id: string }>('agents', { provider, model: chosen, task, role: roleId })).id)); };
   return (
     <form className="scroll" onSubmit={submit}>
-      <h2>Add agent</h2>
-      <label>Task<textarea value={task} onChange={(e) => setTask(e.target.value)} rows={6} autoFocus placeholder="Say what should be different when it is done." /></label>
+      <h2>{first === 'project-manager' ? 'Plan with a manager' : 'Add agent'}</h2>
+      <label>{plans ? 'Goal' : 'Task'}<textarea value={task} onChange={(e) => setTask(e.target.value)} rows={6} autoFocus placeholder={plans ? 'Say what you want to have, or ask a question about it.' : 'Say what should be different when it is done.'} />
+        {plans && <small>It reads the code, talks it through with you and proposes a plan. It changes no files, and nothing starts until you approve.</small>}</label>
       <label>Role<select value={roleId} onChange={(e) => choose(e.target.value)}>{roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
         {role && <small>{role.access === 'read' ? 'Read-only: its file edits are refused. A command you allow can still change files.' : 'May edit files in its own worktree.'}</small>}</label>
       <fieldset><legend>Provider</legend>
@@ -163,7 +165,7 @@ export function Inspector({ agent, label, approvals, changes, live, typing }: { 
           <button aria-pressed={tab === 'context'} className="tab" onClick={() => setTab('context')}>Context</button>
           <span className="grow" />
           {busyTurn && <button disabled={busy} onClick={() => run(() => post(`agents/${agent.id}/interrupt`))}>Interrupt</button>}
-          {agent.status !== 'canceled' && <button className="danger" disabled={busy} onClick={() => { if (confirm(`Stop ${agent.name} for good? Its changes are kept, but it can't be continued.`)) void run(() => post(`agents/${agent.id}/stop`)); }}>Stop</button>}
+          {agent.status !== 'canceled' && <button className="danger" disabled={busy} onClick={() => { if (confirm(`Stop ${agent.name} for good? Its changes are kept, but it can't be continued. If it leads a plan, that plan is canceled and its team stops too.`)) void run(() => post(`agents/${agent.id}/stop`)); }}>Stop</button>}
         </div>
       </section>
       {tab === 'context' ? <ContextTab agent={agent} /> : tab === 'changes' ? <Changes agent={agent} busy={busyTurn} submitted={changes.some((c) => ['submitted', 'validating', 'awaiting'].includes(c.state))} /> : (

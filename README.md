@@ -2,7 +2,7 @@
 
 Run Claude Code and Codex agents side by side on one repository. Each agent works in its own Git worktree, you answer their requests in one place, and your own checkout is never touched.
 
-Orvyn is being built in phases. Today it covers sessions, approvals, worktrees, roles, messages between agents, reviews, the merge line and the code graph. What comes next is in [docs/PHASES.md](docs/PHASES.md).
+Orvyn is being built in phases. Today it covers sessions, approvals, worktrees, roles, messages between agents, reviews, plans, the merge line and the code graph. What comes next is in [docs/PHASES.md](docs/PHASES.md).
 
 ## Run it
 
@@ -19,9 +19,25 @@ npm install
 npm start
 ```
 
-Your browser opens. Give Orvyn the folder of a Git repository, then add an agent.
+Your browser opens. Give Orvyn the folder of a Git repository, then plan with a manager or add one agent.
 
 Orvyn starts the `claude` and `codex` programs you already have. It never asks for, reads or stores your login. If you are not running it only for yourself, use an API key for Claude.
+
+## Plans
+
+Tell a manager what you want. It reads the code, talks it through with you and proposes a plan: tasks, who does them, what waits for what, and how you can tell each one is done. It never edits files. You can change the plan, send it back or write one yourself under **Plans**.
+
+Nothing starts until you approve. Then Orvyn's own code, not a model, starts the agents in order:
+
+- Tasks that don't depend on each other run at the same time. The plan warns you if they name the same files.
+- A task that depends on another starts when that one has landed, on top of its code.
+- The manager hears how each task goes, without you copying anything, and sums up at the end.
+- A failed turn is tried once more. After that the task is blocked, and so is everything that depends on it, until you help its agent, give the task to the other provider or mark it as done.
+- Canceling a plan, or stopping its manager, stops everyone still working on it. What has landed stays.
+
+A task's agent gets its access from the role you approved, never from the plan. A Feature Lead can split its own task with a plan too, and you approve that one as well.
+
+On the canvas a solid line joins a parent to its team, planned tasks have a dashed border, and a team can be folded away.
 
 ## Roles, messages and reviews
 
@@ -63,6 +79,8 @@ A new agent gets the pieces that matter for its task with its first message, up 
 - **Read-only holds for file edits, not for commands.** Orvyn refuses every file edit of a read-only role. A command you allow for it can still write.
 - Reviews need both providers. With only one, each change waits for you to let it through, unless you turn reviews off.
 - Roles cannot be deleted yet.
+- A plan has at most eight tasks. The shared-file warning only knows the files the plan names.
+- After a restart a running plan is paused until you continue it.
 - Agents start from the landed code, or from your last commit if nothing extra has landed. Uncommitted edits are not included.
 - The check command runs code your agents wrote, on your machine, with your access.
 - Checks keep ignored files such as `node_modules` between runs, so a check that trusts old build output can be fooled.

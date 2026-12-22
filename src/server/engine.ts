@@ -4,6 +4,7 @@ import { basename, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Agent, Approval, Change, Link, LiveMessage, LogEvent, Project, Provider, Role, State, Status, Usage } from '../shared/types.ts';
 import type { Adapter, AgentEvent, Ask, OpenOptions, Session } from './adapters/adapter.ts';
+import type { Plan } from '../shared/plan.ts';
 import { asData } from './data.ts';
 import { canMove } from './status.ts';
 import { addWorktree, commitAll, diff, git, isDirty, merge, removeIfUnchanged, repoRoot, runSetup, target, unresolved } from './worktrees.ts';
@@ -37,6 +38,7 @@ const toEvent = (r: Row): LogEvent => ({ id: r.id, agentId: r.agent, type: r.typ
 export class Engine {
   /** Called when the project or its commands change. */
   onProject = () => {};
+  plans: () => Plan[] = () => [];
   /** What an agent's role adds when its session opens. */
   equip: (a: Agent) => Pick<OpenOptions, 'instructions' | 'mcp'> = () => ({ instructions: '' });
   /** Put in front of the messages of a turn. Empty when there is nothing new to say. */
@@ -68,6 +70,8 @@ export class Engine {
     return () => { this.listeners.delete(listener); };
   }
 
+  announce(m: LiveMessage) { for (const l of this.listeners) l(m); }
+
   project(): Project | null {
     const r = this.db.prepare('SELECT * FROM projects ORDER BY opened_at DESC LIMIT 1').get() as Row | undefined;
     return r ? { path: r.path, name: basename(r.path), setupCommand: r.setup_command, checkCommand: r.check_command } : null;
@@ -81,7 +85,7 @@ export class Engine {
     const approvals = this.db.prepare("SELECT p.* FROM approvals p JOIN agents a ON a.id = p.agent WHERE a.project = ? AND p.state = 'pending' ORDER BY p.rowid").all(project?.path ?? '') as Row[];
     const changes = this.db.prepare("SELECT c.* FROM changes c JOIN agents a ON a.id = c.agent WHERE a.project = ? AND c.state <> 'replaced' ORDER BY c.id").all(project?.path ?? '') as Row[];
     const last = this.db.prepare('SELECT max(id) AS id FROM events').get() as Row;
-    return { project, dirty, agents: this.agents(), approvals: approvals.map(toApproval), changes: changes.map(toChange), links: links.map((l) => ({ ...l }) as Link), target: await this.target(), lastEvent: last.id ?? 0 };
+    return { project, dirty, agents: this.agents(), approvals: approvals.map(toApproval), changes: changes.map(toChange), links: links.map((l) => ({ ...l }) as Link), plans: this.plans(), target: await this.target(), lastEvent: last.id ?? 0 };
   }
 
   private async target() {
@@ -133,15 +137,15 @@ export class Engine {
     this.onProject();
   }
 
-  /** `message` is what it is told, if that is more than its task. `base` is the commit it starts from. `near` puts its card below another. */
-  async createAgent(o: { provider: Provider; model: string; task: string; role?: Pick<Role, 'id' | 'version' | 'name' | 'access'>; message?: string; base?: string; near?: string }) {
+  /** `message` is what it is told, if that is more than its task. `base` is the commit it starts from. `near` puts its card below another, `at` exactly there. */
+  async createAgent(o: { provider: Provider; model: string; task: string; role?: Pick<Role, 'id' | 'version' | 'name' | 'access'>; message?: string; base?: string; near?: string; at?: { x: number; y: number } }) {
     const project = this.project();
     if (!project) throw new UserError('Open a repository first.');
     if (!o.task.trim()) throw new UserError('Describe the task first.');
     const role = o.role ?? { id: 'worker', version: 1, name: 'Worker', access: 'write' };
     const base = o.base ?? (await target(project.path).catch((e) => { throw new UserError(e.message); })).commit;
     const count = (this.db.prepare('SELECT count(*) AS n FROM agents WHERE project = ? AND provider = ?').get(project.path, o.provider) as Row).n + 1;
-    const { x, y } = this.freeSpot(o.near);
+    const { x, y } = o.at ?? this.freeSpot(o.near);
     const id = randomUUID();
     const name = `${o.provider === 'claude' ? 'Claude' : 'Codex'} ${count}`;
     this.db.prepare("INSERT INTO agents (id, project, name, provider, model, task, status, activity, branch, base, x, y, role, role_version, role_name, access) VALUES (?, ?, ?, ?, ?, ?, 'queued', 'Waiting for a free slot', ?, ?, ?, ?, ?, ?, ?, ?)")
@@ -168,13 +172,19 @@ export class Engine {
     if (!this.turns.has(agentId) && a.status !== 'queued') { this.move(agentId, 'queued', 'Waiting for a free slot'); this.pump(); }
   }
 
-  /** A message from Orvyn itself. `bringIn` is merged into the worktree first, between turns, so the agent sees that code. */
-  tell(agentId: string, text: string, bringIn?: string) {
+  /** A message from Orvyn itself. `bringIn` is merged into the worktree first, between turns, so the agent sees that code. Without `wake` it reads this whenever its next turn starts. */
+  tell(agentId: string, text: string, bringIn?: string, wake = true) {
     const a = this.row(agentId);
     if (a.status === 'canceled') throw new UserError('This agent was stopped, so it cannot fix the change.');
     if (bringIn) this.patch(agentId, { bring_in: bringIn });
-    this.addMessage(agentId, text, this.orvyn(agentId));
-    if (!this.turns.has(agentId) && a.status !== 'queued') { this.move(agentId, 'queued', 'Waiting for a free slot'); this.pump(); }
+    this.addMessage(agentId, text, this.orvyn(agentId), !wake);
+    if (wake && !this.turns.has(agentId) && a.status !== 'queued') { this.move(agentId, 'queued', 'Waiting for a free slot'); this.pump(); }
+  }
+
+  /** Gives an idle agent its next task, on top of `base`. */
+  assign(agentId: string, task: string, message: string, base: string) {
+    this.patch(agentId, { task });
+    this.tell(agentId, message, base);
   }
 
   /** A message from one agent to another. It starts a turn only if the receiver is done or waiting for an answer: what you paused stays paused. */
@@ -385,7 +395,7 @@ export class Engine {
     else if (outcome === 'interrupted') this.move(id, 'waiting', 'Interrupted. Send a message to continue.');
     else this.move(id, 'failed', error ?? 'The turn failed without an explanation.');
     // After an interrupt only the user's own message may start it again.
-    if (outcome !== 'failed' && this.db.prepare(`SELECT 1 FROM messages WHERE agent = ? AND delivered_at IS NULL ${outcome === 'interrupted' ? 'AND sender IS NULL' : ''}`).get(id)) this.move(id, 'queued', 'Waiting for a free slot');
+    if (outcome !== 'failed' && this.db.prepare(`SELECT 1 FROM messages WHERE agent = ? AND delivered_at IS NULL AND NOT quiet ${outcome === 'interrupted' ? 'AND sender IS NULL' : ''}`).get(id)) this.move(id, 'queued', 'Waiting for a free slot');
     this.pump();
   }
 
@@ -434,8 +444,8 @@ export class Engine {
 
   private approval(id: string) { return toApproval(this.db.prepare('SELECT * FROM approvals WHERE id = ?').get(id) as Row); }
 
-  private addMessage(agentId: string, body: string, from?: From) {
-    const id = Number(this.db.prepare('INSERT INTO messages (agent, body, sender, kind, reply_to, hops) VALUES (?, ?, ?, ?, ?, ?)').run(agentId, body, from?.id ?? null, from?.kind ?? null, from?.replyTo ?? null, from?.hops ?? 0).lastInsertRowid);
+  private addMessage(agentId: string, body: string, from?: From, quiet = false) {
+    const id = Number(this.db.prepare('INSERT INTO messages (agent, body, sender, kind, reply_to, hops, quiet) VALUES (?, ?, ?, ?, ?, ?, ?)').run(agentId, body, from?.id ?? null, from?.kind ?? null, from?.replyTo ?? null, from?.hops ?? 0, quiet ? 1 : 0).lastInsertRowid);
     this.log(agentId, 'user', { id, text: body, from: from?.name, fromId: from?.kind && from.id, kind: from?.kind, replyTo: from?.replyTo });
     return id;
   }

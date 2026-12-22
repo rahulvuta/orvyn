@@ -133,6 +133,10 @@ export class Reviews {
       WHERE c.agent = ? AND a.status <> 'canceled' AND a.role = ? AND a.role_version = ? ORDER BY c.id DESC LIMIT 1`).get(author.id, roleId, version) as { id: string } | undefined)?.id;
   }
 
+  reviewersOf(agentId: string) {
+    return (this.db.prepare('SELECT DISTINCT r.reviewer FROM reviews r JOIN changes c ON c.id = r.change_id WHERE c.agent = ? AND r.reviewer IS NOT NULL').all(agentId) as { reviewer: string }[]).map((r) => r.reviewer);
+  }
+
   private async request(change: Change, author: Agent) {
     const full = show(await this.lines(change));
     const earlier = this.chain(change).filter((r) => r.change !== change.id && r.verdict === 'changes_requested').at(-1);

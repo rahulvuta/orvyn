@@ -148,3 +148,12 @@ button[aria-pressed=true]:not(.tab) { border-color: var(--ink); font-weight: 600
 .listing { padding: 8px; background: var(--desk); border-radius: 4px; max-height: 340px; overflow: auto; white-space: pre; overflow-wrap: normal; }
 .listing i { display: inline-block; width: 4ch; margin-right: 1ch; text-align: right; font-style: normal; color: var(--soft); user-select: none; }
 .capped { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 4px 10px; background: var(--paper); border: 1px solid var(--line); border-radius: 5px; }
+.link-team { stroke: var(--ink); stroke-width: 1.5; }
+.card.planned { border-style: dashed; border-color: var(--soft); background: var(--desk); }
+.card.planned[data-tone=bad] { border-color: var(--bad); }
+.card-team { width: 100%; min-height: 28px; padding: 3px 10px; border: 0; border-top: 1px solid var(--line); border-radius: 0; text-align: left; font-size: 12px; }
+.card-team:focus-visible { outline-offset: -2px; }
+.task { border-top: 1px solid var(--line); padding-top: 8px; }
+.task > :not(summary) { margin-top: 10px; }
+.warn { padding: 8px 10px; background: var(--needs-bg); color: var(--needs); border-radius: 4px; }
+.wrong { margin: 0; padding-left: 18px; color: var(--bad); }
