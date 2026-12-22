@@ -8,6 +8,7 @@ import type { Adapter, AgentEvent, Ask, OpenOptions, Session } from './adapters/
 import type { Plan } from '../shared/plan.ts';
 import { asData } from './data.ts';
 import { canMove } from './status.ts';
+import { Loop } from './stuck.ts';
 import { changeWorktrees, addWorktree, commitAll, diff, git, isDirty, merge, removeIfUnchanged, repoRoot, runSetup, target, unresolved } from './worktrees.ts';
 
 /** A problem to show the user as it is, not a fault in Orvyn. */
@@ -15,7 +16,8 @@ export class UserError extends Error {}
 
 type Row = Record<string, any>;
 type Decision = { allow: boolean; note?: string };
-type Turn = { abort: AbortController; started: Promise<void>; begun: boolean; steps: number };
+/** `cut` says why Orvyn interrupted it, and `nudge` what the agent hears so that it goes on by itself. */
+type Turn = { abort: AbortController; started: Promise<void>; begun: boolean; steps: number; loop: Loop; cut?: string; nudge?: string; byUser?: boolean };
 
 /** Who wrote a message. No sender means the user. */
 type From = { id: string; name: string; kind?: string; replyTo?: number; hops: number };
@@ -52,6 +54,8 @@ export class Engine {
   review: () => 'none' | 'pending' = () => 'none';
   /** Idle agents that an answer from another agent may wake. */
   private expecting = new Set<string>();
+  /** Agents already told once that they go in circles, until you write or they get another task. */
+  private nudged = new Set<string>();
   /** What Orvyn adds to the first message of a new agent. */
   firstMessage = async (_: Agent) => '';
   private sessions = new Map<string, Session>();
@@ -181,6 +185,7 @@ export class Engine {
     const a = this.row(agentId);
     if (!text.trim()) throw new UserError('The message is empty.');
     if (a.status === 'canceled') throw new UserError('This agent was stopped. Start a new one.');
+    this.nudged.delete(agentId);
     this.addMessage(agentId, text.trim());
     if (!this.turns.has(agentId) && a.status !== 'queued') { this.move(agentId, 'queued', 'Starting'); this.pump(); }
   }
@@ -196,6 +201,7 @@ export class Engine {
 
   /** Gives an idle agent its next task, on top of `base`. */
   assign(agentId: string, task: string, message: string, base: string) {
+    this.nudged.delete(agentId);
     this.log(agentId, 'task', { text: task }, { task, title: headline(task) });
     this.tell(agentId, message, base);
   }
@@ -225,7 +231,9 @@ export class Engine {
   async interrupt(agentId: string) {
     this.row(agentId);
     const session = this.sessions.get(agentId);
-    if (!this.turns.get(agentId)?.begun || !session) throw new UserError('There is no turn to interrupt.');
+    const turn = this.turns.get(agentId);
+    if (!turn?.begun || !session) throw new UserError('There is no turn to interrupt.');
+    turn.byUser = true; // also if Orvyn is just interrupting it: then it must not go on by itself
     await session.interrupt();
   }
 
@@ -308,7 +316,7 @@ export class Engine {
   private pump() {
     const queued = this.db.prepare("SELECT id FROM agents WHERE status = 'queued'").all() as Row[];
     for (const { id } of queued) {
-      const turn: Turn = { abort: new AbortController(), started: Promise.resolve(), begun: false, steps: 0 };
+      const turn: Turn = { abort: new AbortController(), started: Promise.resolve(), begun: false, steps: 0, loop: new Loop() };
       this.turns.set(id, turn);
       this.move(id, 'running', 'Working');
       turn.started = this.begin(id, turn).catch((e) => {
@@ -381,6 +389,26 @@ export class Engine {
     return session;
   }
 
+  /** Orvyn interrupts a turn, once. */
+  private cut(id: string, why: string, nudge?: string) {
+    const turn = this.turns.get(id), session = this.sessions.get(id);
+    if (!turn || !session || turn.cut) return;
+    turn.cut = why; turn.nudge = nudge;
+    session.interrupt().catch((err) => {
+      if (this.turns.get(id) !== turn) return; // it ended by itself first
+      session.close();
+      this.receive(id, { type: 'closed', reason: `Could not be paused: ${err.message}.` });
+    });
+  }
+
+  /** The first time it hears what it repeats and goes on. If that did not help, it waits for the user. */
+  private stuck(id: string, { what, times }: { what: string; times: number }) {
+    const ran = `"${what}" ${times} times with the same result`;
+    if (this.nudged.has(id)) return this.cut(id, `Interrupted after repeating ${ran}, also after a reminder. Send a message to continue.`);
+    this.cut(id, `Interrupted by Orvyn for repeating ${ran}. It is told to try something else.`,
+      `Orvyn stopped your turn: you repeated ${ran}, and nothing changed in between. Do not repeat it again. Work out from what you already have why it comes out this way, and try something else. If you cannot get further, call report_blocker and say what you need, or say it in your reply if you do not have that tool.`);
+  }
+
   private receive(id: string, e: AgentEvent) {
     switch (e.type) {
       case 'session': this.db.prepare('UPDATE agents SET session = ? WHERE id = ?').run(e.id, id); break;
@@ -390,8 +418,11 @@ export class Engine {
         const { status, worktree } = this.row(id);
         const summary = e.summary.replaceAll(`${worktree}/`, '');
         this.log(id, 'tool', { id: e.id, summary, state: e.state, output: e.output?.slice(-4000) }, status === 'running' ? { activity: firstLine(summary) } : {});
-        const turn = this.turns.get(id), session = this.sessions.get(id);
-        if (e.state === 'started' && turn && session && ++turn.steps === MAX_STEPS) session.interrupt().catch((err) => { session.close(); this.receive(id, { type: 'closed', reason: `Could not be paused after ${MAX_STEPS} steps: ${err.message}.` }); });
+        const turn = this.turns.get(id);
+        if (!turn) break;
+        if (e.state === 'started') { if (++turn.steps === MAX_STEPS) this.cut(id, `Interrupted after ${MAX_STEPS} steps in one turn. Send a message to continue.`); break; }
+        const found = turn.loop.add(summary, e.state === 'failed', e.output);
+        if (found) this.stuck(id, found);
         break;
       }
       case 'notice': this.log(id, 'status', { to: this.row(id).status, detail: e.text }); break;
@@ -412,14 +443,15 @@ export class Engine {
   }
 
   private endTurn(id: string, outcome: 'completed' | 'interrupted' | 'failed', error?: string) {
-    const steps = this.turns.get(id)?.steps ?? 0;
+    const { cut, nudge, byUser } = this.turns.get(id) ?? {};
     this.turns.delete(id);
     this.expire(id);
     if (outcome === 'completed') this.move(id, 'completed');
-    else if (outcome === 'interrupted') this.move(id, 'waiting', `Interrupted${steps >= MAX_STEPS ? ` after ${MAX_STEPS} steps in one turn` : ''}. Send a message to continue.`);
+    else if (outcome === 'interrupted') this.move(id, 'waiting', !byUser && cut || 'Interrupted. Send a message to continue.');
     else this.move(id, 'failed', error ?? 'The turn failed without an explanation.');
-    // After an interrupt only the user's own message may start it again.
-    if (outcome !== 'failed' && this.db.prepare(`SELECT 1 FROM messages WHERE agent = ? AND delivered_at IS NULL AND NOT quiet ${outcome === 'interrupted' ? 'AND sender IS NULL' : ''}`).get(id)) this.move(id, 'queued', 'Starting');
+    if (outcome === 'interrupted' && nudge && !byUser) { this.nudged.add(id); this.addMessage(id, nudge, this.orvyn(id)); this.move(id, 'queued', 'Starting'); }
+    // After any other interrupt only the user's own message may start it again.
+    else if (outcome !== 'failed' && this.db.prepare(`SELECT 1 FROM messages WHERE agent = ? AND delivered_at IS NULL AND NOT quiet ${outcome === 'interrupted' ? 'AND sender IS NULL' : ''}`).get(id)) this.move(id, 'queued', 'Starting');
     this.pump();
   }
 

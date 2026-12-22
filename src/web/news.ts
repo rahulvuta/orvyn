@@ -1,4 +1,4 @@
-import type { LiveMessage } from '../shared/types.ts';
+import { pausedByOrvyn, type LiveMessage } from '../shared/types.ts';
 
 /** Something to tell the user about, and what to open for it. */
 export type News = { id: number; title: string; body: string; agentId: string; change?: number };
@@ -18,6 +18,7 @@ export function freshNews() {
     const at = { id: event.id, agentId: agent.id };
     // `approval` and `change` are as they are now: a replayed event may already be dealt with.
     if (approval && event.data.state === 'pending' && approval.state === 'pending') return { ...at, title: `${agent.name} needs your approval`, body: approval.action };
+    if (event.type === 'status' && event.data.to === 'waiting' && pausedByOrvyn(agent)) return { ...at, title: `${agent.name} is paused`, body: agent.activity };
     if (!change || event.data.state !== change.state) return null;
     const about = { ...at, change: change.id };
     if (change.state === 'awaiting') return { ...about, title: `Change #${change.id} needs your approval to land`, body: change.summary };

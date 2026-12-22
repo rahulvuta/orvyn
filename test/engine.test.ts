@@ -139,6 +139,46 @@ test('an agent that never ends its turn is paused until the user says go on', as
   assert.deepEqual([s.interrupts, (await t.agent(id)).status], [1, 'running'], 'a new turn counts from zero');
 });
 
+test('an agent that repeats a failure is told once, then paused until the user writes', async () => {
+  const t = await setup();
+  const id = await t.create();
+  await t.sent(t.claude);
+  const [s] = t.claude.opened;
+  const tool = (summary: string, state: 'ok' | 'failed') => { for (const now of ['started', state] as const) s.o.onEvent({ type: 'tool', id: 'x', summary, state: now, output: now === 'started' ? undefined : '1 failing' }); };
+  for (let i = 0; i < 10; i++) { tool('$ npm test', 'failed'); tool('Edit a.txt', 'ok'); }
+  for (let i = 0; i < 3; i++) tool('$ npm test', 'failed');
+  assert.deepEqual([s.interrupts, (await t.agent(id)).status], [0, 'running'], 'editing in between is work');
+  tool('$ npm test', 'failed');
+  await t.sent(t.claude, 2);
+  assert.equal(s.interrupts, 1);
+  assert.match(s.sent[1], /you repeated "npm test" 4 times with the same result, and nothing changed in between/);
+  assert.equal((await t.agent(id)).status, 'running', 'it goes on by itself');
+  for (let i = 0; i < 4; i++) tool('$ npm test', 'failed');
+  const { status, activity } = await t.agent(id);
+  assert.deepEqual([s.interrupts, status, activity], [2, 'waiting', 'Interrupted after repeating "npm test" 4 times with the same result, also after a reminder. Send a message to continue.']);
+  t.engine.message(id, 'use npm run check');
+  await t.sent(t.claude, 3);
+  assert.deepEqual(s.sent.slice(2), ['use npm run check']);
+  for (let i = 0; i < 4; i++) tool('$ npm test', 'failed');
+  await t.sent(t.claude, 4);
+  assert.match(s.sent[3], /you repeated/, 'your message starts the count again');
+});
+
+test('an interrupt by the user stays a pause, also when Orvyn is about to send the agent on', async () => {
+  const t = await setup();
+  let end = () => {};
+  const open = t.claude.adapter.open;
+  t.claude.adapter.open = async (o) => ({ ...await open(o), interrupt: async () => { end = () => o.onEvent({ type: 'turn_ended', outcome: 'interrupted' }); } });
+  const id = await t.create();
+  await t.sent(t.claude);
+  const [s] = t.claude.opened;
+  for (let i = 0; i < 4; i++) s.o.onEvent({ type: 'tool', id: `${i}`, summary: '$ npm test', state: 'failed', output: 'no' });
+  await t.engine.interrupt(id);
+  end();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual([(await t.agent(id)).status, (await t.agent(id)).activity, s.sent.length], ['waiting', 'Interrupted. Send a message to continue.', 1]);
+});
+
 test('interrupting while a request is open pauses the agent and closes the request', async () => {
   const t = await setup();
   const id = await t.create();

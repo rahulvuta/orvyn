@@ -19,7 +19,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import type { ActivityPage, Agent, Approval, State } from '../shared/types.ts';
+import { pausedByOrvyn, type ActivityPage, type Agent, type Approval, type State } from '../shared/types.ts';
 import { get, post } from './api.ts';
 import { LandCard } from './merge.tsx';
 import { Consequence, Diff, NAMES, useAction } from './panels.tsx';
@@ -65,8 +65,7 @@ export function haltedAgents({ agents, changes, plans }: State) {
       (a.status === 'blocked' &&
         !stuck.some((c) => c.detail.startsWith(`${a.name} `)) &&
         !asking.some((p) => p.tasks.some((t) => t.agentId === a.id && t.state === 'blocked'))) ||
-      // Paused by Orvyn's step limit, not by the user.
-      (a.status === 'waiting' && a.activity.startsWith('Interrupted after')),
+      pausedByOrvyn(a),
   );
 }
 

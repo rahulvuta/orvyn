@@ -54,6 +54,9 @@ export type Agent = {
   y: number;
 };
 
+/** Orvyn paused it, not the user, and only the user can let it go on. */
+export const pausedByOrvyn = (a: Agent) => a.status === 'waiting' && a.activity.startsWith('Interrupted after');
+
 export type Approval = {
   id: string;
   agentId: string;

@@ -166,7 +166,8 @@ Orvyn reads the folder as it is on your disk, and picks up a change the next tim
 - Agents don't get your personal tool servers, plugins or settings. They are told to read `CLAUDE.md` or `AGENTS.md`. Codex can still see that you have skills in `~/.agents`, and asks before it reads one.
 - If Orvyn closes while agents work, they show as disconnected and nothing runs again by itself. Send a message to continue the same conversation.
 - If Orvyn is killed or crashes, a command that is already running finishes first. Closing the terminal window or pressing Ctrl-C stops everything.
-- An agent that uses 200 tools in one turn is paused until you write to it. There is no limit on tokens.
+- An agent that uses 200 tools in one turn is paused until you write to it.
+- An agent that goes in circles is stopped, told what it repeats, and goes on. If it happens again in the same task, it is paused until you write to it. Circles are four identical failures, six reads of the same lines, or twenty identical answers of anything else, such as waiting for a server, with no edit and nothing new in between. An agent that runs something new each time is not noticed.
 - Stopping an agent is final. Its worktree and branch stay if it changed anything.
 - Task names are written by a small model of the provider that did the work, from what you asked in that conversation. Codex conversations keep their own name if they have one, to spare its limits. Without an answer the first words of your request are used.
 - Any number of agents can work at once. They share your plan limits, so many at a time use them up sooner.

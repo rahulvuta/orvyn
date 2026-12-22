@@ -70,3 +70,14 @@ test('a change is news when it can land and when it landed', async () => {
   assert.deepEqual(titles(got), expected);
   assert.deepEqual(titles(got.toReversed()), expected.toReversed(), 'an event that arrives after a later one still counts');
 });
+
+test('an agent that Orvyn paused is news, one that you paused is not', async () => {
+  const t = await setup();
+  const [mine, looping] = [await t.add('claude'), await t.add('codex')];
+  const got: LiveMessage[] = [];
+  t.engine.subscribe((m) => got.push(m));
+  await t.engine.interrupt(mine);
+  for (let i = 0; i < 200; i++) t.session(looping).o.onEvent({ type: 'tool', id: `${i}`, summary: 'Edit a.ts', state: 'started' });
+  const news = freshNews();
+  assert.deepEqual(got.map(news).filter(Boolean).map((n) => [n!.title, n!.body]), [['Codex 1 is paused', 'Interrupted after 200 steps in one turn. Send a message to continue.']]);
+});
