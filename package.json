@@ -8,9 +8,8 @@
     "node": ">=24"
   },
   "scripts": {
-    "start": "npm run build:desktop && open dist/Orvyn.app",
-    "build:desktop": "vite build --logLevel error && sh desktop/build.sh",
-    "start:web": "vite build --logLevel error && node src/server/main.ts",
+    "start": "vite build --logLevel error && node src/server/main.ts",
+    "start:app": "vite build --logLevel error && sh desktop/build.sh && open dist/Orvyn.app",
     "typecheck": "tsc",
     "test": "node --test 'spikes/*.test.ts' 'test/*.test.ts'",
     "test:live": "node test/live.ts",

@@ -45,6 +45,8 @@ const quit = async () => { engine.close(); await Promise.all([graph.close(), imp
 process.on('SIGINT', quit);
 process.on('SIGTERM', quit);
 process.on('SIGHUP', quit); // the terminal window was closed
+// The Mac app holds this open. The system closes it however the app ends, also in a crash.
+if (process.argv.includes('--stop-with-stdin')) process.stdin.on('end', quit).resume();
 
 server.on('error', (e: NodeJS.ErrnoException) => {
   console.error(e.code === 'EADDRINUSE' ? `Port ${port} is taken. Set ORVYN_PORT to another number.` : e.message);

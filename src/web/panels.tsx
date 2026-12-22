@@ -121,11 +121,13 @@ export function NewAgent({
   project,
   role: first = 'worker',
   onDone,
+  onCancel,
 }: {
   source?: SavedSession;
   project?: string;
   role?: string;
   onDone(id: string): void;
+  onCancel?(): void;
 }) {
   const [providers, setProviders] = useState<ProviderInfo[] | null>(null);
   const [state, setState] = useState<State | null>(null);
@@ -174,7 +176,7 @@ export function NewAgent({
     );
   };
   return (
-    <form className="scroll" onSubmit={submit}>
+    <form className="scroll" onSubmit={submit} onKeyDown={(e) => e.key === 'Escape' && !task.trim() && onCancel?.()}>
       {source && (
         <p className="warn">
           Fork {source.title} with its provider history. Files start from Orvyn’s base. Review the role and tools before starting.
@@ -260,9 +262,16 @@ export function NewAgent({
         {state?.dirty && <strong> Your uncommitted edits are not included.</strong>}
       </p>
       {error}
-      <button className="primary" disabled={busy || !task.trim() || !chosen || !!info?.problem}>
-        {source ? 'Fork and send' : 'Start agent'}
-      </button>
+      <div className="row actions">
+        <button className="primary" disabled={busy || !task.trim() || !chosen || !!info?.problem}>
+          {source ? 'Fork and send' : 'Start agent'}
+        </button>
+        {onCancel && (
+          <button type="button" onClick={onCancel}>
+            Cancel
+          </button>
+        )}
+      </div>
     </form>
   );
 }

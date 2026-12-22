@@ -8,6 +8,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
     let server = Process()
     let output = Pipe()
     let errors = Pipe()
+    let lifeline = Pipe() // the service stops when this closes, also if the app crashes
     var port = 4317
     var closing = false
     var ready = false
@@ -61,7 +62,8 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
         server.environment = env
         server.currentDirectoryURL = root
         server.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        server.arguments = ["node", "src/server/main.ts"]
+        server.arguments = ["node", "src/server/main.ts", "--stop-with-stdin"]
+        server.standardInput = lifeline
         server.standardOutput = output
         server.standardError = errors
         errors.fileHandleForReading.readabilityHandler = { handle in

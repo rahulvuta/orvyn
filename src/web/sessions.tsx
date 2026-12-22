@@ -310,8 +310,7 @@ function Details({ s, l, focus }: { s: SavedSession; l: LibraryState; focus(id: 
       {fork && (
         <div className="shade">
           <section className="surface column fork modal" role="dialog" aria-label="Fork session">
-            <NewAgent source={s} project={l.project} onDone={focus} />
-            <button onClick={() => start(false)}>Cancel</button>
+            <NewAgent source={s} project={l.project} onDone={focus} onCancel={() => start(false)} />
           </section>
         </div>
       )}

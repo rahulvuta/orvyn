@@ -345,3 +345,4 @@ form.foot .row{margin:0;padding:6px;border-top:1px solid var(--line)}
 .external .session-title>svg{color:var(--accent);flex:none}
 .fork.modal{width:min(560px,95vw);padding:10px}
 .tabs>.quiet{margin-right:6px}
+.fork .actions{position:sticky;bottom:-12px;margin:0;padding:10px 0 12px;background:var(--paper);border-top:1px solid var(--line)}

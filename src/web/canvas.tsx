@@ -316,12 +316,15 @@ function Board(props: Props & { storage: string; tab?: Tab }) {
       });
     });
   }
+  // Room for the overview at the top, the approvals bar at the bottom and the zoom buttons on the left.
+  const rows = overview ? new Set(visible.map((a) => label(a, approvals).tone)).size : 0;
+  const fit = { maxZoom: 1, padding: { top: `${76 + rows * 30}px`, bottom: '100px', left: '70px', right: '40px' } } as const;
   const fitted = useRef(!!layout.camera);
   useEffect(() => {
     if (fitted.current || props.library.loading || !nodes.length) return;
     const timer = window.setTimeout(() => {
       fitted.current = true;
-      void flow.fitView({ maxZoom: 1, padding: 0.18 });
+      void flow.fitView(fit);
     }, 80);
     return () => clearTimeout(timer);
   }, [props.library.loading, nodes.length]);
@@ -383,7 +386,7 @@ function Board(props: Props & { storage: string; tab?: Tab }) {
       h = Math.max(h, open ? (layout.sizes[a.id]?.height ?? 515) : 124);
     });
     set({ ...layout, positions });
-    requestAnimationFrame(() => flow.fitView({ maxZoom: 1, padding: 0.24 }));
+    requestAnimationFrame(() => flow.fitView(fit));
   }
   const keyDown = (e: KeyboardEvent) => {
     if ((e.target as HTMLElement).closest('button,input,textarea,select,summary')) return;
@@ -415,7 +418,7 @@ function Board(props: Props & { storage: string; tab?: Tab }) {
           disableKeyboardA11y
           defaultViewport={layout.camera}
           fitView={!layout.camera}
-          fitViewOptions={{ maxZoom: 1, padding: 0.18 }}
+          fitViewOptions={fit}
           onMoveEnd={(event, camera) => {
             if (event) fitted.current = true;
             set((l) => ({ ...l, camera }));
@@ -443,7 +446,7 @@ function Board(props: Props & { storage: string; tab?: Tab }) {
           }}
         >
           {prefs.dots && <Background gap={18} size={1} color="#45445d" />}
-          <Controls showInteractive={false} fitViewOptions={{ maxZoom: 1, padding: 0.24 }} />
+          <Controls showInteractive={false} fitViewOptions={fit} />
           {prefs.map && !!nodes.length && (
             <MiniMap pannable zoomable position="bottom-left" nodeColor="#8d7abf" maskColor="#10121dcc" nodeBorderRadius={5} />
           )}

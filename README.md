@@ -25,9 +25,9 @@ npm install
 npm start
 ```
 
-On macOS, this builds and opens Orvyn in its own window. You need the Xcode Command Line Tools. You can also reopen `dist/Orvyn.app` directly. Keep it in this project, as it uses the local server source, installed dependencies and Node. Quit with ⌘Q to stop the server. For browser mode, use `npm run start:web`.
+Your browser opens. Give Orvyn the folder of a Git repository, then plan with a manager or add one agent.
 
-Give Orvyn the folder of a Git repository, then plan with a manager or add one agent.
+On a Mac you can run it in its own window instead, with `npm run start:app`. That needs the Xcode Command Line Tools. Quit with ⌘Q. The app it builds, `dist/Orvyn.app`, only works inside this folder.
 
 Orvyn starts the `claude` and `codex` programs you already have. It never asks for, reads or stores your login. If you are not running it only for yourself, use an API key for Claude.
 
@@ -35,7 +35,7 @@ Orvyn starts the `claude` and `codex` programs you already have. It never asks f
 
 ```mermaid
 flowchart LR
-  you["Orvyn desktop"] <-->|"approvals and live events"| orvyn
+  you["You, in the browser or the Mac app"] <-->|"approvals and live events"| orvyn
   subgraph orvyn["Orvyn, one local program"]
     engine["Agents, plans and limits"]
     codemap["Code graph and context"]

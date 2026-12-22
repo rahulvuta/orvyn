@@ -87,6 +87,13 @@ const menu = [
 ] as const;
 type Page = (typeof menu)[number][0] | 'project' | 'github' | 'plan' | 'new';
 type Route = { show: Page; id?: number | string; role?: string };
+/** A shortcut must not leave a page that holds text you have not sent or saved. */
+const writing = () =>
+  !!document.querySelector('.modal') ||
+  [...document.querySelectorAll<HTMLInputElement>('.page textarea, form.scroll input:not([type=radio], [type=checkbox])')].some((x) =>
+    x.value.trim(),
+  );
+
 export function App() {
   const [route, setRoute] = useState<Route>({ show: 'canvas' });
   const [prefs, update] = useSaved('orvyn:preferences', defaults);
@@ -123,9 +130,9 @@ export function App() {
       }
       if (e.key === 'Escape') {
         if (search !== null) setSearch(null);
-        else if (show !== 'graph' && !(e.target as HTMLElement).closest('input,select,textarea,.modal')) home();
+        else if (show !== 'graph' && !(e.target as HTMLElement).closest('input,select,textarea,.modal') && !writing()) home();
       }
-      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key === 'a' && !(e.target as HTMLElement).closest('input,textarea,select'))
+      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key === 'a' && !(e.target as HTMLElement).closest('input,textarea,select') && !writing())
         go('inbox');
     };
     window.addEventListener('keydown', handle);
