@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { freshNews, type News } from './news.ts';
 import type { Approval, LiveMessage, LogEvent, State } from '../shared/types.ts';
 
 export async function get<T>(path: string): Promise<T> { return answer(await fetch(`/api/${path}`)); }
@@ -16,7 +17,7 @@ async function answer(r: Response) {
 const upsert = <T extends { id: string | number }>(list: T[], item: T) => list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item];
 
 /** The service is the source of truth: load once, then apply each event as it arrives. */
-export function useOrvyn() {
+export function useOrvyn(onNews: (n: News) => void) {
   const [state, setState] = useState<State | null>(null);
   const [live, setLive] = useState<LogEvent[]>([]);
   const [typing, setTyping] = useState<Record<string, string>>({});
@@ -30,6 +31,7 @@ export function useOrvyn() {
     get<State>('state').then((s) => {
       if (gone) return;
       setState(s); setLive([]); setTyping({}); setProblem('');
+      const news = freshNews();
       source = new EventSource(`/api/events?after=${s.lastEvent}`);
       source.onopen = () => setProblem('');
       source.onerror = () => {
@@ -50,6 +52,8 @@ export function useOrvyn() {
           links: (event.type === 'message' || event.type === 'review') && !old.links.some((l) => l.from === agent.id && l.to === event.data.toId && l.kind === event.type) ? [...old.links, { from: agent.id, to: event.data.toId, kind: event.type }] : old.links,
           changes: change ? upsert(old.changes, change).filter((c) => c.state !== 'replaced') : old.changes,
         });
+        const fresh = news(m);
+        if (fresh) onNews(fresh);
       };
     }, (e) => { if (!gone) setProblem(e.message); });
     return () => { gone = true; source?.close(); };

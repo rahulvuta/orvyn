@@ -7,7 +7,9 @@ import type { Marks } from './impact.tsx';
 import { ChangePanel, LandCard, MergeLine } from './merge.tsx';
 import { Anchors, edgeTypes, edgesFrom } from './links.tsx';
 import { nearest } from './move.ts';
+import type { News } from './news.ts';
 import { needsYou, PlanCards, PlanList, plannedNodes, PlannedCard, PlanPanel, teamEdges, teamOf, type PlannedNode } from './plans.tsx';
+import { Alerts, notify } from './notify.tsx';
 import { ApprovalCard, Inspector, NewAgent, OpenProject } from './panels.tsx';
 import { ReviewCard } from './review.tsx';
 import { RolesPanel } from './roles.tsx';
@@ -47,7 +49,7 @@ const nodeTypes = { agent: Card, planned: PlannedCard };
 type Panel = { show: 'agent'; id: string } | { show: 'change'; id: number } | { show: 'plan'; id: number | null } | { show: 'new'; role?: string } | { show: 'inbox' | 'project' | 'roles' | 'plans' | 'usage' } | null;
 
 function Workspace() {
-  const { state, live, typing, problem, reload } = useOrvyn();
+  const { state, live, typing, problem, reload } = useOrvyn((n) => notify(n, () => openItem.current(n)));
   const [panel, setPanel] = useState<Panel>(null);
   const [view, setView] = useState<'agents' | 'graph'>('agents');
   const [nodes, setNodes, onNodesChange] = useNodesState<AgentNode | PlannedNode>([]);
@@ -57,6 +59,13 @@ function Workspace() {
   const flow = useReactFlow();
   const desk = useRef<HTMLElement>(null);
   const agents = state?.agents ?? [];
+  // A notification can be clicked long after it was shown, so this looks at what is there now.
+  const openItem = useRef((_: News) => {});
+  openItem.current = ({ agentId, change }) => {
+    if (state?.changes.some((c) => c.id === change)) setPanel({ show: 'change', id: change! });
+    else if (agents.some((a) => a.id === agentId)) setPanel({ show: 'agent', id: agentId });
+    else setNotice('That item is not in the open repository.');
+  };
   const approvals = state?.approvals ?? [];
   const selected = panel?.show === 'agent' ? panel.id : null;
 
@@ -158,6 +167,7 @@ function Workspace() {
               {blocked.map((a) => <article key={a.id} className="approval"><p><strong>{a.name}</strong> is blocked</p><p>{a.activity}</p><div className="row"><button onClick={() => setPanel({ show: 'agent', id: a.id })}>Open {a.name}</button></div></article>)}
               {ready.map((c) => <LandCard key={c.id} change={c} onOpen={() => setPanel({ show: 'change', id: c.id })} />)}
               {!needs && <p className="muted">Nothing is waiting for you.</p>}
+              <Alerts />
             </section>}
             {show.show === 'roles' && <RolesPanel />}
             {show.show === 'usage' && <UsagePanel agents={agents} />}
