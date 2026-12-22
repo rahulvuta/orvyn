@@ -36,16 +36,16 @@ flowchart LR
   you["You, in the browser"] <-->|"approvals and live events"| orvyn
   subgraph orvyn["Orvyn, one local program"]
     engine["Agents, plans and limits"]
-    graph["Code graph and context"]
-    line["Merge line"]
+    codemap["Code graph and context"]
+    gate["Merge line"]
   end
   engine <--> claude["Your claude program"]
   engine <--> codex["Your codex program"]
   claude --> w1["Worktree"]
   codex --> w2["Worktree"]
-  w1 & w2 -->|"handed-in work"| line
-  line -->|"passed and approved"| branch["orvyn/integration"]
-  branch --> graph
+  w1 & w2 -->|"handed-in work"| gate
+  gate -->|"passed and approved"| branch["orvyn/integration"]
+  branch --> codemap
 ```
 
 Models propose and Orvyn's code decides: what may run, who may do what, what waits for what and what lands is ordinary code with tests. Agents reach each other only through Orvyn's own tool server, where a token says who is calling. Everything runs on your machine, and your code goes only to the providers you already use. The reasons behind the design are in [docs/PLAN.md](docs/PLAN.md).
