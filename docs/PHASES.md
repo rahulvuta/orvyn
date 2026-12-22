@@ -370,6 +370,13 @@ Also fixed: stopping a background read while it loaded could take the whole serv
 
 **Needs:** the full demo path working twice in a row.
 
+**Demo path, tried live three times** on Haiku and GPT-6-Luna, from a goal to landed changes, with automatic review on. In each run the plan was edited by hand before approval so that both tasks ran at once: given both tasks, the manager orders them and prevents the conflict.
+- Run 1: worked. One change was blocked by the other, fixed by its agent, reviewed and landed.
+- Run 2: got stuck. An agent waited for code to land and was not woken when it did. Fixed.
+- Run 3, with the fixes: worked, without detours.
+
+Two good runs in a row are still to be shown.
+
 | Order | Feature | Accept when |
 |---|---|---|
 | 1 | **Usage panel:** tokens per agent, Codex limits and reset time | Every number shows its source and time; missing data says so |
