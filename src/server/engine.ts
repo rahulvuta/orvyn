@@ -14,13 +14,15 @@ export class UserError extends Error {}
 
 type Row = Record<string, any>;
 type Decision = { allow: boolean; note?: string };
-type Turn = { abort: AbortController; started: Promise<void>; begun: boolean };
+type Turn = { abort: AbortController; started: Promise<void>; begun: boolean; steps: number };
 
 /** Who wrote a message. No sender means the user. */
 type From = { id: string; name: string; kind?: string; replyTo?: number; hops: number };
 
 /** How many messages may lead to one another between agents before the user has to say something. */
 const MAX_HOPS = 6;
+/** How many tools an agent may use in one turn, so that one stuck in a loop cannot use up the plan unnoticed. */
+const MAX_STEPS = 200;
 
 const firstLine = (s: string) => s.trim().split('\n')[0].slice(0, 160);
 export const redact = (s: string) => s.replace(/\b(sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[\w-]{10,})/g, '[hidden key]');
@@ -293,7 +295,7 @@ export class Engine {
     const queued = this.db.prepare("SELECT id FROM agents WHERE status = 'queued' ORDER BY (SELECT max(id) FROM messages WHERE agent = agents.id)").all() as Row[];
     for (const { id } of queued) {
       if (this.turns.size >= this.maxRunning) return;
-      const turn: Turn = { abort: new AbortController(), started: Promise.resolve(), begun: false };
+      const turn: Turn = { abort: new AbortController(), started: Promise.resolve(), begun: false, steps: 0 };
       this.turns.set(id, turn);
       this.move(id, 'running', 'Working');
       turn.started = this.begin(id, turn).catch((e) => {
@@ -375,6 +377,8 @@ export class Engine {
         const { status, worktree } = this.row(id);
         const summary = e.summary.replaceAll(`${worktree}/`, '');
         this.log(id, 'tool', { id: e.id, summary, state: e.state, output: e.output?.slice(-4000) }, status === 'running' ? { activity: firstLine(summary) } : {});
+        const turn = this.turns.get(id), session = this.sessions.get(id);
+        if (e.state === 'started' && turn && session && ++turn.steps === MAX_STEPS) session.interrupt().catch((err) => { session.close(); this.receive(id, { type: 'closed', reason: `Could not be paused after ${MAX_STEPS} steps: ${err.message}.` }); });
         break;
       }
       case 'notice': this.log(id, 'status', { to: this.row(id).status, detail: e.text }); break;
@@ -395,10 +399,11 @@ export class Engine {
   }
 
   private endTurn(id: string, outcome: 'completed' | 'interrupted' | 'failed', error?: string) {
+    const steps = this.turns.get(id)?.steps ?? 0;
     this.turns.delete(id);
     this.expire(id);
     if (outcome === 'completed') this.move(id, 'completed');
-    else if (outcome === 'interrupted') this.move(id, 'waiting', 'Interrupted. Send a message to continue.');
+    else if (outcome === 'interrupted') this.move(id, 'waiting', `Interrupted${steps >= MAX_STEPS ? ` after ${MAX_STEPS} steps in one turn` : ''}. Send a message to continue.`);
     else this.move(id, 'failed', error ?? 'The turn failed without an explanation.');
     // After an interrupt only the user's own message may start it again.
     if (outcome !== 'failed' && this.db.prepare(`SELECT 1 FROM messages WHERE agent = ? AND delivered_at IS NULL AND NOT quiet ${outcome === 'interrupted' ? 'AND sender IS NULL' : ''}`).get(id)) this.move(id, 'queued', 'Waiting for a free slot');

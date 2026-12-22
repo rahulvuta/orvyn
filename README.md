@@ -6,7 +6,7 @@ Orvyn is being built in phases. Today it covers sessions, approvals, worktrees, 
 
 ## Run it
 
-You need Node 24 or newer, Git, and at least one of these, signed in:
+You need Node 24 or newer (tested on 26), Git, and at least one of these, signed in:
 
 - [Claude Code](https://code.claude.com/docs): `claude auth login`, or set `ANTHROPIC_API_KEY`
 - [Codex](https://developers.openai.com/codex): `codex login`
@@ -107,6 +107,8 @@ A server runs with your full access, even for a read-only role. Orvyn asks you b
 - Checks keep ignored files such as `node_modules` between runs, so a check that trusts old build output can be fooled.
 - Agents don't get your personal tool servers, plugins or settings. They are told to read `CLAUDE.md` or `AGENTS.md`. Codex can still see that you have skills in `~/.agents`, and asks before it reads one.
 - If Orvyn closes while agents work, they show as disconnected and nothing runs again by itself. Send a message to continue the same conversation.
+- If Orvyn is killed or crashes, a command that is already running finishes first. Closing the terminal window or pressing Ctrl-C stops everything.
+- An agent that uses 200 tools in one turn is paused until you write to it. There is no limit on tokens.
 - Stopping an agent is final. Its worktree and branch stay if it changed anything.
 - At most four agents work at once. The rest wait.
 - The code graph reads TypeScript only. In other repositories agents work as usual, without context from Orvyn.

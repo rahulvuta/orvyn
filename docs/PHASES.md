@@ -409,10 +409,11 @@ Also fixed: stopping a background read while it loaded could take the whole serv
 - [ ] Results page with quality, tokens, time, overhead and limits
 
 **Tasks: reliability**
-- [ ] Disconnect, restart, cancel and usage-limit drills with real providers
-- [ ] Keyboard, contrast and 50-node canvas pass
-- [ ] Security pass against PLAN.md section 6
-- [ ] Fresh clone on a clean folder, following the README
+- [ ] Usage-limit drill with a real provider: not done, it would need a used-up plan. Tests cover a failed turn
+- [x] Disconnect, restart and cancel drills with real providers. Found: closing the terminal window left a running check behind (fixed)
+- [x] Keyboard, contrast and 50-node canvas pass
+- [x] Security pass against PLAN.md section 6. Found: no limit on a turn that never ends (added)
+- [x] Fresh clone on a clean folder, following the README
 
 **Tasks: submission**
 - [ ] README: what it does, setup, sign-in, architecture, limits, credits, AI disclosure

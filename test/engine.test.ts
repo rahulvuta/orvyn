@@ -114,6 +114,23 @@ test('interrupt pauses, a message continues, usage adds up', async () => {
   assert.deepEqual((await t.agent(id)).usage, { input: 15, cached: 4, output: 2 });
 });
 
+test('an agent that never ends its turn is paused until the user says go on', async () => {
+  const t = await setup();
+  const id = await t.create();
+  await t.sent(t.claude);
+  const [s] = t.claude.opened;
+  const steps = (n: number) => { for (let i = 0; i < n; i++) for (const state of ['started', 'ok'] as const) s.o.onEvent({ type: 'tool', id: `${i}`, summary: 'Edit a.txt', state }); };
+  steps(199);
+  assert.deepEqual([s.interrupts, (await t.agent(id)).status], [0, 'running']);
+  steps(1);
+  const { status, activity } = await t.agent(id);
+  assert.deepEqual([s.interrupts, status, activity], [1, 'waiting', 'Interrupted after 200 steps in one turn. Send a message to continue.']);
+  t.engine.message(id, 'go on');
+  await t.sent(t.claude, 2);
+  steps(199);
+  assert.deepEqual([s.interrupts, (await t.agent(id)).status], [1, 'running'], 'a new turn counts from zero');
+});
+
 test('interrupting while a request is open pauses the agent and closes the request', async () => {
   const t = await setup();
   const id = await t.create();

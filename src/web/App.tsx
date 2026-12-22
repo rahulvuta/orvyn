@@ -124,7 +124,8 @@ function Workspace() {
   const asking = plans.filter(needsYou);
   // A reviewer that stopped is already named on the card of its review.
   const blocked = agents.filter((a) => a.status === 'blocked' && !stuck.some((c) => c.detail.startsWith(`${a.name} `)) && !asking.some((p) => p.tasks.some((t) => t.agentId === a.id && t.state === 'blocked')));
-  const needs = approvals.length + ready.length + stuck.length + blocked.length + asking.length;
+  const paused = agents.filter((a) => a.status === 'waiting' && a.activity.startsWith('Interrupted after')); // by Orvyn's step limit, not by the user
+  const needs = approvals.length + ready.length + stuck.length + blocked.length + paused.length + asking.length;
   const change = panel?.show === 'change' ? state.changes.find((c) => c.id === panel.id) : undefined;
   const plan = panel?.show === 'plan' ? plans.find((p) => p.id === panel.id) : undefined;
   const show = !state.project ? { show: 'project' as const } : panel;
@@ -168,7 +169,7 @@ function Workspace() {
               <PlanCards plans={asking} agents={agents} onOpen={(id) => setPanel({ show: 'plan', id })} />
               {approvals.map((p) => <ApprovalCard key={p.id} approval={p} agent={agents.find((a) => a.id === p.agentId)} />)}
               {stuck.map((c) => <ReviewCard key={c.id} change={c} onOpen={() => setPanel({ show: 'change', id: c.id })} />)}
-              {blocked.map((a) => <article key={a.id} className="approval"><p><strong>{a.name}</strong> is blocked</p><p>{a.activity}</p><div className="row"><button onClick={() => setPanel({ show: 'agent', id: a.id })}>Open {a.name}</button></div></article>)}
+              {[...blocked, ...paused].map((a) => <article key={a.id} className="approval"><p><strong>{a.name}</strong> is {a.status === 'blocked' ? 'blocked' : 'paused'}</p><p>{a.activity}</p><div className="row"><button onClick={() => setPanel({ show: 'agent', id: a.id })}>Open {a.name}</button></div></article>)}
               {ready.map((c) => <LandCard key={c.id} change={c} onOpen={() => setPanel({ show: 'change', id: c.id })} />)}
               {!needs && <p className="muted">Nothing is waiting for you.</p>}
               <Alerts />
