@@ -91,11 +91,11 @@ export function ChangePanel({ change: c, agent, agents }: { change: Change; agen
       </section>
       <div className="scroll">
         {loading.error}
-        <Reviews change={c} agents={agents} />
-        {v?.sentAt && c.state === 'blocked' && <p className="muted">{agent?.name} has this evidence and the landed code. Submit its work again when it is done.</p>}
+        {v?.sentAt && c.state === 'blocked' && <p className="muted">{agent?.name} has this evidence and the landed code, and can hand in a fixed version.</p>}
         {v && v.conflicts.length > 0 && <div><h3>Git could not merge</h3>{v.conflicts.map((f) => <p key={f} className="code">{f}</p>)}</div>}
         {v?.together && <table><tbody>{rows.filter(([, r]) => r).map(([name, r]) => { const t = result(r); return <tr key={name}><th scope="row">{name}</th><td><span className="status" data-tone={t.tone}>{t.text}</span></td></tr>; })}</tbody></table>}
         {v?.together && <details open={v.together.code !== 0}><summary>Output of <span className="code">{v.together.command}</span></summary><pre className="output">{v.together.output || 'No output.'}</pre></details>}
+        <Reviews change={c} agents={agents} />
         <h3>What it changes</h3>
         {found && <Diff diff={found.diff} />}
       </div>

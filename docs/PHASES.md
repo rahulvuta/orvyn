@@ -207,13 +207,20 @@ Each phase takes as long as it takes. Move on when its acceptance list passes, n
 **Risks:** slow checks make the queue feel stuck. Show the current command and elapsed time; keep the demo suite under 10 seconds.
 **Fallback:** if automatic repair is unreliable, the user sends the evidence to the agent with one click.
 
-### Checkpoint: thin slice
+### Checkpoint: thin slice (passed)
 
 After phases 1, 2 and 5A, this must work live without help: *two providers, two worktrees, one review, one blocked merge, one landed fix.* If it doesn't, stop adding features and fix it.
 
+**What happened live**
+- Claude 1 changed `cartTotal()` to cents. Codex 2 found a half-cent case, Claude 1 fixed it, and it landed.
+- Codex 1 built shipping in dollars. Its tests passed and Claude 2 approved it, but the merge line blocked it against the landed code. Codex 1 repaired it from the evidence and submitted again by itself.
+- The repair passed every test, and Claude 2 still found mixed units in it. The next version landed. Tests and reviews each caught something the other missed.
+- The user's part was allowing commands and pressing **Land it** twice.
+- Agents see each other's tasks, so Codex 1 first wrote for cents before that code had landed. That makes the clash in the demo less predictable. The two patches in `demo/patches` always produce it.
+
 ---
 
-## Phase 4: Graph and context (done, tools not yet connected)
+## Phase 4: Graph and context (done)
 
 **Purpose:** a shared, accurate map of the code, so agents don't rediscover it each time.
 

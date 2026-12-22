@@ -35,7 +35,7 @@ export function ReviewCard({ change: c, onOpen }: { change: Change; onOpen(): vo
   );
 }
 
-/** The reviews of this change and of the versions it replaced. */
+/** The reviews of this change and of the versions it replaced, newest first. */
 export function Reviews({ change: c, agents }: { change: Change; agents: Agent[] }) {
   const [found, setFound] = useState<Review[]>([]);
   const { run, error } = useAction();
@@ -44,7 +44,7 @@ export function Reviews({ change: c, agents }: { change: Change; agents: Agent[]
     <>
       {error}
       {found.length > 0 && <h3>Review</h3>}
-      {found.map((r) => {
+      {found.toReversed().map((r) => {
         const who = agents.find((a) => a.id === r.reviewer);
         return (
           <div key={r.change} className="review">
