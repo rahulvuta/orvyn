@@ -22,7 +22,7 @@ type From = { id: string; name: string; kind?: string; replyTo?: number; hops: n
 const MAX_HOPS = 6;
 
 const firstLine = (s: string) => s.trim().split('\n')[0].slice(0, 160);
-const redact = (s: string) => s.replace(/\b(sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[\w-]{10,})/g, '[hidden key]');
+export const redact = (s: string) => s.replace(/\b(sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[\w-]{10,})/g, '[hidden key]');
 
 const toAgent = (r: Row): Agent => ({
   id: r.id, name: r.name, role: r.role_name, roleId: r.role, roleVersion: r.role_version, access: r.access, provider: r.provider, model: r.model, task: r.task, status: r.status, activity: r.activity,
@@ -45,6 +45,8 @@ export class Engine {
   review: () => 'none' | 'pending' = () => 'none';
   /** Idle agents that an answer from another agent may wake. */
   private expecting = new Set<string>();
+  /** What Orvyn adds to the first message of a new agent. */
+  firstMessage = async (_: Agent) => '';
   private sessions = new Map<string, Session>();
   private turns = new Map<string, Turn>();
   private asking = new Map<string, { agentId: string; answer(d: Decision): void }>();
@@ -181,7 +183,7 @@ export class Engine {
     if (to.status === 'canceled') throw new UserError(`${to.name} was stopped.`);
     if (replyTo !== undefined && !this.db.prepare('SELECT 1 FROM messages WHERE id = ? AND sender = ? AND agent = ?').get(replyTo, toId, fromId)) throw new UserError(`Message ${replyTo} is not one that ${to.name} sent you.`);
     const hops = this.hops(fromId) + 1;
-    if (hops > MAX_HOPS) throw new UserError(`Not sent. Agents have sent ${MAX_HOPS} messages in a row without the user. End your turn and tell the user what is still open.`);
+    if (hops > MAX_HOPS) throw new UserError(`Not sent. Agents have sent ${MAX_HOPS} messages in a row without the user. If something is still open, call report_blocker, or say it in your reply if you do not have that tool. Then end your turn.`);
     const id = this.addMessage(toId, text, { id: fromId, name: from.name, kind, replyTo, hops });
     this.log(fromId, 'message', { id, toId, to: to.name, text, kind, replyTo });
     if (!this.turns.has(toId) && (['completed', 'blocked'].includes(to.status) || this.expecting.has(toId))) { this.move(toId, 'queued', 'Waiting for a free slot'); this.pump(); }
@@ -315,6 +317,8 @@ export class Engine {
       }
       this.patch(id, { base: a.bring_in, bring_in: null });
     }
+    const context = a.session ? '' : await this.firstMessage(toAgent(a));
+    if (signal.aborted) return;
     let session = this.sessions.get(id);
     if (!session) {
       session = await this.connect(a);
@@ -327,7 +331,7 @@ export class Engine {
     for (const m of waiting) this.db.prepare('UPDATE messages SET delivered_at = ? WHERE id = ?').run(now, m.id);
     turn.begun = true;
     const words = waiting.map((m) => !m.name ? m.body : `${asData(`Message ${m.id} from ${m.name} (${m.role_name}), ${m.kind}${m.reply_to ? `, answering your message ${m.reply_to}` : ''}`, m.body)}${m.kind === 'request' ? `\nIt waits for your answer: send_message to "${m.name}" with reply_to ${m.id}.` : ''}`);
-    await session.send([this.brief(toAgent(a)), ...words].filter(Boolean).join('\n\n'));
+    await session.send([this.brief(toAgent(a)), ...words, context].filter(Boolean).join('\n\n'));
   }
 
   private async connect(a: Row) {

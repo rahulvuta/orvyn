@@ -6,8 +6,11 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { claude } from './adapters/claude.ts';
 import { codex } from './adapters/codex.ts';
+import { contextRoutes, giveContext } from './context.ts';
 import { openDb } from './db.ts';
 import { Engine } from './engine.ts';
+import { Graph } from './graph.ts';
+import { graphTools } from './graph-tools.ts';
 import { createServer } from './http.ts';
 import { Queue } from './queue.ts';
 import { createTeam } from './team.ts';
@@ -27,11 +30,13 @@ try { lock.exec('BEGIN EXCLUSIVE'); } catch {
 
 const db = openDb(join(home, 'orvyn.db'));
 const engine = new Engine({ db, home, adapters });
-const team = createTeam({ engine, db, adapters, url: `http://127.0.0.1:${port}/mcp` });
 const queue = new Queue({ engine, db, home });
-const server = createServer({ engine, adapters, key, port: () => port, web: join(import.meta.dirname, '../../dist/web'), routes: [queue.routes, ...team.routes], team });
+const graph = new Graph({ engine, file: join(home, 'graph.db') });
+giveContext({ engine, graph, db });
+const team = createTeam({ engine, db, adapters, url: `http://127.0.0.1:${port}/mcp`, tools: graphTools({ graph, db }) });
+const server = createServer({ engine, adapters, key, port: () => port, web: join(import.meta.dirname, '../../dist/web'), routes: [queue.routes, graph.routes, contextRoutes(db), ...team.routes], team });
 
-const quit = async () => { engine.close(); await queue.close(); lock.close(); process.exit(0); };
+const quit = async () => { engine.close(); graph.close(); await queue.close(); lock.close(); process.exit(0); };
 process.on('SIGINT', quit);
 process.on('SIGTERM', quit);
 

@@ -1,0 +1,69 @@
+export type NodeKind = 'file' | 'function' | 'class' | 'interface' | 'type' | 'constant' | 'test';
+
+/** `calls` includes `new` and JSX. `uses` reads a value or passes a function on. `tests` is what a test reaches directly. */
+export type EdgeKind = 'imports' | 'calls' | 'uses' | 'uses-type' | 'extends' | 'implements' | 'tests';
+
+export type GraphNode = {
+  /** `path` for a file, `path#name` for what it declares. Methods are functions named `Class.method`. */
+  id: string;
+  file: string;
+  kind: NodeKind;
+  name: string;
+  line: number;
+  endLine: number;
+  signature: string;
+  doc: string;
+  exported: boolean;
+};
+
+export type GraphEdge = {
+  from: string;
+  /** Null when the compiler could not tell where it leads. `text` then holds the code as written. */
+  to: string | null;
+  toFile: string | null;
+  kind: EdgeKind;
+  text: string;
+  file: string;
+  line: number;
+};
+
+export type GraphStatus = {
+  /** `none`: no repository. `unsupported`: no TypeScript in it. While `indexing`, an earlier revision may still be readable. */
+  state: 'none' | 'indexing' | 'ready' | 'unsupported' | 'failed';
+  /** The commit the stored graph describes. Null until there is one. */
+  revision: string | null;
+  files: number;
+  unresolved: number;
+  /** What it is reading now, or what went wrong. */
+  detail: string;
+};
+
+/** One end of an edge, seen from a node. */
+export type Link = { direction: 'in' | 'out'; kind: EdgeKind; resolved: boolean; node: GraphNode | null; text: string; file: string; line: number };
+
+/** `declares` lists a file's own nodes. `more` counts links beyond those returned. */
+export type NodeDetails = { revision: string; node: GraphNode; links: Link[]; more: number; declares: GraphNode[]; source: string };
+export type Found = { revision: string; nodes: GraphNode[] };
+
+/** A box in the graph view: a folder, a file, a symbol, or a target the compiler could not resolve. */
+export type ViewNode = { id: string; kind: NodeKind | 'folder' | 'unresolved'; name: string; path: string; line: number; files: number; unresolved: number };
+export type ViewEdge = { from: string; to: string; kinds: EdgeKind[]; count: number };
+export type View = { revision: string; nodes: ViewNode[]; edges: ViewEdge[]; total: number };
+
+export type PackItem = {
+  kind: NodeKind | 'rule' | 'note';
+  name: string;
+  file: string;
+  line: number;
+  endLine: number;
+  /** Why it was chosen. */
+  reason: string;
+  text: string;
+  tokens: number;
+};
+
+/** What a new agent was given. `left` counts pieces that did not fit. */
+export type Pack = { revision: string; budget: number; tokens: number; items: PackItem[]; left: number; text: string };
+
+/** Null pack: the agent started without one, and `problem` says why. */
+export type AgentPack = { pack: Pack | null; problem: string };

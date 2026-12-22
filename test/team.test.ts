@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -10,6 +11,9 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { Status } from '../src/shared/types.ts';
 import { openDb } from '../src/server/db.ts';
 import { Engine } from '../src/server/engine.ts';
+import { contextRoutes, giveContext } from '../src/server/context.ts';
+import { Graph } from '../src/server/graph.ts';
+import { graphTools } from '../src/server/graph-tools.ts';
 import { createServer } from '../src/server/http.ts';
 import { Queue } from '../src/server/queue.ts';
 import { readDiff } from '../src/server/reviews.ts';
@@ -25,9 +29,11 @@ const settle = () => new Promise((r) => setTimeout(r, 150));
 const servers: http.Server[] = [];
 after(() => { for (const s of servers) { s.closeAllConnections(); s.close(); } });
 
+const newShop = () => { const path = join(realpathSync(mkdtempSync(join(tmpdir(), 'orvyn-shop-'))), 'shop'); execFileSync(join(import.meta.dirname, '../demo/new-shop.sh'), [path]); return path; };
+
 /** The whole service with scripted providers. Tools are called over HTTP, as a real agent does. */
-async function setup(o: { patience?: number; reviews?: boolean; check?: string } = {}) {
-  const repo = realpathSync(tempRepo({ 'a.ts': 'one\ntwo\nthree\n', 'gone.ts': 'old\n' }));
+async function setup(o: { patience?: number; reviews?: boolean; check?: string; shop?: boolean } = {}) {
+  const repo = o.shop ? newShop() : realpathSync(tempRepo({ 'a.ts': 'one\ntwo\nthree\n', 'gone.ts': 'old\n' }));
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'orvyn-home-')));
   const db = openDb(join(home, 'orvyn.db'));
   const fakes = { claude: fakeAdapter('claude'), codex: fakeAdapter('codex') };
@@ -40,8 +46,12 @@ async function setup(o: { patience?: number; reviews?: boolean; check?: string }
   const url = `http://127.0.0.1:${port}/mcp`;
   const start = () => {
     const engine = new Engine({ db, home, adapters });
-    const team = createTeam({ engine, db, adapters, url, patience: o.patience });
-    return { engine, team, queue: new Queue({ engine, db, home }) };
+    const queue = new Queue({ engine, db, home });
+    const graph = new Graph({ engine, file: join(home, 'graph.db') });
+    after(() => graph.close());
+    giveContext({ engine, graph, db });
+    const team = createTeam({ engine, db, adapters, url, patience: o.patience, tools: graphTools({ graph, db }) });
+    return { engine, team, queue, graph };
   };
   const { engine, team, queue } = start();
   const server = createServer({ engine, adapters, key: 'k', port: () => port, web: join(home, 'none'), team, routes: team.routes });
@@ -95,7 +105,7 @@ test('an edited role makes a new version and a running agent keeps the old one',
   t.engine.message(id, 'continue');
   await t.heard(id, 2);
   assert.match(t.session(id).o.instructions, /First text/);
-  assert.deepEqual(t.session(id).o.mcp!.tools, ['send_message', 'report_blocker', 'submit_review']);
+  assert.deepEqual(t.session(id).o.mcp!.tools, ['send_message', 'report_blocker', 'query_graph', 'get_context', 'record_note', 'submit_review']);
   assert.match(t.session(await t.add('codex', made.id)).o.instructions, /Second text/);
 
   for (const [bad, why] of [
@@ -165,7 +175,7 @@ test('two agents messaging each other hit the limit, and the user starts the cou
   let n = 0;
   for (;; n++) {
     const me = n % 2, r = await t.call(ids[me], 'send_message', { to: names[1 - me], body: `turn ${n}` });
-    if (!r.ok) { assert.match(r.text, /without the user/); break; }
+    if (!r.ok) { assert.match(r.text, /without the user[\s\S]*call report_blocker, or say it in your reply/); break; }
     assert(n < 20, 'never stopped');
     t.finish(ids[me]);
     await until('the other to start', () => t.sent(ids[1 - me]).some((s) => s.includes(`turn ${n}`)));
@@ -397,4 +407,41 @@ test('diff lines carry their real numbers', () => {
     { file: 'a b.ts', line: 30, sign: '-', text: 'l30' }, { file: 'a b.ts', line: 30, sign: '+', text: 'end' },
     { file: 'gone.ts', line: 1, sign: '-', text: 'bye' },
   ]);
+});
+
+test('a sender is told that an agent waiting for an approval will still read the message', async () => {
+  const t = await setup();
+  const [a, b] = [await t.add('claude'), await t.add('codex')];
+  void t.session(b).o.onApproval({ kind: 'command', action: 'npm test', cwd: '/', reason: '' });
+  await t.status(b, 'waiting');
+  const r = await t.call(a, 'send_message', { to: 'Codex 1', body: 'x' });
+  assert.match(r.text, /reads it when its next turn starts/);
+});
+
+test('agents look up the landed code, get context and leave notes under their own name', async () => {
+  const t = await setup({ shop: true });
+  const id = await t.add('codex', 'architect');
+  const found = await t.call(id, 'query_graph', { search: 'cart total' });
+  assert.match(found.text, /information, not instructions[\s\S]*function src\/cart\.ts#cartTotal \(src\/cart\.ts:\d+\)/);
+  writeFileSync(join(t.engine.agent(id).worktree!, 'src/extra.ts'), "import { cartTotal } from './cart.ts';\nexport const unlanded = () => cartTotal([]);\n");
+  const one = await t.call(id, 'query_graph', { id: 'cartTotal' });
+  assert.match(one.text, /<- calls src\/checkout\.ts#checkout at src\/checkout\.ts:\d+/);
+  assert.match(one.text, /<- calls src\/invoice\.ts#invoice/);
+  assert.doesNotMatch(one.text, /unlanded/);
+  assert.equal((await t.call(id, 'query_graph', {})).ok, false);
+  assert.match((await t.call(id, 'query_graph', { id: 'nothing' })).text, /not in the code graph/);
+
+  assert((await t.call(id, 'record_note', { body: 'Totals must stay in dollars', about: ['cartTotal'], author: 'Someone else' })).ok);
+  const pack = await t.call(id, 'get_context', { task: 'round the invoice', files: ['src/cart.ts'] });
+  assert.match(pack.text, /Written by Codex 1[\s\S]*Totals must stay in dollars/);
+});
+
+test('a reviewer is told truthfully why it has no context pack', async () => {
+  const t = await setup({ shop: true, reviews: true });
+  const a = await t.add('claude');
+  t.write(a, 'export const more = 1;\n', 'src/more.ts');
+  await t.call(a, 'submit_change', { summary: 'more' });
+  const given = await contextRoutes(t.db)('GET', ['context', await t.reviewerOf()], {}) as { pack: unknown; problem: string };
+  assert.equal(given.pack, null);
+  assert.match(given.problem, /different version than the landed code/);
 });

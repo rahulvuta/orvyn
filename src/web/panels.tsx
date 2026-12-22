@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 're
 import type { Agent, Approval, Change, LogEvent, Project, Provider, ProviderInfo, Role, State } from '../shared/types.ts';
 import type { Label } from './App.tsx';
 import { get, post } from './api.ts';
+import { ContextTab } from './context.tsx';
 
 /** Runs an action once at a time and keeps its error next to the button that caused it. */
 export function useAction() {
@@ -136,7 +137,7 @@ const count = (n: number) => n.toLocaleString('en-US');
 
 export function Inspector({ agent, label, approvals, changes, live, typing }: { agent: Agent; changes: Change[]; label: Label; approvals: Approval[]; live: LogEvent[]; typing: string }) {
   const [past, setPast] = useState<LogEvent[] | null>(null);
-  const [tab, setTab] = useState<'activity' | 'changes'>('activity');
+  const [tab, setTab] = useState<'activity' | 'changes' | 'context'>('activity');
   const [text, setText] = useState('');
   const loading = useAction();
   const { busy, run, error } = useAction();
@@ -159,12 +160,13 @@ export function Inspector({ agent, label, approvals, changes, live, typing }: { 
         <div className="row">
           <button aria-pressed={tab === 'activity'} className="tab" onClick={() => setTab('activity')}>Activity</button>
           <button aria-pressed={tab === 'changes'} className="tab" onClick={() => setTab('changes')}>Changes</button>
+          <button aria-pressed={tab === 'context'} className="tab" onClick={() => setTab('context')}>Context</button>
           <span className="grow" />
           {busyTurn && <button disabled={busy} onClick={() => run(() => post(`agents/${agent.id}/interrupt`))}>Interrupt</button>}
           {agent.status !== 'canceled' && <button className="danger" disabled={busy} onClick={() => { if (confirm(`Stop ${agent.name} for good? Its changes are kept, but it can't be continued.`)) void run(() => post(`agents/${agent.id}/stop`)); }}>Stop</button>}
         </div>
       </section>
-      {tab === 'changes' ? <Changes agent={agent} busy={busyTurn} submitted={changes.some((c) => ['submitted', 'validating', 'awaiting'].includes(c.state))} /> : (
+      {tab === 'context' ? <ContextTab agent={agent} /> : tab === 'changes' ? <Changes agent={agent} busy={busyTurn} submitted={changes.some((c) => ['submitted', 'validating', 'awaiting'].includes(c.state))} /> : (
         <div className="scroll log" ref={list} tabIndex={0} aria-label="Activity" onScroll={(e) => { const t = e.currentTarget; follow.current = t.scrollHeight - t.scrollTop - t.clientHeight < 40; }}>
           {loading.error}
           {collapse(events).map((e) => <Entry key={e.id} e={e} />)}

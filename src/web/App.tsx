@@ -2,8 +2,10 @@ import { Background, Controls, MarkerType, ReactFlow, useNodesState, useReactFlo
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Agent, Approval } from '../shared/types.ts';
 import { post, useOrvyn } from './api.ts';
+import { GraphView } from './graph.tsx';
 import { ChangePanel, LandCard, MergeLine } from './merge.tsx';
 import { Anchors, edgeTypes, edgesFrom } from './links.tsx';
+import { nearest } from './move.ts';
 import { ApprovalCard, Inspector, NewAgent, OpenProject } from './panels.tsx';
 import { ReviewCard } from './review.tsx';
 import { RolesPanel } from './roles.tsx';
@@ -42,6 +44,7 @@ type Panel = { show: 'agent'; id: string } | { show: 'change'; id: number } | { 
 function Workspace() {
   const { state, live, typing, problem, reload } = useOrvyn();
   const [panel, setPanel] = useState<Panel>(null);
+  const [view, setView] = useState<'agents' | 'graph'>('agents');
   const [nodes, setNodes, onNodesChange] = useNodesState<AgentNode>([]);
   const [notice, setNotice] = useState('');
   const flow = useReactFlow();
@@ -60,7 +63,7 @@ function Workspace() {
 
   // Bring every card into view when one is added or the panel changes the space, never while someone is only watching.
   const count = agents.length;
-  useEffect(() => { if (count) setTimeout(() => flow.fitView({ maxZoom: 1, padding: '24px', duration: 200 }), 200); }, [count, state?.project?.path, panel === null]);
+  useEffect(() => { if (count) setTimeout(() => flow.fitView({ maxZoom: 1, padding: '24px', duration: 200 }), 200); }, [count, state?.project?.path, panel === null, view]);
 
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -80,15 +83,9 @@ function Workspace() {
     const here = nodes.find((n) => n.id === id);
     if (!here) return;
     if (e.key === 'Enter') return setPanel({ show: 'agent', id: here.id });
-    const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    if (!way) return;
-    e.preventDefault();
-    const ahead = nodes.map((n) => {
-      const dx = n.position.x - here.position.x, dy = n.position.y - here.position.y;
-      const forward = dx * way[0] + dy * way[1], side = Math.abs(dx * way[1]) + Math.abs(dy * way[0]);
-      return { id: n.id, forward, cost: forward + side * 2 };
-    }).filter((n) => n.forward > 0).sort((a, b) => a.cost - b.cost);
-    if (ahead[0]) focusNode(ahead[0].id);
+    if (e.key.startsWith('Arrow')) e.preventDefault();
+    const next = nearest(nodes, here, e.key);
+    if (next) focusNode(next);
   };
 
   if (!state) return <main className="blank">{problem || 'Loading'}</main>;
@@ -112,11 +109,12 @@ function Workspace() {
         <button className={needs ? 'needs' : 'quiet'} onClick={() => setPanel({ show: 'inbox' })}>{needs} need{needs === 1 ? 's' : ''} you</button>
         <span className="grow" />
         {state.project && <button className="quiet" onClick={() => setPanel({ show: 'roles' })}>Roles</button>}
+        {state.project && <button className="quiet" aria-pressed={view === 'graph'} onClick={() => { setView(view === 'graph' ? 'agents' : 'graph'); setPanel(null); }}>Graph</button>}
         {state.project && <button className="primary" onClick={() => setPanel({ show: 'new' })}>Add agent</button>}
       </header>
       {(problem || notice) && <p className="banner" role="alert">{problem || notice}{!problem && <button className="quiet" onClick={() => setNotice('')}>Dismiss</button>}</p>}
       <div className="split">
-        <main className="desk" ref={desk} onKeyDown={onDeskKey}>
+        {state.project && view === 'graph' ? <GraphView key={state.project.path} covered={!!show} onSelect={() => setPanel(null)} /> : <main className="desk" ref={desk} onKeyDown={onDeskKey}>
           <ReactFlow
             className="light" nodes={nodes} edges={edgesFrom(state.links, agents, MarkerType.ArrowClosed)} edgeTypes={edgeTypes} nodeTypes={nodeTypes} onNodesChange={onNodesChange}
             nodesConnectable={false} deleteKeyCode={null} disableKeyboardA11y minZoom={0.2} maxZoom={1.5}
@@ -128,7 +126,7 @@ function Workspace() {
             <Controls showInteractive={false} position="bottom-left" />
           </ReactFlow>
           {state.project && !agents.length && <div className="empty"><p>No agents yet. Each one works in its own copy of <strong>{state.project.name}</strong>, so your files stay as they are.</p><button className="primary" onClick={() => setPanel({ show: 'new' })}>Add agent</button></div>}
-        </main>
+        </main>}
         {show && (
           <aside className="panel" aria-label="Details">
             {show.show === 'project' && <OpenProject project={state.project} onDone={() => { setPanel(null); reload(); }} />}

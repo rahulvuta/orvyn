@@ -127,3 +127,24 @@ summary { cursor: pointer; }
 .finding { border-left: 2px solid var(--line); padding-left: 10px; display: grid; gap: 4px; }
 .finding pre { padding: 4px 8px; background: var(--desk); border-radius: 4px; }
 .row { flex-wrap: wrap; }
+button[aria-pressed=true]:not(.tab) { border-color: var(--ink); font-weight: 600; }
+.graph { display: flex; flex-direction: column; }
+.graph .tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 14px; background: var(--paper); border-bottom: 1px solid var(--line); position: relative; z-index: 6; }
+.graph .tools input { width: 240px; } .graph .tools select { width: auto; }
+.graph .canvas { flex: 1; min-height: 0; position: relative; }
+.crumb { font: 12px var(--mono); min-height: 28px; padding: 2px 8px; }
+.results { position: absolute; top: 100%; left: 14px; width: min(560px, calc(100% - 28px)); max-height: 60vh; overflow: auto; margin: 0; padding: 4px; list-style: none; background: var(--paper); border: 1px solid var(--soft); border-radius: 0 0 6px 6px; }
+.results p { padding: 6px 8px; }
+.pick { display: block; width: 100%; text-align: left; border-color: transparent; background: none; min-height: 0; padding: 4px 8px; white-space: normal; overflow-wrap: anywhere; }
+.box { width: 210px; height: 48px; padding: 5px 9px; background: var(--paper); border: 1px solid var(--line); border-radius: 5px; cursor: pointer; }
+.selected .box { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.box p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.box .muted { font-size: 11px; }
+.box[data-kind=folder] { background: var(--desk); border-color: var(--soft); }
+.box[data-kind=unresolved] { border-style: dashed; border-color: var(--soft); cursor: default; }
+.graph .react-flow__handle { opacity: 0; min-width: 0; width: 1px; height: 1px; border: 0; pointer-events: none; }
+.graph .react-flow__edge-text { font-size: 11px; fill: var(--soft); }
+.graph .react-flow__edge-textbg { fill: var(--desk); }
+.listing { padding: 8px; background: var(--desk); border-radius: 4px; max-height: 340px; overflow: auto; white-space: pre; overflow-wrap: normal; }
+.listing i { display: inline-block; width: 4ch; margin-right: 1ch; text-align: right; font-style: normal; color: var(--soft); user-select: none; }
+.capped { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 4px 10px; background: var(--paper); border: 1px solid var(--line); border-radius: 5px; }

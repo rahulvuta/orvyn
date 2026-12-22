@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Role } from '../shared/types.ts';
 import { UserError } from './engine.ts';
 
-const EVERYONE = ['send_message', 'report_blocker'];
+const EVERYONE = ['send_message', 'report_blocker', 'query_graph', 'get_context', 'record_note'];
 const WRITER = [...EVERYONE, 'submit_change'];
 const REVIEWER = [...EVERYONE, 'submit_review'];
 
