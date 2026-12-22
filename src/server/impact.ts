@@ -1,6 +1,7 @@
 import { byName, shortName, type EdgeKind, type GraphEdge, type GraphNode, type Wire } from '../shared/graph.ts';
 import type { Affected, Break, Impact, SymbolChange, Use } from '../shared/impact.ts';
-import { extract, gitText, type FileFacts, type Known } from './extract.ts';
+import { extract, gitText, type FileFacts, type Parsed } from './extract.ts';
+import { openGraph, storedFacts } from './graph.ts';
 import { assigned, statements } from './python.ts';
 import { newErrors, type Code } from './typecheck.ts';
 import { join } from './wires.ts';
@@ -85,18 +86,19 @@ function dependents(changes: SymbolChange[], codes: Pick<Code, 'facts' | 'wired'
   return [...found.values()];
 }
 
-/** Reads commits of one repository. After the first, only what differs from it is read again. */
-function reader(repo: string, first: string) {
-  // shortcut: reads the whole landed code again for each change, about 11 s for 2,400 files. Start from the stored graph if that is too slow.
-  const { changed, wired, project } = extract({ repo, commit: first, known: null });
-  const start: Code = { commit: first, facts: new Map(Object.entries(changed)), wired, project };
-  const known = Object.fromEntries([...start.facts].map(([p, f]): [string, Known] => [p, { hash: f.hash, deps: f.deps, global: f.global, wires: f.wires }]));
+/** Reads commits of one repository, each as what differs from the stored graph, if there is one in the file `graph`. */
+function reader(repo: string, graph?: string) {
+  const parsed: Parsed = new Map(), read = new Map<string, Code>();
+  let known: Record<string, FileFacts> | null = null;
+  if (graph) { const db = openGraph(graph); try { known = storedFacts(db, repo); } finally { db.close(); } }
   return (commit: string): Code => {
-    if (commit === first) return start;
-    const { changed, removed, wired, project } = extract({ repo, commit, known });
-    const facts = new Map([...start.facts, ...Object.entries(changed)]);
-    for (const p of removed) facts.delete(p);
-    return { commit, facts, wired, project };
+    if (!read.has(commit)) {
+      const { changed, removed, wired, code } = extract({ repo, commit, known, parsed });
+      const gone = new Set(removed), facts = { ...known, ...changed };
+      known ??= facts;
+      read.set(commit, { commit, wired, code, facts: new Map(Object.entries(facts).filter(([p]) => !gone.has(p)).sort(([a], [b]) => (a < b ? -1 : 1))) });
+    }
+    return read.get(commit)!;
   };
 }
 
@@ -118,8 +120,8 @@ function lostRoutes(old: Code, now: Code, users: Code, known: SymbolChange[]) {
 const called = (text: string) => /([\w$]+)\W*$/.exec(text)?.[1];
 
 /** Predicts what a change could affect, and what landed meanwhile that it relies on. Reads only from Git. */
-export function predict(o: { repo: string; base: string; target: string; head: string }): Impact {
-  const at = reader(o.repo, o.target);
+export function predict(o: { repo: string; base: string; target: string; head: string; graph?: string }): Impact {
+  const at = reader(o.repo, o.graph);
   const [base, target, head] = [at(o.base), at(o.target), at(o.head)], landed = target.facts;
 
   const compared = compare(o.repo, base, head), edited = new Set(compared.map((c) => c.id));
@@ -151,8 +153,8 @@ export function predict(o: { repo: string; base: string; target: string; head: s
 }
 
 /** Where each agent's own unlanded edits use any of these symbols. An edit of the symbol itself counts too. */
-export function uses(o: { repo: string; ids: string[]; work: { agent: string; base: string; head: string }[] }): Record<string, Use[]> {
-  const at = reader(o.repo, o.work[0].base), ids = new Set(o.ids);
+export function uses(o: { repo: string; ids: string[]; work: { agent: string; base: string; head: string }[]; graph?: string }): Record<string, Use[]> {
+  const at = reader(o.repo, o.graph), ids = new Set(o.ids);
   return Object.fromEntries(o.work.map(({ agent, base, head }) => {
     const [old, now] = [at(base), at(head)];
     const own = compare(o.repo, old, now);

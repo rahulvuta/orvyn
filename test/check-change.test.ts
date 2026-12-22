@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { openGraph, storedFacts } from '../src/server/graph.ts';
 import { predict } from '../src/server/impact.ts';
+import { startJob } from '../src/server/workers.ts';
 import { git, tempRepo } from '../spikes/shared.ts';
 import { settle, setup as service, until } from './service.ts';
 
@@ -92,6 +94,22 @@ export function start(r: { bad: string } | { good: number }) {
   assert.deepEqual(change(nullable).breaks!.map((b) => b.message), ["Object is possibly 'null'."]);
   assert.deepEqual(change(nullable, { 'tsconfig.json': '{ "compilerOptions": { "strict": false } }' }).breaks, []);
   assert.deepEqual(change(nullable, { 'tsconfig.json': '{ "files": [], "references": [{ "path": "./tsconfig.app.json" }] }', 'tsconfig.app.json': '{ "compilerOptions": { "strict": true } }' }).breaks!.length, 1);
+});
+
+test('starting from the stored graph, current or outdated, gives the same answer as reading everything', async () => {
+  const repo = tempRepo({ 'README.md': 'x' }), old = commit(repo, code);
+  const base = commit(repo, { 'src/late.ts': "import { fee } from './barrel.ts';\nexport const late = (): number => fee();\n", 'src/page.ts': null, 'src/globals.d.ts': 'declare const VERSION: string;\n' });
+  const head = commit(repo, { 'src/money.ts': money.replace('xs: number[]', 'xs: number[], tax: number').replace('fee(): number { return 5', 'fee(): string { return VERSION') });
+  const ask = { repo, base, target: base, head }, whole = predict(ask);
+  assert.deepEqual(whole.breaks!.map((b) => `${b.file}:${b.line}`).sort(), ['src/both.ts:3', 'src/both.ts:4', 'src/late.ts:2', 'src/order.ts:4']);
+  for (const commit of [old, base]) {
+    const graph = join(tempRepo({ x: '' }), 'graph.db');
+    await startJob(new URL('../src/server/indexer.ts', import.meta.url), { file: graph, repo, commit, full: false }, () => {}).done;
+    const db = openGraph(graph);
+    assert.ok(storedFacts(db, repo)!['src/money.ts'].nodes.length);
+    db.close();
+    assert.deepEqual(predict({ ...ask, graph }), whole);
+  }
 });
 
 test('JavaScript is checked only where the repository asks for it', () => {

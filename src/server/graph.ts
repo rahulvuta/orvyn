@@ -3,7 +3,7 @@ import { askPredictor, startJob, type Job } from './workers.ts';
 import type { FileUsers, EdgeKind, Found, GraphNode, GraphStatus, Link, NodeDetails, NodeKind, View, ViewEdge, ViewNode } from '../shared/graph.ts';
 import type { Impact } from '../shared/impact.ts';
 import { UserError, type Engine } from './engine.ts';
-import type { Progress } from './extract.ts';
+import type { FileFacts, Progress } from './extract.ts';
 import type { Route } from './http.ts';
 import { git, target } from './worktrees.ts';
 
@@ -12,6 +12,23 @@ type Row = Record<string, any>;
 const MAX_SHOWN = 80, MAX_FILES = 1500;
 const MAX_LINKS = 200;
 const KINDS: NodeKind[] = ['file', 'function', 'class', 'interface', 'type', 'constant', 'test'];
+
+/** Raise this when the same code would give a different graph, so stored graphs are made again. */
+export const VERSION = 4;
+
+/** What the stored graph holds about each file, as `extract` gave it. Null if there is none that still counts. */
+export function storedFacts(db: DatabaseSync, project: string): Record<string, FileFacts> | null {
+  db.exec('BEGIN'); // the indexer may be writing
+  try {
+    const all = (sql: string) => db.prepare(sql).all(project) as Row[];
+    if (all('SELECT version FROM graph_state WHERE project = ?')[0]?.version !== VERSION) return null;
+    const facts: Record<string, FileFacts> = {};
+    for (const f of all('SELECT * FROM graph_files WHERE project = ? ORDER BY path')) facts[f.path] = { hash: f.hash, deps: f.deps, global: !!f.global, wires: JSON.parse(f.wires), nodes: [], edges: [] };
+    for (const n of all('SELECT * FROM graph_nodes WHERE project = ? ORDER BY n')) facts[n.file].nodes.push(toNode(n));
+    for (const e of all("SELECT * FROM graph_edges WHERE project = ? AND kind NOT IN ('requests', 'listens') ORDER BY rowid")) facts[e.file].edges.push({ from: e.from_id, to: e.to_id, toFile: e.to_file, kind: e.kind, text: e.text, file: e.file, line: e.line });
+    return facts;
+  } finally { db.exec('COMMIT'); }
+}
 
 /** The graph can always be made again from Git, so it has its own file, which the worker writes without holding up the service. */
 export function openGraph(file: string) {
@@ -46,7 +63,7 @@ const toNode = (r: Row): GraphNode => ({ id: r.id, file: r.file, kind: r.kind, n
 /** The map of the landed code. It is read from Git at one commit, so unlanded work cannot enter it. */
 export class Graph {
   private engine: Engine;
-  private file: string;
+  readonly file: string;
   private db: DatabaseSync;
   private job: Job | null = null;
   /** The repository the worker is reading. */
@@ -122,7 +139,7 @@ export class Graph {
     const next = this.line.then(async () => {
       const repo = this.engine.project()!.path, { commit } = await target(repo);
       if (this.closed) throw new UserError('Orvyn is closing.');
-      const { job, answer } = askPredictor('predict', { repo, base, target: commit, head });
+      const { job, answer } = askPredictor('predict', { repo, base, target: commit, head, graph: this.file });
       this.asked = job;
       return await answer.finally(() => { this.asked = null; }) as Impact;
     });

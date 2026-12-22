@@ -52,7 +52,7 @@ export async function setup(o: { patience?: number; reviews?: boolean; check?: s
     const graph = new Graph({ engine, file: join(home, 'graph.db') });
     after(() => graph.close());
     giveContext({ engine, graph, db });
-    const impacts = o.impact ? new Impacts({ engine, db, queue }) : null;
+    const impacts = o.impact ? new Impacts({ engine, db, queue, graph: graph.file }) : null;
     after(() => impacts?.close());
     const team = createTeam({ engine, db, adapters, url, patience: o.patience, tools: graphTools({ graph, db }) });
     return { engine, team, queue, graph, impacts };

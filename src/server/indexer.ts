@@ -1,18 +1,13 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { extract, type Known } from './extract.ts';
-import { openGraph, wordsOf } from './graph.ts';
+import { extract } from './extract.ts';
+import { openGraph, storedFacts, wordsOf, VERSION } from './graph.ts';
 
 // Runs as a worker, so reading a large repository never holds up the service. The whole update is saved at once or not at all.
-
-/** Raise this when the same code would give a different graph, so stored graphs are made again. */
-const VERSION = 3;
 
 parentPort!.postMessage('loaded');
 const { file, repo, commit, full } = workerData as { file: string; repo: string; commit: string; full: boolean };
 const db = openGraph(file);
-const state = db.prepare('SELECT version FROM graph_state WHERE project = ?').get(repo) as { version: number } | undefined;
-const known = full || state?.version !== VERSION ? null : Object.fromEntries((db.prepare('SELECT path, hash, deps, global, wires FROM graph_files WHERE project = ?').all(repo) as { path: string; hash: string; deps: string; global: number; wires: string }[])
-  .map((f): [string, Known] => [f.path, { hash: f.hash, deps: f.deps, global: !!f.global, wires: JSON.parse(f.wires) }]));
+const known = full ? null : storedFacts(db, repo);
 
 let last = 0;
 const { total, changed, removed, wired } = extract({ repo, commit, known }, (p) => {

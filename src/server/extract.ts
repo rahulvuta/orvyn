@@ -10,9 +10,13 @@ export type Known = { hash: string; deps: string; global: boolean; wires: Wire[]
 export type FileFacts = Known & { nodes: GraphNode[]; edges: GraphEdge[] };
 /** `changed` holds the files read again, `removed` those that are gone. Everything else is still right.
  * `wired` holds every link made by a shared name, also between files that were not read again. */
-export type Extraction = { total: number; changed: Record<string, FileFacts>; removed: string[]; wired: GraphEdge[]; /** All of the commit's code, loaded in the compiler. */ project: Project };
+export type Extraction = { total: number; changed: Record<string, FileFacts>; removed: string[]; wired: GraphEdge[]; code: Loaded };
+/** Files that were parsed, by content and path. Versions of one repository share most of them. */
+export type Parsed = Map<string, ts.SourceFile>;
+/** The code of one commit. The compiler reads only the files it is asked about and what those import. */
+export type Loaded = { source(path: string): ts.SourceFile | undefined; program(paths: Iterable<string>, options?: ts.CompilerOptions, extra?: ts.SourceFile): ts.Program };
 export type Progress = { done: number; total: number; file: string };
-type Input = { repo: string; commit: string; known: Record<string, Known> | null };
+type Input = { repo: string; commit: string; known: Record<string, Known> | null; parsed?: Parsed };
 
 const CODE = /\.[cm]?[jt]sx?$/;
 const SKIP = /(^|\/)(node_modules|bower_components|generated|__generated__|\.[^/]+)\/|(^|\/)\.env|[.-](generated|gen|min|bundle)\.[cm]?[jt]sx?$/i;
@@ -48,50 +52,87 @@ export function readCommit(repo: string, commit: string) {
   return { tree, texts };
 }
 
+const OPTIONS: ts.CompilerOptions = { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, jsx: ts.JsxEmit.Preserve, strict: true, noEmit: true, allowJs: true, allowImportingTsExtensions: true, experimentalDecorators: true, types: [] };
+
+let language: Map<string, ts.SourceFile> | undefined;
+/** The language's own types, which ts-morph carries with it. */
+export function libraries() {
+  if (!language) {
+    const project = new Project({ useInMemoryFileSystem: true, compilerOptions: OPTIONS });
+    project.createSourceFile('/empty.ts', ''); // without any file they are not read
+    language = new Map(project.getProgram().compilerObject.getSourceFiles().filter((f) => f.fileName !== '/empty.ts').map((f) => [f.fileName, f]));
+  }
+  return language;
+}
+
+function load(tree: Map<string, string>, texts: Map<string, string>, indexed: Set<string>, resolve: ReturnType<typeof resolver>, parsed: Parsed): Loaded {
+  const source = (path: string) => {
+    if (!indexed.has(path)) return;
+    const key = `${tree.get(path)} ${path}`;
+    if (!parsed.has(key)) parsed.set(key, ts.createSourceFile(`/${path}`, texts.get(path)!, ts.ScriptTarget.ESNext, true));
+    return parsed.get(key);
+  };
+  return {
+    source,
+    program(paths, options = {}, extra) {
+      const libs = libraries(), full = [...libs.keys()].find((f) => f.endsWith('/lib.esnext.full.d.ts'))!;
+      const find = (f: string) => (f === extra?.fileName ? extra : libs.get(f) ?? source(f.slice(1)));
+      const host: ts.CompilerHost = {
+        getSourceFile: find, fileExists: (f) => !!find(f), readFile: (f) => find(f)?.text, writeFile: () => {},
+        getDefaultLibFileName: () => full, getDefaultLibLocation: () => posix.dirname(full), getCurrentDirectory: () => '/', getCanonicalFileName: (f) => f, useCaseSensitiveFileNames: () => true, getNewLine: () => '\n',
+        resolveModuleNames: (names, from) => names.map((name) => {
+          const { path } = resolve(name, from.slice(1));
+          return path ? { resolvedFileName: `/${path}`, extension: posix.extname(path) } as ts.ResolvedModuleFull : undefined;
+        }),
+      };
+      return ts.createProgram({ host, rootNames: [...[...paths].map((p) => `/${p}`), ...extra ? [extra.fileName] : []], options: { ...OPTIONS, ...options } });
+    },
+  };
+}
+
+/** The names a file imports, once it was part of a program. */
+const importsOf = (sf: ts.SourceFile) => ((sf as { imports?: readonly ts.StringLiteralLike[] }).imports ?? []).filter((l) => l.pos !== -1);
+
 /**
  * Finds what the code declares and how it connects. The TypeScript compiler decides every link;
  * what it cannot follow is kept as unresolved. Given what is `known`, only affected files are read again.
  */
-export function extract({ repo, commit, known }: Input, onProgress: (p: Progress) => void = () => {}): Extraction {
+export function extract({ repo, commit, known, parsed = new Map() }: Input, onProgress: (p: Progress) => void = () => {}): Extraction {
   const { tree, texts } = readCommit(repo, commit);
   const code = [...texts.keys()].filter((p) => CODE.test(p) && !GENERATED.test(texts.get(p)!.slice(0, 600))).sort();
   const indexed = new Set(code);
   const resolve = resolver(tree, texts, indexed);
 
-  const project = new Project({
-    useInMemoryFileSystem: true,
-    compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, jsx: ts.JsxEmit.Preserve, strict: true, noEmit: true, allowJs: true, allowImportingTsExtensions: true, experimentalDecorators: true, types: [] },
-    resolutionHost: () => ({
-      resolveModuleNames: (names, from) => names.map((name) => {
-        const { path } = resolve(name, from.slice(1));
-        return path ? { resolvedFileName: `/${path}`, extension: posix.extname(path) } as ts.ResolvedModuleFull : undefined;
-      }),
-    }),
-  });
-  for (const path of code) project.createSourceFile(`/${path}`, texts.get(path)!);
-  const checker = project.getTypeChecker().compilerObject;
-  const sources = new Map(project.getSourceFiles().map((f) => [f.getFilePath().slice(1), f]));
+  const loaded = load(tree, texts, indexed, resolve, parsed);
 
   // --- which files to read ---
 
+  const edited = new Set(code.filter((p) => known?.[p]?.hash !== tree.get(p)));
+  let program = loaded.program(edited), checker = program.getTypeChecker(); // which also finds what they import
   const now = new Map<string, Known>();
   const importers = new Map<string, string[]>();
   for (const path of code) {
-    const file = sources.get(path)!;
-    const names = new Set([...file.getImportStringLiterals().map((l) => l.getLiteralText()), ...file.compilerNode.referencedFiles.map((r) => (r.fileName.startsWith('.') ? r.fileName : `./${r.fileName}`))]);
+    const before = edited.has(path) ? undefined : known![path], file = before ? undefined : loaded.source(path)!;
+    const names = before ? (JSON.parse(before.deps) as [string][]).map(([name]) => name)
+      : new Set([...importsOf(file!).map((l) => l.text), ...file!.referencedFiles.map((r) => (r.fileName.startsWith('.') ? r.fileName : `./${r.fileName}`))]);
     const deps = [...names].sort().map((name) => [name, resolve(name, path)] as const);
     for (const [, { path: to }] of deps) if (to) importers.set(to, [...importers.get(to) ?? [], path]);
     // What a file declares globally can be used without importing it.
-    const global = !ts.isExternalModule(file.compilerNode) || /^\s*declare\s+(global|module)\b/m.test(texts.get(path)!);
+    const global = before?.global ?? (!(ts.isExternalModule(file!) || (file as { commonJsModuleIndicator?: ts.Node }).commonJsModuleIndicator) || /^\s*declare\s+(global|module)\b/m.test(texts.get(path)!));
     now.set(path, { hash: tree.get(path)!, deps: JSON.stringify(deps), global, wires: [] });
   }
   const python = new Map([...texts].filter(([p, text]) => isPython(p) && !GENERATED.test(text.slice(0, 600))));
   const removed = Object.keys(known ?? {}).filter((p) => !indexed.has(p) && !python.has(p));
-  const edited = new Set(code.filter((p) => known?.[p]?.hash !== now.get(p)!.hash));
   const everything = !known || removed.some((p) => known[p].global) || [...edited].some((p) => known[p]?.global || now.get(p)!.global);
   // Importers of importers too: a re-export or an inferred type carries a change further than one step.
   const affected = new Set(everything ? code : code.filter((p) => edited.has(p) || known[p].deps !== now.get(p)!.deps));
   for (const path of affected) for (const p of importers.get(path) ?? []) affected.add(p);
+
+  if (known && affected.size) {
+    // What is declared for everyone can be used without an import, so it always belongs to the program.
+    program = loaded.program(code.filter((p) => affected.has(p) || now.get(p)!.global));
+    checker = program.getTypeChecker();
+  }
 
   // --- what they declare ---
 
@@ -130,7 +171,7 @@ export function extract({ repo, commit, known }: Input, onProgress: (p: Progress
   // --- how it connects ---
 
   const connect = (path: string): FileFacts => {
-    const sf = sources.get(path)!.compilerNode;
+    const sf = loaded.source(path)!;
     const { nodes, owner } = declare(sf)!;
     const edges = new Map<string, GraphEdge>();
     const add = (from: string, to: string | null, toFile: string | null, kind: EdgeKind, at: ts.Node, text = '') => {
@@ -150,9 +191,9 @@ export function extract({ repo, commit, known }: Input, onProgress: (p: Progress
       return found.some((t) => t.id !== from);
     };
 
-    for (const l of sources.get(path)!.getImportStringLiterals()) {
-      const { path: to, unresolved } = resolve(l.getLiteralText(), path);
-      if (to || unresolved) add(path, to ?? null, to ?? null, 'imports', l.compilerNode, to ? '' : l.getLiteralText());
+    for (const l of importsOf(sf)) {
+      const { path: to, unresolved } = resolve(l.text, path);
+      if (to || unresolved) add(path, to ?? null, to ?? null, 'imports', l, to ? '' : l.text);
     }
 
     const done = new Set<ts.Node>();
@@ -258,7 +299,7 @@ export function extract({ repo, commit, known }: Input, onProgress: (p: Progress
   }
   const gone = new Set(removed);
   const wires = Object.entries({ ...known, ...changed }).filter(([p]) => !gone.has(p)).sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([, f]) => f.wires);
-  return { total: code.length + python.size, changed, removed, wired: join(wires), project };
+  return { total: code.length + python.size, changed, removed, wired: join(wires), code: loaded };
 }
 
 const lineOf = (sf: ts.SourceFile, at: number) => sf.getLineAndCharacterOfPosition(at).line + 1;

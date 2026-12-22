@@ -25,12 +25,13 @@ const describe = (c: SymbolChange) => c.change === 'removed' ? `${c.name} in ${c
 export class Impacts {
   private engine: Engine;
   private db: DatabaseSync;
+  private graph: string;
   private line: Promise<unknown> = Promise.resolve();
   private job: Job | null = null;
   private closed = false;
 
-  constructor(o: { engine: Engine; db: DatabaseSync; queue: Queue }) {
-    this.engine = o.engine; this.db = o.db;
+  constructor(o: { engine: Engine; db: DatabaseSync; queue: Queue; /** The file of the stored graph. */ graph: string }) {
+    this.engine = o.engine; this.db = o.db; this.graph = o.graph;
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS impacts (change INTEGER PRIMARY KEY REFERENCES changes(id), data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS alerts (change INTEGER NOT NULL REFERENCES changes(id), agent TEXT NOT NULL REFERENCES agents(id), reason TEXT NOT NULL, PRIMARY KEY (change, agent));
@@ -69,7 +70,7 @@ export class Impacts {
   }
 
   private ask<T>(what: 'predict' | 'uses', input: object) {
-    const { job, answer } = askPredictor(what, input);
+    const { job, answer } = askPredictor(what, { ...input, graph: this.graph });
     this.job = job;
     return (answer as Promise<T>).finally(() => { this.job = null; });
   }

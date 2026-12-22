@@ -1,10 +1,10 @@
 import { posix } from 'node:path';
-import { ts, type Project } from 'ts-morph';
+import { ts } from 'ts-morph';
 import type { GraphEdge } from '../shared/graph.ts';
 import type { Break } from '../shared/impact.ts';
-import { gitText, type FileFacts } from './extract.ts';
+import { gitText, libraries, type FileFacts, type Loaded } from './extract.ts';
 
-export type Code = { commit: string; facts: Map<string, FileFacts>; wired: GraphEdge[]; project: Project };
+export type Code = { commit: string; facts: Map<string, FileFacts>; wired: GraphEdge[]; code: Loaded };
 
 const LIMIT_MS = 15_000, MAX_LISTED = 50;
 
@@ -46,7 +46,7 @@ export function newErrors(repo: string, old: Code, now: Code, files: string[]): 
     if (NO_NAME.has(code)) {
       // Only a name this file had. Any other may well come from a package, or from the browser.
       if (!names.has(file)) names.set(file, declared(source(old, file)));
-      return names.get(file)!.has(quoted) && !new RegExp(`^(declare (var|function)|interface|type) ${quoted.replaceAll('$', '\\$')}\\b`, 'm').test(browser(now));
+      return names.get(file)!.has(quoted) && !new RegExp(`^(declare (var|function)|interface|type) ${quoted.replaceAll('$', '\\$')}\\b`, 'm').test(browser());
     }
     // The graph tells a path that should be in the repository from a package.
     if (NO_MODULE.has(code)) return old.facts.has(file) && now.facts.get(file)!.edges.some((e) => e.kind === 'imports' && !e.to && e.text === quoted);
@@ -55,7 +55,7 @@ export function newErrors(repo: string, old: Code, now: Code, files: string[]): 
   const before = new Set(likely.length ? errors(repo, old, [...new Set(likely.map((e) => e.file))], end)?.map((e) => e.key) : []);
   const fresh = likely.filter((e) => !before.has(e.key));
   if (!fresh.length) return [];
-  const partly = partlyKnown(now);
+  const partly = partlyKnown(now.code.program(new Set([...fresh.map((e) => e.file), ...[...now.facts].filter(([, f]) => f.global).map(([f]) => f)])));
   const unsure = ({ file, message }: { file: string; message: string }) => old.facts.get(file)?.hash !== now.facts.get(file)!.hash
     && (NULLISH.test(message) || (NARROWED.test(message) && ASSERTS.test(source(now, file)!.text)));
   const real = fresh.filter((e) => !unsure(e) && !e.message.match(/[\w$]+/g)?.some((w) => partly.has(w)));
@@ -79,8 +79,8 @@ function declared(sf: ts.SourceFile | undefined) {
   return names;
 }
 
-const browser = (c: Code) => c.project.getProgram().compilerObject.getSourceFiles().find((f) => f.fileName.endsWith('/lib.dom.d.ts'))?.text ?? '';
-const source = (c: Code, file: string) => c.project.getSourceFile(`/${file}`)?.compilerNode;
+const browser = () => [...libraries().values()].find((f) => f.fileName.endsWith('/lib.dom.d.ts'))?.text ?? '';
+const source = (c: Code, file: string) => c.code.source(file);
 
 function errors(repo: string, code: Code, files: string[], end: number) {
   const settings = settingsAt(repo, code.commit);
@@ -93,23 +93,11 @@ function errors(repo: string, code: Code, files: string[], end: number) {
     isCancellationRequested: () => Date.now() > end,
     throwIfCancellationRequested: () => { if (Date.now() > end) throw new Error('Checking the types took too long.'); },
   };
-  // The files and libraries are loaded already, and the graph knows where every import leads.
-  const loaded = new Map(code.project.getProgram().compilerObject.getSourceFiles().map((f) => [f.fileName, f]));
-  loaded.set('/orvyn-outside.d.ts', ts.createSourceFile('/orvyn-outside.d.ts', OUTSIDE, ts.ScriptTarget.ESNext));
-  const lib = [...loaded.keys()].find((f) => f.endsWith('/lib.esnext.d.ts'))!;
-  const host: ts.CompilerHost = {
-    getSourceFile: (f) => loaded.get(f), fileExists: (f) => loaded.has(f), readFile: (f) => loaded.get(f)?.text, writeFile: () => {},
-    getDefaultLibFileName: () => lib, getDefaultLibLocation: () => posix.dirname(lib), getCurrentDirectory: () => '/', getCanonicalFileName: (f) => f, useCaseSensitiveFileNames: () => true, getNewLine: () => '\n',
-    resolveModuleNames: (wanted, from) => {
-      const leads = new Map<string, { path?: string }>(JSON.parse(code.facts.get(from.slice(1))?.deps ?? '[]'));
-      return wanted.map((name) => { const { path } = leads.get(name) ?? {}; return path ? { resolvedFileName: `/${path}`, extension: posix.extname(path) } as ts.ResolvedModuleFull : undefined; });
-    },
-  };
   // Whatever declares something for everyone belongs to the program even if nobody imports it.
   const everywhere = [...code.facts].filter(([, f]) => f.global).map(([f]) => f);
   return [...groups].flatMap(([options, group]) => {
     // Only the language itself: with the browser's types and without Node's, a timer would be a number.
-    const program = ts.createProgram({ host, rootNames: [...new Set([...group, ...everywhere])].map((f) => `/${f}`).concat('/orvyn-outside.d.ts'), options: { ...code.project.getCompilerOptions(), lib: ['lib.esnext.d.ts'], ...JSON.parse(options) } });
+    const program = code.code.program(new Set([...group, ...everywhere]), { lib: ['lib.esnext.d.ts'], ...JSON.parse(options) }, ts.createSourceFile('/orvyn-outside.d.ts', OUTSIDE, ts.ScriptTarget.ESNext));
     return group.flatMap((file) => {
       stop.throwIfCancellationRequested();
       const sf = program.getSourceFile(`/${file}`)!;
@@ -146,8 +134,8 @@ function settingsAt(repo: string, commit: string) {
 }
 
 /** Classes and interfaces that build on something from a package. What they get from it is unknown, so an error that names one proves nothing. */
-function partlyKnown({ project }: Code) {
-  const checker = project.getTypeChecker().compilerObject;
+function partlyKnown(program: ts.Program) {
+  const checker = program.getTypeChecker();
   const names = new Set<string>(), bases: [string, string][] = [];
   const visit = (n: ts.Node, outside: boolean): void => {
     // Code that adds to the globals or to a package shows only its own part.
@@ -162,7 +150,7 @@ function partlyKnown({ project }: Code) {
     }
     ts.forEachChild(n, (c) => visit(c, outside));
   };
-  for (const f of project.getSourceFiles()) visit(f.compilerNode, false);
+  for (const f of program.getSourceFiles()) if (!libraries().has(f.fileName) && f.fileName !== '/orvyn-outside.d.ts') visit(f, false);
   for (let size = -1; size !== names.size;) { size = names.size; for (const [name, base] of bases) if (names.has(base)) names.add(name); }
   names.delete('');
   return names;
