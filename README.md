@@ -2,7 +2,7 @@
 
 Run Claude Code and Codex agents side by side on one repository. Each agent works in its own Git worktree, you answer their requests in one place, and your own checkout is never touched.
 
-Orvyn is being built in phases. Today it covers sessions, approvals, worktrees, roles, messages between agents, reviews, plans, the merge line, the code graph and change impact. What comes next is in [docs/PHASES.md](docs/PHASES.md).
+Orvyn is being built in phases. Today it covers sessions, approvals, worktrees, roles, messages between agents, reviews, plans, the merge line, the code graph, change impact, usage, an activity log and outside tool servers. What comes next is in [docs/PHASES.md](docs/PHASES.md).
 
 ## Run it
 
@@ -80,6 +80,19 @@ When a change lands with a different signature or description, agents whose work
 This is a prediction. It can miss things, so it never decides what lands: your full check command always runs.
 
 A new agent gets the pieces that matter for its task with its first message, up to about 4,000 tokens. Files you name in the task are always included. Its **Context** tab shows each piece and why it was chosen.
+
+## Usage, activity and GitHub
+
+- **Usage** shows tokens per agent and your plan limits, each with its source and time. Claude's limits use an experimental call and may be missing.
+- **Activity** lists what happened. Filter it by agent, type and task, or search it.
+- **GitHub** shows your branch, open pull requests and their checks. It needs the `gh` tool, signed in with `gh auth login`, and only reads.
+- **Notifications** for approvals, blocked changes and landings are turned on under "needs you". They work while Orvyn is open in a tab.
+
+## Outside tool servers
+
+Under **Roles**, Outside tools, you can add an MCP server by hand, test it, and grant it to roles. Orvyn never takes servers from your Claude or Codex settings.
+
+A server runs with your full access, even for a read-only role. Orvyn asks you before each tool call, but Codex can read a server's resources without asking. Keys stay in your environment: Orvyn stores only their names.
 
 ## What to know before you use it
 

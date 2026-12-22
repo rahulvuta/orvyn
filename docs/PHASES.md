@@ -387,6 +387,13 @@ Two good runs in a row are still to be shown.
 | 6 | **Architecture debate:** two proposals, one critique each, you decide | Ends within its limit |
 | 7 | **Command palette** and saved teams | Every action also exists elsewhere |
 
+**Built:** 1 to 5. Not started: 6 and 7. The usage panel was tried with real limits from both providers. Claude's come from a call its SDK marks as experimental.
+
+**Known limits**
+- Notifications need Orvyn open in a tab, and a plan waiting for approval sends none.
+- GitHub status knows github.com only. Real pull requests were not tried, only a stand-in.
+- Codex can read an outside server's resources without asking. Its tools always ask.
+
 **Risks:** half-finished panels weaken the demo. Finish one before starting the next, and remove anything incomplete.
 
 ---
