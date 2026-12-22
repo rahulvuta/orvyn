@@ -10,6 +10,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { Status } from '../src/shared/types.ts';
 import { giveContext } from '../src/server/context.ts';
 import { openDb } from '../src/server/db.ts';
+import { Collisions } from '../src/server/collisions.ts';
 import { Engine } from '../src/server/engine.ts';
 import { Graph } from '../src/server/graph.ts';
 import { graphTools } from '../src/server/graph-tools.ts';
@@ -35,7 +36,7 @@ after(() => { for (const s of servers) { s.closeAllConnections(); s.close(); } }
 export const newShop = () => { const path = join(realpathSync(mkdtempSync(join(tmpdir(), 'orvyn-shop-'))), 'shop'); execFileSync(join(import.meta.dirname, '../demo/new-shop.sh'), [path]); return path; };
 
 /** The whole service with scripted providers. Tools are called over HTTP, as a real agent does. */
-export async function setup(o: { patience?: number; reviews?: boolean; check?: string; shop?: boolean; impact?: boolean; /** The real adapters, which find the programs in test/bin if those come first on PATH. */ adapters?: boolean; /** Stands in for running claude and codex when connecting outside sessions. */ cli?: (command: string, args: string[]) => Promise<string> } = {}) {
+export async function setup(o: { patience?: number; reviews?: boolean; check?: string; shop?: boolean; impact?: boolean; /** How long edits are gathered before overlaps are looked for. */ collide?: number; /** The real adapters, which find the programs in test/bin if those come first on PATH. */ adapters?: boolean; /** Stands in for running claude and codex when connecting outside sessions. */ cli?: (command: string, args: string[]) => Promise<string> } = {}) {
   const repo = o.shop ? newShop() : realpathSync(tempRepo({ 'a.ts': 'one\ntwo\nthree\n', 'gone.ts': 'old\n' }));
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'orvyn-home-')));
   const db = openDb(join(home, 'orvyn.db'));
@@ -55,6 +56,7 @@ export async function setup(o: { patience?: number; reviews?: boolean; check?: s
     giveContext({ engine, graph, db });
     const impacts = o.impact ? new Impacts({ engine, db, queue, graph: graph.file }) : null;
     after(() => impacts?.close());
+    if (impacts) new Collisions({ engine, db, impacts, wait: o.collide });
     const team = createTeam({ engine, db, adapters, url, patience: o.patience, tools: graphTools({ graph, db }) });
     return { engine, team, queue, graph, impacts };
   };

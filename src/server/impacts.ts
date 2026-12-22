@@ -50,7 +50,7 @@ export class Impacts {
   }
 
   /** One at a time and in order, so a change that lands has been worked out by then. */
-  private next(job: () => Promise<void>) {
+  next(job: () => Promise<void>) {
     this.line = this.line.then(() => (this.closed ? undefined : job())).catch((e) => { if (!this.closed) console.error(e); });
     return this.line;
   }
@@ -72,7 +72,8 @@ export class Impacts {
     this.engine.announce({ kind: 'change', change: this.engine.change(change.id) });
   }
 
-  private ask<T>(what: 'predict' | 'uses', input: object) {
+  /** Has the worker look something up. Only from a job given to `next`. */
+  ask<T>(what: 'predict' | 'uses' | 'collide', input: object) {
     const { job, answer } = askPredictor(what, { ...input, graph: this.graph });
     this.job = job;
     return (answer as Promise<T>).finally(() => { this.job = null; });
@@ -191,7 +192,7 @@ export class Impacts {
   }
 
   /** It is working, or it has something that has not landed. */
-  private active(a: Agent) {
+  active(a: Agent) {
     if (a.status !== 'completed') return true;
     const c = this.engine.lastChange(a.id);
     return !!c && ['submitted', 'validating', 'awaiting', 'blocked'].includes(c.state);

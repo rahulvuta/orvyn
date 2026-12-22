@@ -18,10 +18,10 @@ import { ChevronDown, CircleCheck, CircleX, Gauge, Inbox, Maximize2, Plus, Layou
 import type { Agent, State, LogEvent } from '../shared/types.ts';
 import type { SavedSession, Subagent } from '../shared/sessions.ts';
 import { label, type Label } from './App.tsx';
-import { Inspector, NAMES } from './panels.tsx';
+import { Inspector, NAMES, overlapNotes } from './panels.tsx';
 import { ago, Mark, moves, Emblem, useSaved, type Preferences } from './ui.tsx';
 import { merge } from './cards.ts';
-import { Anchors, arrow, edgeTypes, edgesFrom, LINES, reviewed, type Line } from './links.tsx';
+import { Anchors, arrow, edgeTypes, edgesFrom, LINES, overlapEdges, reviewed, type Line } from './links.tsx';
 import { plannedNodes, PlannedCard, teamEdges, teamOf, type PlannedNode } from './plans.tsx';
 import { keyOf, SavedChat, type LibraryState } from './sessions.tsx';
 import { post } from './api.ts';
@@ -74,6 +74,9 @@ type CardData = {
   folded: boolean;
   /** The exact action it waits for your answer on. */
   ask?: string;
+  /** Where its unlanded edits meet those of another agent, short and in full. */
+  overlap?: string;
+  overlaps?: string;
 };
 type SessionNode = Node<CardData, 'session'>;
 type Item = SessionNode | PlannedNode;
@@ -99,6 +102,7 @@ function AgentChat({ agent: a, tag }: { agent: Agent; tag: Label }) {
       changes={[]}
       live={live}
       typing={typing[a.id] ?? ''}
+      overlaps={overlapNotes(a.id, state)}
     />
   );
 }
@@ -127,7 +131,7 @@ function OutsideChat({ id, session, sub }: { id: string; session: SavedSession; 
 
 /** One card for every session, whether Orvyn started it or not. Closed it says what is going on; open it is the chat. */
 const Card = memo(function Card({ id, selected, data }: NodeProps<SessionNode>) {
-  const { agent: a, session: s, sub, tag, open, team, folded, ask } = data;
+  const { agent: a, session: s, sub, tag, open, team, folded, ask, overlap, overlaps } = data;
   const { toggle, fold, resize, open: full } = useContext(Hands);
   const provider = (a ?? s)!.provider,
     name = a?.name ?? (sub ? 'Subagent' : NAMES[provider]);
@@ -158,8 +162,8 @@ const Card = memo(function Card({ id, selected, data }: NodeProps<SessionNode>) 
         </header>
         <p className="session-task">{a?.title ?? sub?.title ?? s!.title}</p>
         {!open && (
-          <p className={'session-line' + (ask ? ' code' : '')} data-working={tag.tone === 'working'}>
-            {ask ?? a?.activity ?? (sub ? `For ${s!.title}` : s!.cwd)}
+          <p className={'session-line' + (ask ? ' code' : overlap ? ' overlap' : '')} data-working={tag.tone === 'working' && !overlap} title={overlaps}>
+            {ask ?? overlap ?? a?.activity ?? (sub ? `For ${s!.title}` : s!.cwd)}
           </p>
         )}
         {open && (
@@ -319,7 +323,7 @@ export function Canvas(props: Props) {
 
 function Board(props: Props & { storage: string; tab?: Tab; children: React.ReactNode }) {
   const { state, tab, prefs, focus, plan, add, git, warn, library } = props;
-  const { agents, plans, links, approvals, changes } = state;
+  const { agents, plans, links, approvals, changes, overlaps } = state;
   const [layout, set] = useSaved<Layout>(props.storage, { positions: {}, sizes: {}, expanded: [], folded: [] });
   const [selected, pick] = useState('');
   const flow = useReactFlow<Item>();
@@ -353,7 +357,8 @@ function Board(props: Props & { storage: string; tab?: Tab; children: React.Reac
     const hidden = new Set(layout.folded.flatMap((id) => [...teamOf(id, plans, links)]));
     const common = (id: string) => ({ id, type: 'session' as const, selected: id === selected, style: sizeOf(id) });
     const items: Item[] = visible.map((agent): SessionNode => {
-      const tag = label(agent, approvals);
+      const tag = label(agent, approvals),
+        meets = overlaps.find((o) => o.agents.includes(agent.id));
       return {
         ...common(agent.id),
         position: layout.positions[agent.id] ?? { x: agent.x, y: agent.y },
@@ -366,6 +371,8 @@ function Board(props: Props & { storage: string; tab?: Tab; children: React.Reac
           team: tab ? 0 : teamOf(agent.id, plans, links).size,
           folded: layout.folded.includes(agent.id),
           ask: approvals.find((p) => p.agentId === agent.id)?.action,
+          overlap: meets && `Overlaps with ${agents.find((x) => x.id !== agent.id && meets.agents.includes(x.id))?.name} on ${meets.name}`,
+          overlaps: overlapNotes(agent.id, state).join('\n') || undefined,
         },
       };
     });
@@ -592,12 +599,12 @@ function Board(props: Props & { storage: string; tab?: Tab; children: React.Reac
 
   const all = useMemo(() => {
     const working = new Set(agents.filter((a) => a.status === 'running').map((a) => a.id));
-    const own = [...teamEdges(plans), ...edgesFrom(links, agents, changes)].map((e): Edge => ({
+    const own = [...teamEdges(plans), ...edgesFrom(links, agents, changes), ...overlapEdges(overlaps, agents)].map((e): Edge => ({
       ...e,
-      data: { ...e.data, live: working.has(e.source) || working.has(e.target) },
+      data: { ...e.data, live: e.type !== 'overlap' && (working.has(e.source) || working.has(e.target)) },
     }));
     return [...own, ...subagentEdges(library.all)];
-  }, [agents, plans, links, changes, library.all]);
+  }, [agents, plans, links, changes, overlaps, library.all]);
   const shown = new Set(nodes.map((n) => n.id));
   const possible = all.filter((e) => shown.has(e.source) && shown.has(e.target));
   const off = layout.off ?? [];
@@ -612,7 +619,7 @@ function Board(props: Props & { storage: string; tab?: Tab; children: React.Reac
         ((e.source === from && e.target === to) || (e.source === to && e.target === from));
       return carries ? { ...e, data: { ...e.data, event: delivery.id, reverse: e.target === from } } : e;
     })
-    .filter((e) => possible.length < 70 || e.source === selected || e.target === selected || e.type === 'team');
+    .filter((e) => possible.length < 70 || e.source === selected || e.target === selected || e.type === 'team' || e.type === 'overlap');
 
   const keyDown = (e: KeyboardEvent) => {
     if ((e.target as HTMLElement).closest('button,input,textarea,select,summary,[tabindex="0"]:not(.react-flow__node)')) return;
@@ -731,7 +738,7 @@ function Board(props: Props & { storage: string; tab?: Tab; children: React.Reac
           </div>
           {possible.length > 0 && (
             <div className="legend" role="group" aria-label="Lines">
-              {(['message', 'review', 'team'] as const)
+              {(['message', 'review', 'team', ...(overlaps.length ? (['overlap'] as const) : [])] as const)
                 .map((k) => (
                   <button
                     className="quiet"

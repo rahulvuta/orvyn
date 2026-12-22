@@ -52,7 +52,21 @@ export type Impact = {
 };
 
 /** An agent's own edit that touches the symbol `id`. `may use`: the compiler cannot follow `text`, but the name fits. */
-export type Use = { id: string; how: 'uses' | 'may use' | 'edits'; text: string; file: string; line: number };
+export type Use = { id: string; how: 'uses' | 'may use' | 'edits'; text: string; file: string; line: number; /** Set if only a shared name makes the link. */ link?: EdgeKind };
+
+/**
+ * Where the unlanded work of two agents meets. `edit`: both change the symbol `id`. `lines`: Git cannot join their edits of the file `id`.
+ * `uses`: edits of the first use what the second changes for others. `at` is where each of them does it.
+ */
+export type Overlap = { agents: [string, string]; how: 'edit' | 'lines' | 'uses'; id: string; name: string; at: [string, string]; change?: SymbolChange['change'] };
+
+/** What overlaps and why, for the user and for both agents. */
+export function overlapText({ agents, how, name, at: [a, b], change }: Overlap, nameOf: (id: string) => string) {
+  const [one, two] = agents.map(nameOf);
+  if (how === 'lines') return `${one} and ${two} edit the same part of ${a}`;
+  if (how === 'edit') return `${one} and ${two} both change ${name} (${a}${a === b ? '' : ` and ${b}`})`;
+  return `${one} uses ${name} at ${a}, and ${two} ${change === 'removed' ? 'removes it' : `changes its ${change === 'doc' ? 'description' : 'signature'}`} at ${b}`;
+}
 
 /** Who was told about a landed change, and why. */
 export type Alert = { agentId: string; reason: string };

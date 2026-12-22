@@ -65,6 +65,7 @@ export function createServer(o: { engine: Engine; adapters: Record<Provider, Ada
     res.write(': connected\n\n');
     for (const m of engine.since(after)) send(m);
     send({ kind: 'plans', plans: engine.plans() }); // not in the event log, so a returning browser gets them whole
+    send({ kind: 'overlaps', overlaps: engine.overlaps() });
     const stop = engine.subscribe(send);
     const beat = setInterval(() => res.write(': \n\n'), 20_000);
     res.on('close', () => { stop(); clearInterval(beat); });

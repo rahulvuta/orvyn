@@ -109,6 +109,12 @@ Two kinds of link are matched by name, and marked as such: a request such as `fe
 
 The graph always describes the landed code, never an agent's unfinished work, and it updates when a change lands.
 
+## When two agents collide
+
+Orvyn compares the unlanded edits of your agents while they work. If two change the same function, type or constant, if Git could not join their edits of a file, or if one uses something whose signature or description the other changes, both agents are told once what overlaps and where. You see an amber line between their cards, and a note above each chat, until one lands, stops or takes the edit back.
+
+A change inside a function that the other only calls is no overlap, nor is code that merely has the same name. The message starts no extra turn: a working agent gets it with the answer of `check_change` or `submit_change`, and otherwise with its next turn.
+
 ## What a change affects
 
 Open a change in the merge line to see which functions it changes, what depends on them and which tests cover them. What the TypeScript compiler now rejects comes first, then code that may break because something it uses was removed or has a new signature, then code that still fits but may behave differently. **Show in graph** marks those places. When a change is blocked, you also see which landed code it relies on that changed since it was started.
@@ -195,6 +201,7 @@ Orvyn reads the folder as it is on your disk, and picks up a change the next tim
 - Folders named `dist`, `build`, `out`, `coverage` or `vendor` outside `src` are left out, and so are generated files.
 - A very large repository takes a while to read the first time: about 11 seconds and 1 GB of memory for 2,400 files. Orvyn stays usable meanwhile.
 - An agent that waited in the queue while other work landed starts without context, because the graph no longer matches its files. Its Context tab says so.
+- Overlaps are looked for about 15 seconds after an agent used a tool, and only between agents whose work has not landed. Links matched by name are left out.
 - Tested on macOS only.
 
 Data and worktrees live in `~/.orvyn`. Set `ORVYN_HOME` or `ORVYN_PORT` to change the folder or the port (4317).

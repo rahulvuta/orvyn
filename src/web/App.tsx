@@ -35,7 +35,7 @@ import { ChangesPage, MergeLine } from './merge.tsx';
 import type { News } from './news.ts';
 import { needsYou, PlanPanel } from './plans.tsx';
 import { notify } from './notify.tsx';
-import { Inspector, NewAgent, OpenProject } from './panels.tsx';
+import { Inspector, NewAgent, OpenProject, overlapNotes } from './panels.tsx';
 import { RolesPanel } from './roles.tsx';
 import { UsagePanel } from './usage.tsx';
 
@@ -235,6 +235,7 @@ export function App() {
       changes={changes.filter((c) => c.agentId === agent.id)}
       live={live}
       typing={typing[agent.id] ?? ''}
+      overlaps={overlapNotes(agent.id, state)}
     />
   );
   const lead = agents.find((a) => a.id === p?.agentId);

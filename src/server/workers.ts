@@ -17,7 +17,7 @@ export function startJob<T>(file: URL, workerData: unknown, onMessage: (m: T) =>
 }
 
 /** Has impact.ts work something out beside the service. */
-export function askPredictor(ask: 'predict' | 'uses', input: object) {
+export function askPredictor(ask: 'predict' | 'uses' | 'collide', input: object) {
   let answer: unknown;
   const job = startJob<unknown>(new URL('./predictor.ts', import.meta.url), { ...input, ask }, (m) => { answer = m; });
   return { job, answer: job.done.then(() => answer) };

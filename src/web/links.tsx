@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { EdgeLabelRenderer, Handle, MarkerType, Position, useInternalNode, type Edge, type EdgeProps } from '@xyflow/react';
+import { overlapText, type Overlap } from '../shared/impact.ts';
 import type { Agent, Change, Link } from '../shared/types.ts';
 import { changeLabel } from './merge.tsx';
 
-/** Color means relationship, everywhere in Orvyn. The values match --chat, --review and --subagent in style.css. */
+/** Color means relationship, everywhere in Orvyn. The values match --chat, --review, --subagent and --wait in style.css. */
 export const LINES = {
   message: { name: 'Chat', color: '#5aa2ff' },
   review: { name: 'Review', color: '#ff9a4d' },
   team: { name: 'Subagent', color: '#4fd08a' },
+  overlap: { name: 'Overlap', color: '#ffc857' },
 } as const;
 export type Line = keyof typeof LINES;
 
@@ -53,6 +55,16 @@ export function edgesFrom(links: Link[], agents: Agent[], changes: Change[]): Ed
   return [...found.values()];
 }
 
+/** One line per pair whose unlanded edits meet, for as long as they do. */
+export function overlapEdges(overlaps: Overlap[], agents: Agent[]): Edge[] {
+  const pairs = Map.groupBy(overlaps, (o) => o.agents.toSorted().join(':'));
+  return [...pairs].map(([pair, all]) => {
+    const [source, target] = pair.split(':');
+    const label = overlapText(all[0], (id) => agents.find((a) => a.id === id)?.name ?? 'Another agent') + (all.length > 1 ? `, and ${all.length - 1} more` : '');
+    return { id: `overlap:${pair}`, source, target, type: 'overlap', focusable: false, selectable: false, data: { label }, ariaLabel: label };
+  });
+}
+
 /** A wire from the side of one card to the facing side of the other. A pair with chat and review gets two, side by side. */
 function Wire({ id, source, target, type, data, markerStart, markerEnd }: EdgeProps) {
   const [over, hover] = useState(false);
@@ -71,7 +83,7 @@ function Wire({ id, source, target, type, data, markerStart, markerEnd }: EdgePr
   const above = Math.abs(dy) - p.h - q.h;
   // A team hangs below its lead, so its lines never leave from the side and run behind a teammate.
   const upright = above > (kind === 'team' ? 40 : Math.abs(dx) - p.w - q.w);
-  const side = kind === 'message' ? -18 : kind === 'review' ? 18 : 0;
+  const side = kind === 'message' ? -18 : kind === 'review' ? 18 : kind === 'overlap' ? 34 : 0;
   const [sx, sy] = [Math.sign(dx) || 1, Math.sign(dy) || 1];
   const [x1, y1, x2, y2] = upright
     ? [p.x + side, p.y + sy * p.h, q.x + side, q.y - sy * q.h]
@@ -111,4 +123,4 @@ function Wire({ id, source, target, type, data, markerStart, markerEnd }: EdgePr
   );
 }
 
-export const edgeTypes = { message: Wire, review: Wire, team: Wire };
+export const edgeTypes = { message: Wire, review: Wire, team: Wire, overlap: Wire };

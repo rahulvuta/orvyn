@@ -1,6 +1,10 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join as joinPath } from 'node:path';
 import { byName, shortName, type EdgeKind, type GraphEdge, type GraphNode, type Wire } from '../shared/graph.ts';
-import type { Affected, Break, Impact, SymbolChange, Use } from '../shared/impact.ts';
-import { extract, gitText, type FileFacts, type Parsed } from './extract.ts';
+import { isContract, type Affected, type Break, type Impact, type Overlap, type SymbolChange, type Use } from '../shared/impact.ts';
+import { extract, git, gitText, type FileFacts, type Parsed } from './extract.ts';
 import { handMade, isRemoved, readFolder } from './folder.ts';
 import { openGraph, storedFacts } from './graph.ts';
 import { assigned, statements } from './python.ts';
@@ -158,23 +162,87 @@ export function predict(o: { repo: string; base: string; target: string; head: s
   };
 }
 
-/** Where each agent's own unlanded edits use any of these symbols. An edit of the symbol itself counts too. */
-export function uses(o: { repo: string; ids: string[]; work: { agent: string; base: string; head: string }[]; graph?: string }): Record<string, Use[]> {
-  const at = reader(o.repo, o.graph), ids = new Set(o.ids);
-  return Object.fromEntries(o.work.map(({ agent, base, head }) => {
-    const [old, now] = [at(base), at(head)];
-    const own = compare(o.repo, old, now);
-    const found = own.filter((c) => ids.has(c.id)).map((c): Use => ({ id: c.id, how: 'edits', text: c.name, file: c.file, line: c.line }));
-    for (const [file, { hash, edges }] of now.facts) {
-      const before = old.facts.get(file);
-      if (before?.hash === hash) continue;
-      const link = (e: GraphEdge) => `${e.from} ${e.to} ${e.text}`;
-      const had = new Set([...before?.edges ?? [], ...old.wired].map(link));
-      // The top level of a file is no symbol, so there only a new link shows that it was edited.
-      for (const e of [...edges, ...now.wired.filter((w) => w.file === file)]) if (e.kind !== 'imports' && (!had.has(link(e)) || own.some((c) => c.id === e.from || c.id.startsWith(`${e.from}.`)))) {
-        for (const id of ids) if (e.to ? e.to === id || (e.kind === 'requests' && `${e.toFile}#${e.text}` === id) : called(e.text) === shortName(id.slice(id.indexOf('#') + 1))) found.push({ id, how: e.to ? 'uses' : 'may use', text: e.text, file, line: e.line });
-      }
+type Work = { agent: string; base: string; head: string };
+
+/** Where the edits between two versions, `own`, use any of these symbols. An edit of the symbol itself counts too. */
+function usesIn(old: Code, now: Code, own: SymbolChange[], ids: Set<string>): Use[] {
+  const found = own.filter((c) => ids.has(c.id)).map((c): Use => ({ id: c.id, how: 'edits', text: c.name, file: c.file, line: c.line }));
+  for (const [file, { hash, edges }] of now.facts) {
+    const before = old.facts.get(file);
+    if (before?.hash === hash) continue;
+    const link = (e: GraphEdge) => `${e.from} ${e.to} ${e.text}`;
+    const had = new Set([...before?.edges ?? [], ...old.wired].map(link));
+    // The top level of a file is no symbol, so there only a new link shows that it was edited.
+    for (const e of [...edges, ...now.wired.filter((w) => w.file === file)]) if (e.kind !== 'imports' && (!had.has(link(e)) || own.some((c) => c.id === e.from || c.id.startsWith(`${e.from}.`)))) {
+      for (const id of ids) if (e.to ? e.to === id || (e.kind === 'requests' && `${e.toFile}#${e.text}` === id) : called(e.text) === shortName(id.slice(id.indexOf('#') + 1))) found.push({ id, how: e.to ? 'uses' : 'may use', text: e.text, file, line: e.line, ...(byName(e.kind) && { link: e.kind }) });
     }
-    return [agent, found];
+  }
+  return found;
+}
+
+/** Where each agent's own unlanded edits use any of these symbols. */
+export function uses(o: { repo: string; ids: string[]; work: Work[]; graph?: string }): Record<string, Use[]> {
+  const at = reader(o.repo, o.graph), ids = new Set(o.ids);
+  return Object.fromEntries(o.work.map(({ agent, base, head }) => [agent, usesIn(at(base), at(head), compare(o.repo, at(base), at(head)), ids)]));
+}
+
+/** A file before and after an agent's edits, as Git's names for its content. */
+type Edit = { was: string; is: string };
+const absent = (blob: string) => /^0+$/.test(blob);
+
+function editsOf(repo: string, base: string, head: string) {
+  const parts = git(repo, ['diff-tree', '-r', '-z', '--no-renames', '--no-abbrev', base, head]).toString().split('\0'), found = new Map<string, Edit>();
+  for (let i = 0; i + 1 < parts.length; i += 2) { const [from, to, was, is] = parts[i].slice(1).split(' '); if (from !== '160000' && to !== '160000') found.set(parts[i + 1], { was, is }); }
+  return found;
+}
+
+/** Git's own merge of one file. `line` is where it first fails, 0 if it cannot say. */
+function mergeFile(mine: Buffer, base: Buffer, theirs: Buffer): { text: Buffer; line?: number } {
+  const dir = mkdtempSync(joinPath(tmpdir(), 'orvyn-merge-'));
+  try {
+    [mine, base, theirs].forEach((text, i) => writeFileSync(joinPath(dir, String(i)), text));
+    const { status, stdout, error } = spawnSync('git', ['merge-file', '-p', '0', '1', '2'], { cwd: dir, maxBuffer: 1024 * 1024 * 1024 });
+    if (error) throw error;
+    return status === 0 ? { text: stdout } : { text: stdout, line: stdout.toString().split('\n').findIndex((l) => l.startsWith('<<<<<<<')) + 1 };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+/** The line where Git cannot join two agents' edits of a file, 0 if there is no one line, or nothing if it can. */
+function clash(repo: string, target: string, path: string, a: Edit, b: Edit): number | undefined {
+  if (absent(a.is) || absent(b.is)) return absent(a.is) && absent(b.is) ? undefined : 0;
+  const text = (blob: string) => (absent(blob) ? Buffer.alloc(0) : git(repo, ['cat-file', 'blob', blob]));
+  if (a.was === b.was) return mergeFile(text(a.is), text(a.was), text(b.is)).line;
+  // They started from different versions, so each first gets the landed one. An edit that fails there is no matter between the two.
+  const landed = git(repo, ['ls-tree', '-z', target, '--', path]).toString().split(/\s/)[2], now = landed ? text(landed) : Buffer.alloc(0);
+  const [x, y] = [a, b].map((e) => mergeFile(text(e.is), text(e.was), now));
+  return x.line === undefined && y.line === undefined ? mergeFile(x.text, now, y.text).line : undefined;
+}
+
+/** Where unlanded edits of two agents meet. Each is compared with its own start, so what landed is nobody's edit. A link made only by a name does not count. */
+export function collide(o: { repo: string; target: string; work: Work[]; graph?: string }): Overlap[] {
+  const at = reader(o.repo, o.graph);
+  const all = o.work.map((w) => ({ ...w, own: compare(o.repo, at(w.base), at(w.head)), files: editsOf(o.repo, w.base, w.head) }));
+  const contract = new Set(all.flatMap((w) => w.own.filter(isContract).map((c) => c.id)));
+  const used = new Map(all.map((w) => [w.agent, usesIn(at(w.base), at(w.head), w.own, contract).filter((u) => u.how === 'uses' && (!u.link || u.link === 'by-hand'))]));
+  const place = (x: { file: string; line: number }) => `${x.file}:${x.line}`;
+  return all.flatMap((a, i) => all.slice(i + 1).flatMap((b) => {
+    const alike = (file: string) => a.files.get(file)?.is === b.files.get(file)?.is;
+    const both = a.own.flatMap((c): Overlap[] => {
+      const d = b.own.find((x) => x.id === c.id);
+      return d && !alike(c.file) && !(c.change === 'removed' && d.change === 'removed') ? [{ agents: [a.agent, b.agent], how: 'edit', id: c.id, name: c.name, at: [place(c), place(d)] }] : [];
+    });
+    const edited = new Set(both.map((x) => x.id)), files = new Set(both.map((x) => x.id.slice(0, x.id.indexOf('#'))));
+    const relies = [[a, b], [b, a]].flatMap(([x, y]) => y.own.filter((c) => isContract(c) && !edited.has(c.id)).flatMap((c): Overlap[] => {
+      const u = used.get(x.agent)!.find((e) => e.id === c.id);
+      return u ? [{ agents: [x.agent, y.agent], how: 'uses', id: c.id, name: c.name, at: [place(u), place(c)], change: c.change }] : [];
+    }));
+    const lines = [...a.files].flatMap(([path, edit]): Overlap[] => {
+      const other = b.files.get(path);
+      const line = other && !files.has(path) && !alike(path) ? clash(o.repo, o.target, path, edit, other) : undefined;
+      if (line === undefined) return [];
+      const where = line ? `${path}:${line}` : path;
+      return [{ agents: [a.agent, b.agent], how: 'lines', id: path, name: path, at: [where, where] }];
+    });
+    return [...both, ...relies, ...lines].slice(0, MAX_LISTED);
   }));
 }

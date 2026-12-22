@@ -72,9 +72,10 @@ export class Mcp {
   /** The role is checked on every call, as each request gets only the caller's tools. */
   handle(agentId: string, req: IncomingMessage, res: ServerResponse, body: unknown) {
     const tools = Object.fromEntries(this.allowed(this.engine.agent(agentId)).map((t) => [t, this.tools[t]]));
-    return serve(tools, (t, args) => {
+    return serve(tools, async (t, args) => {
       if (!this.engine.working(agentId)) throw new UserError('Your turn is over. Tools only work during a turn.');
-      return t.run(this.engine.agent(agentId), args);
+      const text = await t.run(this.engine.agent(agentId), args);
+      return [text, t.writes && this.engine.aside(this.engine.agent(agentId))].filter(Boolean).join('\n\n');
     }, req, res, body);
   }
 }

@@ -1,10 +1,11 @@
 import { memo, type ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import gfm from 'remark-gfm';
-import { ArrowUp, FileCode2, Square } from 'lucide-react';
+import { ArrowUp, FileCode2, Square, TriangleAlert } from 'lucide-react';
 import { parseDiff, type DiffFile } from './diff.ts';
 import { Mark } from './ui.tsx';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { overlapText } from '../shared/impact.ts';
 import { NAMES, type Agent, type Approval, type Change, type LogEvent, type Project, type Provider, type ProviderInfo, type Role, type State } from '../shared/types.ts';
 import type { Label } from './App.tsx';
 import { get, post } from './api.ts';
@@ -531,6 +532,7 @@ export function Inspector({
   changes,
   live,
   typing,
+  overlaps,
 }: {
   embedded?: boolean;
   agent: Agent;
@@ -539,6 +541,7 @@ export function Inspector({
   approvals: Approval[];
   live: LogEvent[];
   typing: string;
+  overlaps: string[];
 }) {
   const [past, setPast] = useState<LogEvent[] | null>(null);
   const [tab, setTab] = useState<'activity' | 'changes' | 'context'>('activity');
@@ -604,6 +607,19 @@ export function Inspector({
             )}
           </div>
         </section>
+      )}
+      {overlaps.length > 0 && (
+        <details className="overlaps" role="status">
+          <summary>
+            <TriangleAlert />
+            <span className="grow">{overlaps[0]}</span>
+            {overlaps.length > 1 && <small>+{overlaps.length - 1}</small>}
+          </summary>
+          {overlaps.slice(1).map((o) => (
+            <p key={o}>{o}</p>
+          ))}
+          <small>Nothing has landed yet. Both agents know. Whoever lands second is tested with the other's code.</small>
+        </details>
       )}
       {tab === 'context' ? (
         <ContextTab agent={agent} />
@@ -724,6 +740,10 @@ function Changes({ agent, busy, submitted }: { agent: Agent; busy: boolean; subm
     </div>
   );
 }
+
+/** Where the unlanded edits of an agent meet those of others. */
+export const overlapNotes = (id: string, { overlaps, agents }: State) =>
+  overlaps.filter((o) => o.agents.includes(id)).map((o) => overlapText(o, (x) => agents.find((a) => a.id === x)?.name ?? 'Another agent'));
 
 /** One file's part of a diff, with the line numbers of both sides. */
 export function FileDiff({ file }: { file: DiffFile }) {
