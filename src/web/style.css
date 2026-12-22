@@ -60,9 +60,11 @@ textarea { resize: vertical; }
 .status[data-tone=done] { background: var(--done-bg); color: var(--done); }
 
 .panel { width: 440px; max-width: 50vw; display: flex; flex-direction: column; position: relative; background: var(--paper); border-left: 1px solid var(--line); }
-.panel .close { position: absolute; top: 8px; right: 8px; }
+.panel .close { position: absolute; top: 8px; right: 8px; z-index: 2; }
 .scroll { flex: 1; min-height: 0; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
 .scroll > * { flex-shrink: 0; }
+/* Stays under the Close button, so nothing scrolls behind it. */
+.panel > .scroll:first-child > h2:first-child { position: sticky; top: -14px; z-index: 1; margin: -14px -14px 0; padding: 14px 80px 8px 14px; background: var(--paper); }
 .head { padding: 14px 14px 0; border-bottom: 1px solid var(--line); }
 .head .row { margin-top: 8px; }
 .head .row button:not(.tab) { margin-bottom: 6px; }
