@@ -19,6 +19,8 @@ export type Role = {
   access: 'read' | 'write';
   /** Which of Orvyn's own tools it may call. */
   tools: string[];
+  /** Ids of the outside tool servers it was granted. A removed one stays listed and does nothing. */
+  servers: string[];
 };
 
 export type Agent = {
@@ -47,7 +49,7 @@ export type Agent = {
 export type Approval = {
   id: string;
   agentId: string;
-  kind: 'command' | 'files' | 'tool';
+  kind: 'command' | 'files' | 'tool' | 'outside';
   /** The exact action. Shown to the user and never edited after it is asked. */
   action: string;
   cwd: string;

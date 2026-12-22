@@ -8,7 +8,7 @@ const WRITER = [...EVERYONE, 'submit_change'];
 const REVIEWER = [...EVERYONE, 'submit_review'];
 
 const role = (id: string, name: string, access: Role['access'], tools: string[], instructions: string): Role =>
-  ({ id, version: 1, name, instructions, provider: null, model: '', access, tools });
+  ({ id, version: 1, name, instructions, provider: null, model: '', access, tools, servers: [] });
 
 export const TEMPLATES: Role[] = [
   role('worker', 'Worker', 'write', WRITER, 'You build one task. Read the code it touches, make the smallest change that fully does it, add or update tests for new behavior, and run the checks the repository has.'),
@@ -23,7 +23,7 @@ export const TEMPLATES: Role[] = [
   role('documentation-manager', 'Documentation Manager', 'write', WRITER, 'You keep the documentation true. Check every statement against the code, fix what is wrong, and write in short plain sentences. You do not change code.'),
 ];
 
-const toRole = (r: Record<string, any>): Role => ({ id: r.id, version: r.version, name: r.name, instructions: r.instructions, provider: r.provider, model: r.model, access: r.access, tools: JSON.parse(r.tools) });
+const toRole = (r: Record<string, any>): Role => ({ id: r.id, version: r.version, name: r.name, instructions: r.instructions, provider: r.provider, model: r.model, access: r.access, tools: JSON.parse(r.tools), servers: JSON.parse(r.servers) });
 
 /** Roles are data. An edit adds a version and never changes an old one, so running agents keep theirs. */
 export class Roles {
@@ -31,12 +31,17 @@ export class Roles {
   /** The names of all of Orvyn's tools, and those a read-only role may not have. */
   private tools: { all: string[]; writing: string[] };
 
-  constructor(db: DatabaseSync, tools: { all: string[]; writing: string[] }) {
-    this.db = db; this.tools = tools;
+  private servers: () => string[];
+
+  /** `servers` gives the ids of the outside servers that exist now. */
+  constructor(db: DatabaseSync, tools: { all: string[]; writing: string[] }, servers: () => string[] = () => []) {
+    this.db = db; this.tools = tools; this.servers = servers;
     db.exec(`CREATE TABLE IF NOT EXISTS roles (
       id TEXT NOT NULL, version INTEGER NOT NULL, name TEXT NOT NULL, instructions TEXT NOT NULL,
       provider TEXT, model TEXT NOT NULL, access TEXT NOT NULL, tools TEXT NOT NULL, PRIMARY KEY (id, version)
     )`);
+    // Roles made by an earlier version of Orvyn.
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('roles') WHERE name = 'servers'").get()) db.exec("ALTER TABLE roles ADD COLUMN servers TEXT NOT NULL DEFAULT '[]'");
     for (const t of TEMPLATES) {
       const now = this.list().find((r) => r.id === t.id);
       if (!now) this.insert(t);
@@ -72,22 +77,23 @@ export class Roles {
   /** Without an id this is a new role, otherwise the next version of that one. */
   save(input: Record<string, any>, id?: string): Role {
     const before = id === undefined ? null : this.current(id);
-    const { name, instructions, provider, model, access, tools } = input;
+    const { name, instructions, provider, model, access, tools, servers = before?.servers.filter((s) => this.servers().includes(s)) ?? [] } = input;
     if (typeof name !== 'string' || !name.trim() || name.length > 60) throw new UserError('Give the role a name of up to 60 characters.');
     if (typeof instructions !== 'string' || !instructions.trim()) throw new UserError('Say what the role does.');
     if (provider !== null && provider !== 'claude' && provider !== 'codex') throw new UserError('Choose Claude, Codex or either.');
     if (typeof model !== 'string') throw new UserError('Choose a model.');
     if (access !== 'read' && access !== 'write') throw new UserError('Choose what the role may do with files.');
     if (!Array.isArray(tools) || tools.some((t) => !this.tools.all.includes(t))) throw new UserError('Choose tools from the list.');
+    if (!Array.isArray(servers) || servers.some((s) => !this.servers().includes(s))) throw new UserError('Choose outside servers from the list.');
     const denied = access === 'read' && tools.find((t) => this.tools.writing.includes(t));
     if (denied) throw new UserError(`A read-only role cannot use ${denied}.`);
     if (this.list().some((r) => r.id !== id && r.name.toLowerCase() === name.trim().toLowerCase())) throw new UserError('Another role already has that name.');
-    const next: Role = { id: before?.id ?? randomUUID(), version: (before?.version ?? 0) + 1, name: name.trim(), instructions: instructions.trim(), provider, model: provider ? model : '', access, tools: [...new Set<string>(tools)] };
+    const next: Role = { id: before?.id ?? randomUUID(), version: (before?.version ?? 0) + 1, name: name.trim(), instructions: instructions.trim(), provider, model: provider ? model : '', access, tools: [...new Set<string>(tools)], servers: [...new Set<string>(servers)] };
     this.insert(next);
     return next;
   }
 
   private insert(r: Role) {
-    this.db.prepare('INSERT INTO roles VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(r.id, r.version, r.name, r.instructions, r.provider, r.model, r.access, JSON.stringify(r.tools));
+    this.db.prepare('INSERT INTO roles VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(r.id, r.version, r.name, r.instructions, r.provider, r.model, r.access, JSON.stringify(r.tools), JSON.stringify(r.servers));
   }
 }

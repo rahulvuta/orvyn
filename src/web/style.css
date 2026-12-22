@@ -119,7 +119,7 @@ summary { cursor: pointer; }
 .link-gap { fill: none; stroke: var(--desk); stroke-width: 3; }
 .link-label { position: absolute; font-size: 12px; color: var(--soft); background: var(--desk); padding: 0 4px; }
 .roles { list-style: none; margin: 0; padding: 0; }
-.roles li { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
+.roles > li { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
 .role-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .stack { display: grid; gap: 6px; }
 .stack .choice { align-items: baseline; }

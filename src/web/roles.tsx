@@ -1,25 +1,30 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import type { ListedServer } from '../shared/outside.ts';
 import type { Provider, ProviderInfo, Role } from '../shared/types.ts';
 import { get, post } from './api.ts';
+import { OutsidePanel, Reach } from './outside.tsx';
 import { NAMES, useAction } from './panels.tsx';
 
 type ToolInfo = { name: string; description: string; writes: boolean };
 type Draft = Omit<Role, 'id' | 'version'> & { id?: string };
 
-const BLANK: Draft = { name: '', instructions: '', provider: null, model: '', access: 'read', tools: ['send_message', 'report_blocker'] };
+const BLANK: Draft = { name: '', instructions: '', provider: null, model: '', access: 'read', tools: ['send_message', 'report_blocker'], servers: [] };
 
 export function RolesPanel() {
   const [roles, setRoles] = useState<Role[]>([]);
   const [reviewer, setReviewer] = useState<string | null>(null);
   const [tools, setTools] = useState<ToolInfo[]>([]);
+  const [servers, setServers] = useState<ListedServer[]>([]);
+  const [outside, setOutside] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const { busy, run, error } = useAction();
   const load = async () => {
-    const [r, t] = await Promise.all([get<{ roles: Role[]; reviewer: string | null }>('roles'), get<ToolInfo[]>('tools')]);
-    setRoles(r.roles); setReviewer(r.reviewer); setTools(t);
+    const [r, t, s] = await Promise.all([get<{ roles: Role[]; reviewer: string | null }>('roles'), get<ToolInfo[]>('tools'), get<ListedServer[]>('servers')]);
+    setRoles(r.roles); setReviewer(r.reviewer); setTools(t); setServers(s);
   };
   useEffect(() => { void run(load); }, []);
-  if (draft) return <Editor draft={draft} tools={tools} onClose={() => { setDraft(null); void run(load); }} />;
+  if (outside) return <OutsidePanel roles={roles} onClose={() => { setOutside(false); void run(load); }} />;
+  if (draft) return <Editor draft={draft} tools={tools} servers={servers} onClose={() => { setDraft(null); void run(load); }} />;
   const canReview = roles.filter((r) => r.tools.includes('submit_review'));
   const copy = (r: Role) => {
     let name = `${r.name} copy`;
@@ -43,12 +48,12 @@ export function RolesPanel() {
           </li>
         ))}
       </ul>
-      <button className="primary" onClick={() => setDraft(BLANK)}>New role</button>
+      <div className="row"><button className="primary" onClick={() => setDraft(BLANK)}>New role</button><button onClick={() => setOutside(true)}>Outside tools</button></div>
     </section>
   );
 }
 
-function Editor({ draft, tools, onClose }: { draft: Draft; tools: ToolInfo[]; onClose(): void }) {
+function Editor({ draft, tools, servers, onClose }: { draft: Draft; tools: ToolInfo[]; servers: ListedServer[]; onClose(): void }) {
   const [d, setD] = useState(draft);
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const { busy, run, error } = useAction();
@@ -60,7 +65,7 @@ function Editor({ draft, tools, onClose }: { draft: Draft; tools: ToolInfo[]; on
     e.preventDefault();
     const { id, ...role } = d;
     const kept = role.tools.filter((name) => tools.some((t) => t.name === name && allowed(t)));
-    void run(async () => { await post(id ? `roles/${id}` : 'roles', { ...role, tools: kept }); onClose(); });
+    void run(async () => { await post(id ? `roles/${id}` : 'roles', { ...role, tools: kept, servers: role.servers.filter((s) => servers.some((x) => x.id === s)) }); onClose(); });
   };
   return (
     <form className="scroll" onSubmit={submit}>
@@ -83,6 +88,10 @@ function Editor({ draft, tools, onClose }: { draft: Draft; tools: ToolInfo[]; on
       <fieldset className="stack"><legend>Orvyn tools</legend>
         {tools.map((t) => <label key={t.name} className="choice"><input type="checkbox" disabled={!allowed(t)} checked={allowed(t) && d.tools.includes(t.name)} onChange={(e) => set({ tools: e.target.checked ? [...d.tools, t.name] : d.tools.filter((x) => x !== t.name) })} /><span><span className="code">{t.name}</span> <small>{t.description.split('. ')[0]}.</small></span></label>)}
       </fieldset>
+      {servers.length > 0 && <fieldset className="stack"><legend>Outside tools</legend>
+        {servers.map((s) => <label key={s.id} className="choice"><input type="checkbox" checked={d.servers.includes(s.id)} onChange={(e) => set({ servers: e.target.checked ? [...d.servers, s.id] : d.servers.filter((x) => x !== s.id) })} /><span><span className="code">{s.name}</span> <small><Reach server={s} /></small></span></label>)}
+        <small>A chosen server starts with each agent of this role, without asking. Every call to its tools asks you first.{d.access === 'read' && ' Read-only does not hold for it: a call you allow can change files or anything else its server can reach.'}</small>
+      </fieldset>}
       {d.id && <p className="muted">Saving makes a new version. Agents that already started keep theirs.</p>}
       {error}
       <div className="row"><button className="primary" disabled={busy || !d.name.trim() || !d.instructions.trim()}>Save</button><button type="button" onClick={onClose}>Back</button></div>

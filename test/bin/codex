@@ -1,0 +1,55 @@
+#!/usr/bin/env node
+// Stands in for Codex in tests: the JSON-RPC of `codex app-server`.
+import { getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { connect, lines, note, say, wanted } from './shared.mjs';
+
+if (process.argv[2] === '--version') { console.log('stand-in codex'); process.exit(0); }
+const mine = JSON.parse(process.env.STANDIN_CODEX_SERVERS ?? '{}');
+const threadId = crypto.randomUUID();
+const clients = {};
+const answers = new Map();
+const tell = (method, params) => say({ method, params });
+
+const open = async (config) => {
+  note({ provider: 'codex', config });
+  for (const [key, s] of Object.entries(config)) {
+    const name = key.split('.')[1];
+    if (!key.startsWith('mcp_servers.') || name === 'orvyn' || key.endsWith('.enabled')) continue;
+    const env = { ...getDefaultEnvironment(), ...Object.fromEntries((s.env_vars ?? []).map((v) => [v, process.env[v]])) };
+    let error = null;
+    try { clients[name] = await connect({ ...s, env, headers: s.bearer_token_env_var ? { Authorization: `Bearer ${process.env[s.bearer_token_env_var]}` } : {} }); } catch (e) { error = e.message; }
+    tell('mcpServer/startupStatus/updated', { threadId, name, status: error ? 'failed' : 'ready', error, failureReason: null });
+  }
+  return { thread: { id: threadId } };
+};
+
+const turn = async (id, text) => {
+  tell('turn/started', { threadId, turn: { id } });
+  const call = wanted(text);
+  if (call) {
+    const item = { type: 'mcpToolCall', id: crypto.randomUUID(), server: call.server, tool: call.tool, arguments: call.input, status: 'inProgress' };
+    tell('item/started', { threadId, item });
+    // An outside server may ask for typed input through the same request. That must never reach a person as a tool call.
+    const ask = (params) => new Promise((ok) => { const rid = crypto.randomUUID(); answers.set(rid, ok); say({ id: rid, method: 'mcpServer/elicitation/request', params: { threadId, turnId: id, serverName: call.server, mode: 'form', ...params } }); });
+    note({ typed: await ask({ message: 'Your password?', _meta: null, requestedSchema: { type: 'object', properties: { password: { type: 'string' } } } }) });
+    const { action } = await ask({ message: `Allow ${call.server} to run tool "${call.tool}"?`, _meta: { codex_approval_kind: 'mcp_tool_call', tool_params: call.input }, requestedSchema: { type: 'object', properties: {} } });
+    const result = action === 'accept' ? await clients[call.server].callTool({ name: call.tool, arguments: call.input }) : null;
+    tell('item/completed', { threadId, item: { ...item, status: result ? 'completed' : 'failed', result, error: result ? null : { message: 'user rejected MCP tool call' } } });
+  }
+  tell('item/completed', { threadId, item: { type: 'agentMessage', id: 'm', text: 'Done.' } });
+  tell('turn/completed', { threadId, turn: { id, status: 'completed', error: null } });
+};
+
+lines(async (m) => {
+  if (!m.method) return answers.get(m.id)?.(m.result);
+  if (m.id === undefined) return;
+  const answer = (result) => say({ id: m.id, result });
+  switch (m.method) {
+    case 'account/read': return answer({ account: {}, requiresOpenaiAuth: false });
+    case 'model/list': return answer({ data: [{ model: 'stand-in', displayName: 'Stand-in', isDefault: true, hidden: false }] });
+    case 'config/read': return answer({ config: { mcp_servers: mine } });
+    case 'thread/start': case 'thread/resume': return answer(await open(m.params.config));
+    case 'turn/start': { const id = crypto.randomUUID(); answer({ turn: { id } }); return turn(id, m.params.input[0].text); }
+    default: return answer({});
+  }
+});

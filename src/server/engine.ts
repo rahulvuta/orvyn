@@ -42,7 +42,7 @@ export class Engine {
   /** What a change is predicted to affect, in a few words. */
   impact: (change: number) => string = () => '';
   /** What an agent's role adds when its session opens. */
-  equip: (a: Agent) => Pick<OpenOptions, 'instructions' | 'mcp'> = () => ({ instructions: '' });
+  equip: (a: Agent) => Pick<OpenOptions, 'instructions' | 'mcp' | 'outside'> = () => ({ instructions: '' });
   /** Put in front of the messages of a turn. Empty when there is nothing new to say. */
   brief: (a: Agent) => string = () => '';
   /** Whether a change handed in now has to wait for a review. */
@@ -377,6 +377,7 @@ export class Engine {
         this.log(id, 'tool', { id: e.id, summary, state: e.state, output: e.output?.slice(-4000) }, status === 'running' ? { activity: firstLine(summary) } : {});
         break;
       }
+      case 'notice': this.log(id, 'status', { to: this.row(id).status, detail: e.text }); break;
       case 'usage': {
         const { input, cached, output } = this.row(id);
         const total: Usage = { input: (input ?? 0) + e.usage.input, cached: (cached ?? 0) + e.usage.cached, output: (output ?? 0) + e.usage.output };
