@@ -323,7 +323,7 @@ Check commands come from project settings the user confirms, never from an agent
 
 **Question:** does managed context reduce repeated exploration *at the same task quality*?
 
-- 3 tasks on `demo/shop`, 2 arms (plain agent, Orvyn context), 3 repeats: 18 runs. Same commit, model, effort and hidden acceptance tests.
+- 3 tasks on a fixed version of Orvyn's own code, 2 arms (plain agent, Orvyn context), 3 repeats: 18 runs. (First planned on `demo/shop`, but its four small files fit into one context pack, so nothing could be measured there.) Same commit, model, effort and hidden acceptance tests.
 - Alternate the arms to spread out caching and load effects. Disable the user's personal MCP servers and settings in both arms.
 - Record: tests passed, input, cached and output tokens, wall time, files read, plus indexing time and context-pack size as overhead.
 - Separately, impact accuracy on a fixture with known dependencies: correct, missed and wrong.

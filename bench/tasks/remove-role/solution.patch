@@ -1,0 +1,67 @@
+diff --git a/src/server/reviews.ts b/src/server/reviews.ts
+index 82c4856..17b8074 100644
+--- a/src/server/reviews.ts
++++ b/src/server/reviews.ts
+@@ -243,6 +243,11 @@ export class Reviews {
+   routes: Route = async (method, [area, id, action], body) => {
+     if (area === 'reviewer' && method === 'POST' && !id) { this.setRole(body.role); return {}; }
+     if (area === 'roles' && method === 'GET' && !id) return { roles: this.roles.list(), reviewer: this.role() };
++    if (area === 'roles' && method === 'POST' && id && action === 'remove') {
++      if (this.role() === id) throw new UserError('This role reviews submitted changes. Choose another one for that first.');
++      this.roles.remove(id);
++      return {};
++    }
+     if (area !== 'changes' || !/^\d+$/.test(id ?? '')) return;
+     const change = this.engine.change(Number(id));
+     if (method === 'GET' && action === 'reviews') return this.chain(change);
+diff --git a/src/server/roles.ts b/src/server/roles.ts
+index d03b33c..6242df7 100644
+--- a/src/server/roles.ts
++++ b/src/server/roles.ts
+@@ -42,6 +42,7 @@ export class Roles {
+     )`);
+     // Roles made by an earlier version of Orvyn.
+     if (!db.prepare("SELECT 1 FROM pragma_table_info('roles') WHERE name = 'servers'").get()) db.exec("ALTER TABLE roles ADD COLUMN servers TEXT NOT NULL DEFAULT '[]'");
++    db.exec('CREATE TABLE IF NOT EXISTS removed_roles (id TEXT PRIMARY KEY)');
+     for (const t of TEMPLATES) {
+       const now = this.list().find((r) => r.id === t.id);
+       if (!now) this.insert(t);
+@@ -59,7 +60,7 @@ export class Roles {
+ 
+   /** The newest version of every role. */
+   list(): Role[] {
+-    return this.db.prepare('SELECT * FROM roles r WHERE version = (SELECT max(version) FROM roles WHERE id = r.id) ORDER BY (SELECT min(rowid) FROM roles WHERE id = r.id)').all().map(toRole);
++    return this.db.prepare('SELECT * FROM roles r WHERE version = (SELECT max(version) FROM roles WHERE id = r.id) AND id NOT IN (SELECT id FROM removed_roles) ORDER BY (SELECT min(rowid) FROM roles WHERE id = r.id)').all().map(toRole);
+   }
+ 
+   current(id: string): Role {
+@@ -68,6 +69,13 @@ export class Roles {
+     return found;
+   }
+ 
++  /** Its versions stay, because agents that started with it still need them. */
++  remove(id: string) {
++    this.current(id);
++    if (TEMPLATES.some((t) => t.id === id)) throw new UserError('Roles that come with Orvyn cannot be removed.');
++    this.db.prepare('INSERT INTO removed_roles VALUES (?)').run(id);
++  }
++
+   version(id: string, version: number): Role {
+     const r = this.db.prepare('SELECT * FROM roles WHERE id = ? AND version = ?').get(id, version);
+     if (!r) throw new UserError('That role does not exist.');
+diff --git a/src/server/team.ts b/src/server/team.ts
+index 4aeb381..c2adf21 100644
+--- a/src/server/team.ts
++++ b/src/server/team.ts
+@@ -31,9 +31,9 @@ export function createTeam(o: { engine: Engine; db: DatabaseSync; adapters: Reco
+   known.writing = known.all.filter((t) => tools[t].writes);
+   engine.brief = (a) => mcp.allowed(a).includes('send_message') ? messages.brief(a) : '';
+ 
+-  const roleRoutes: Route = async (method, [area, id], body) => {
++  const roleRoutes: Route = async (method, [area, id, action], body) => {
+     if (area === 'tools' && method === 'GET') return known.all.map((name) => ({ name, description: tools[name].description, writes: !!tools[name].writes }));
+-    if (area === 'roles' && method === 'POST') return roles.save(body, id);
++    if (area === 'roles' && method === 'POST' && !action) return roles.save(body, id);
+   };
+   return { roles, mcp, reviews, routes: [roleRoutes, outside.routes, reviews.routes, plans.routes] };
+ }

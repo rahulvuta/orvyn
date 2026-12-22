@@ -1,0 +1,46 @@
+diff --git a/src/server/engine.ts b/src/server/engine.ts
+index 9d06c46..6102c20 100644
+--- a/src/server/engine.ts
++++ b/src/server/engine.ts
+@@ -201,7 +201,7 @@ export class Engine {
+     if (hops > MAX_HOPS) throw new UserError(`Not sent. Agents have sent ${MAX_HOPS} messages in a row without the user. If something is still open, call report_blocker, or say it in your reply if you do not have that tool. Then end your turn.`);
+     const id = this.addMessage(toId, text, { id: fromId, name: from.name, kind, replyTo, hops });
+     this.log(fromId, 'message', { id, toId, to: to.name, text, kind, replyTo });
+-    if (!this.turns.has(toId) && (['completed', 'blocked'].includes(to.status) || this.expecting.has(toId))) { this.move(toId, 'queued', 'Waiting for a free slot'); this.pump(); }
++    if (!this.turns.has(toId) && ['completed', 'blocked'].includes(to.status)) { this.move(toId, 'queued', 'Waiting for a free slot'); this.pump(); }
+     return id;
+   }
+ 
+diff --git a/test/team.test.ts b/test/team.test.ts
+index d06bb4e..98ed44e 100644
+--- a/test/team.test.ts
++++ b/test/team.test.ts
+@@ -107,28 +107,6 @@ test('two agents messaging each other hit the limit, and the user starts the cou
+   assert.equal((await t.call(ids[0], 'send_message', { to: 'Codex 1', body: 'more' })).ok, true);
+ });
+ 
+-test('an agent waits for an answer without blocking, and is told when none comes', async () => {
+-  const t = await setup({ patience: 400 });
+-  const [a, b] = [await t.add('claude', 'architect'), await t.add('codex', 'architect')];
+-  await t.call(a, 'send_message', { to: 'Codex 1', body: 'which port?', kind: 'request' });
+-  t.finish(a);
+-  await t.status(a, 'waiting');
+-  assert.equal(t.engine.agent(a).activity, 'Waiting for an answer from Codex 1');
+-  t.finish(b);
+-  await t.heard(b, 2);
+-  const n = /reply_to (\d+)/.exec(t.sent(b)[1])![1];
+-  assert.match((await t.call(b, 'send_message', { to: 'Claude 1', body: 'x', reply_to: 999 })).text, /not one that Claude 1 sent you/);
+-  assert.equal((await t.call(b, 'send_message', { to: 'Claude 1', body: '4317', kind: 'response', reply_to: Number(n) })).ok, true);
+-  await t.heard(a, 2);
+-  assert.match(t.sent(a)[1], new RegExp(`answering your message ${n}`));
+-  await t.call(a, 'send_message', { to: 'Codex 1', body: 'and the host?', kind: 'request' });
+-  t.finish(a);
+-  await t.heard(a, 3);
+-  assert.match(t.sent(a)[2], /has not answered/);
+-  await new Promise((r) => setTimeout(r, 500));
+-  assert.equal(t.sent(a).length, 3, 'told once');
+-});
+-
+ test('another agent cannot wake one that the user paused', async () => {
+   const t = await setup();
+   const [a, b] = [await t.add('claude', 'architect'), await t.add('codex', 'architect')];

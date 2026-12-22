@@ -1,0 +1,43 @@
+diff --git a/src/server/engine.ts b/src/server/engine.ts
+index 9d06c46..45d6da5 100644
+--- a/src/server/engine.ts
++++ b/src/server/engine.ts
+@@ -151,7 +151,8 @@ export class Engine {
+     const count = (this.db.prepare('SELECT count(*) AS n FROM agents WHERE project = ? AND provider = ?').get(project.path, o.provider) as Row).n + 1;
+     const { x, y } = o.at ?? this.freeSpot(o.near);
+     const id = randomUUID();
+-    const name = `${o.provider === 'claude' ? 'Claude' : 'Codex'} ${count}`;
++    let n = count, name = '';
++    do name = `${o.provider === 'claude' ? 'Claude' : 'Codex'} ${n++}`; while (this.named(name));
+     this.db.prepare("INSERT INTO agents (id, project, name, provider, model, task, status, activity, branch, base, x, y, role, role_version, role_name, access) VALUES (?, ?, ?, ?, ?, ?, 'queued', 'Waiting for a free slot', ?, ?, ?, ?, ?, ?, ?, ?)")
+       .run(id, project.path, name, o.provider, o.model, o.task.trim(), `orvyn/${o.provider}-${count}-${randomBytes(3).toString('hex')}`, base, x, y, role.id, role.version, role.name, role.access);
+     this.log(id, 'task', { text: o.task.trim() });
+@@ -240,6 +241,16 @@ export class Engine {
+     })().catch((e) => console.error('Kept the worktree, cleanup failed:', e.message));
+   }
+ 
++  /** Whoever has this name in the open project, whatever the capitals. */
++  private named(name: string) { return this.agents().find((a) => a.name.toLowerCase() === name.toLowerCase()); }
++
++  rename(agentId: string, to: string) {
++    const a = this.row(agentId), name = to.trim();
++    if (!name || name.length > 40) throw new UserError('Give a name of 1 to 40 characters.');
++    if ((this.named(name)?.id ?? agentId) !== agentId) throw new UserError('Another agent already has that name.');
++    this.log(agentId, 'status', { to: a.status, detail: `Renamed from ${a.name} to ${name}` }, { name });
++  }
++
+   place(agentId: string, x: number, y: number) {
+     this.row(agentId);
+     this.db.prepare('UPDATE agents SET x = ?, y = ? WHERE id = ?').run(x, y, agentId);
+diff --git a/src/server/http.ts b/src/server/http.ts
+index 29a924b..14118e7 100644
+--- a/src/server/http.ts
++++ b/src/server/http.ts
+@@ -91,6 +91,7 @@ export function createServer(o: { engine: Engine; adapters: Record<Provider, Ada
+       if (area === 'agents' && action === 'message') return engine.message(id, text(b.text, 'Message')), {};
+       if (area === 'agents' && action === 'submit') return engine.submitChange(id, text(b.summary, 'Summary'));
+       if (area === 'agents' && action === 'interrupt') return await engine.interrupt(id), {};
++      if (area === 'agents' && action === 'name') return engine.rename(id, text(b.name, 'Name')), {};
+       if (area === 'agents' && action === 'stop') return engine.stop(id), {};
+       if (area === 'agents' && action === 'position') return engine.place(id, number(b.x, 'x'), number(b.y, 'y')), {};
+       if (area === 'approvals' && id && !action) {
