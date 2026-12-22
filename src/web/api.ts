@@ -43,6 +43,7 @@ export function useOrvyn(onNews: (n: News) => void) {
         if (m.kind === 'delta') return setTyping((t) => ({ ...t, [m.agentId]: (t[m.agentId] ?? '') + m.text }));
         if (m.kind === 'plans') return setState((old) => old && { ...old, plans: m.plans });
         if (m.kind === 'change') return setState((old) => old && { ...old, changes: old.changes.map((c) => (c.id === m.change.id ? m.change : c)) });
+        if (m.kind === 'agent') return setState((old) => old && { ...old, agents: old.agents.map((a) => (a.id === m.agent.id ? m.agent : a)) });
         const { event, agent, approval, change } = m;
         if (event.type === 'text' || event.type === 'status') setTyping((t) => ({ ...t, [agent.id]: '' }));
         setLive((l) => [...l, event]);

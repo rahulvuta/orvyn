@@ -1,70 +1,227 @@
-import { useState, type CSSProperties } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   Circle,
   CircleDashed,
-  Clock,
+  Copy,
   FileCode2,
-  ListChecks,
+  GitCommitHorizontal,
+  GitMerge,
   Link2,
+  ListChecks,
   Loader,
+  MessageSquare,
   Play,
+  Plus,
   Search,
   UserRound,
 } from 'lucide-react';
-import type { State } from '../shared/types.ts';
+import type { Agent, Change, Provider, State } from '../shared/types.ts';
 import type { PlanTask } from '../shared/plan.ts';
-import { Mark, Emblem, Tile } from './ui.tsx';
-import { planLabel } from './plans.tsx';
+import type { Summary } from '../shared/recovery.ts';
+import type { SavedSession } from '../shared/sessions.ts';
+import { FileReach, type Marks } from './impact.tsx';
+import { changeLabel } from './merge.tsx';
 import { NAMES } from './panels.tsx';
+import { planLabel } from './plans.tsx';
+import type { Past } from './recovery.tsx';
+import { keyOf } from './sessions.tsx';
+import { ago, Mark, reveal, Tile } from './ui.tsx';
 
 const LANES = [
-  { state: 'planned', title: 'Backlog', Icon: CircleDashed, hue: '#9aa3b2' },
-  { state: 'running', title: 'Working', Icon: Loader, hue: '#5aa2ff' },
-  { state: 'blocked', title: 'Blocked', Icon: AlertCircle, hue: '#ff7a78' },
-  { state: 'done', title: 'Done', Icon: CheckCircle2, hue: '#4fd08a' },
+  { lane: 'planned', name: 'Backlog', none: 'Nothing left over', Icon: CircleDashed, hue: '#9aa3b2' },
+  { lane: 'running', name: 'Working', none: 'No one is working', Icon: Loader, hue: '#5aa2ff' },
+  { lane: 'blocked', name: 'Blocked', none: 'Nothing is stuck', Icon: AlertCircle, hue: '#ff7a78' },
+  { lane: 'done', name: 'Done', none: 'Nothing finished yet', Icon: CheckCircle2, hue: '#4fd08a' },
 ] as const;
-const lane = (state: PlanTask['state']) => LANES.find((l) => l.state === state)!;
+type Lane = (typeof LANES)[number]['lane'];
+const laneOf = (lane: Lane) => LANES.find((l) => l.lane === lane)!;
 
-export function Tasks({
-  state,
-  focus,
-  plan,
-  add,
-}: {
-  state: State;
-  focus(id: string): void;
-  plan(id: number | null): void;
-  add(manager: boolean): void;
-}) {
-  const [key, select] = useState('');
-  const [query, search] = useState('');
-  const plans = state.plans.filter((p) => !['canceled', 'replaced'].includes(p.state));
-  const items = plans
+type Step = { text: string; state: 'done' | 'now' | 'open' };
+/** One piece of work, wherever it was started: a task of a plan, an Orvyn agent, or a conversation in Claude Code or Codex. */
+type Card = {
+  id: string;
+  lane: Lane;
+  title: string;
+  /** The short name people call it by. */
+  code: string;
+  provider?: Provider;
+  who: string;
+  /** Where the work runs: a role and model, or the app it was started in. */
+  where: string;
+  /** What it is doing or waiting for. */
+  line: string;
+  at?: number;
+  about?: string;
+  asked?: string[];
+  steps: Step[];
+  criteria?: boolean;
+  waits?: { id: string; title: string; lane: Lane }[];
+  files: string[];
+  commits: string[];
+  change?: Change;
+  plan?: number;
+  chat?: string;
+};
+
+const planLane = (s: PlanTask['state']): Lane => (s === 'canceled' ? 'done' : s);
+
+function fromPlans(state: State): Card[] {
+  return state.plans
+    .filter((p) => !['canceled', 'replaced'].includes(p.state))
     .flatMap((p) =>
       p.tasks
         .filter((t) => t.state !== 'canceled')
-        .map((t) => ({ p, t, id: p.id + '/' + t.id, a: state.agents.find((a) => a.id === t.agentId) })),
-    )
-    .filter(({ t, a, p }) => [t.title, t.id, t.role, a?.name, p.goal].join(' ').toLowerCase().includes(query.toLowerCase()));
-  // One task is always open beside the board, the one most likely to matter first.
-  const current =
-    items.find((x) => x.id === key) ??
-    items.find((x) => x.t.state === 'blocked') ??
-    items.find((x) => x.t.state === 'running') ??
-    items[0];
-  if (!state.plans.length)
-    return (
-      <section className="surface grow placeholder">
-        <Emblem size={56} />
-        <p>A plan splits one goal into tasks for several agents. Nothing starts until you approve it.</p>
-        <button className="primary" onClick={() => add(true)}>
-          Plan with a manager
-        </button>
-      </section>
+        .map((t): Card => {
+          const a = state.agents.find((a) => a.id === t.agentId);
+          const waits = t.dependsOn.flatMap((d) => p.tasks.find((x) => x.id === d) ?? []);
+          const left = waits.filter((w) => w.state !== 'done');
+          return {
+            id: `${p.id}/${t.id}`,
+            lane: planLane(t.state),
+            title: t.title,
+            code: t.id,
+            provider: a?.provider ?? t.provider ?? undefined,
+            who: a?.name ?? t.role,
+            where: a ? `${t.role}, ${a.model}` : 'Starts when what it waits for has landed',
+            line:
+              t.state === 'planned'
+                ? left.length
+                  ? `Waits for ${left.length === 1 ? left[0].title : `${left.length} tasks`}`
+                  : 'Ready to start'
+                : t.detail || (t.state === 'running' && a ? a.activity : laneOf(planLane(t.state)).name),
+            about: t.instructions,
+            steps: t.acceptance.map((text) => ({ text, state: t.state === 'done' ? 'done' : 'open' })),
+            criteria: true,
+            waits: waits.map((w) => ({ id: w.id, title: w.title, lane: planLane(w.state) })),
+            files: t.files,
+            commits: [],
+            change: a && state.changes.findLast((x) => x.agentId === a.id),
+            plan: p.id,
+            chat: a?.id,
+          };
+        }),
     );
-  const title = (planId: number, id: string) => plans.find((p) => p.id === planId)!.tasks.find((t) => t.id === id);
+}
+
+const AGENT_LANE: Record<Agent['status'], Lane> = {
+  queued: 'running',
+  running: 'running',
+  waiting: 'running',
+  completed: 'done',
+  blocked: 'blocked',
+  failed: 'blocked',
+  disconnected: 'blocked',
+  canceled: 'done',
+};
+
+function fromAgents(state: State): Card[] {
+  const planned = new Set(state.plans.flatMap((p) => p.tasks.map((t) => t.agentId)));
+  return state.agents
+    .filter((a) => !planned.has(a.id) && a.status !== 'canceled')
+    .toReversed()
+    .map((a) => ({
+      id: a.id,
+      lane: AGENT_LANE[a.status],
+      title: a.title,
+      code: a.id.slice(0, 6),
+      provider: a.provider,
+      who: a.name,
+      where: `${a.role}, ${a.model}`,
+      line: state.approvals.some((p) => p.agentId === a.id) ? 'Needs your approval' : a.status === 'completed' ? 'Finished' : a.activity,
+      about: a.task === a.title ? undefined : a.task,
+      steps: [],
+      files: [],
+      commits: [],
+      change: state.changes.findLast((x) => x.agentId === a.id),
+      chat: a.id,
+    }));
+}
+
+const STEP: Record<string, Step['state']> = { completed: 'done', in_progress: 'now' };
+
+function fromSession(s: SavedSession, row: Summary, title: string): Card {
+  const steps = row.actions.filter((a) => a.kind === 'task').map((a): Step => ({ text: a.text, state: STEP[a.state ?? ''] ?? 'open' }));
+  const left = steps.filter((x) => x.state !== 'done').length;
+  // Claude does not always say that a chat is live. A turn that is still open and was written to minutes ago is.
+  const lane: Lane = s.active || (row.last === 'open' && Date.now() - s.updated < 5 * 60_000) ? 'running' : row.last === 'failed' ? 'blocked' : left || row.last === 'open' ? 'planned' : 'done';
+  const now = steps.find((x) => x.state === 'now');
+  const plan = row.actions.findLast((a) => a.kind === 'plan')?.text;
+  return {
+    id: keyOf(s),
+    lane,
+    title,
+    code: s.id.slice(0, 8),
+    provider: s.provider,
+    who: NAMES[s.provider],
+    where: [s.origin === NAMES[s.provider] ? '' : s.origin, s.branch === 'HEAD' ? '' : s.branch].filter(Boolean).join(', ') || 'On this Mac',
+    line:
+      lane === 'running'
+        ? (now?.text ?? 'Working')
+        : lane === 'blocked'
+          ? 'Its last turn failed'
+          : lane === 'planned'
+            ? left
+              ? `${left} ${left === 1 ? 'step' : 'steps'} not checked off`
+              : 'Stopped before it finished'
+            : 'Finished',
+    at: s.updated,
+    about: plan,
+    asked: row.actions.filter((a) => a.kind === 'request').map((a) => a.text),
+    steps,
+    files: row.files ?? [],
+    commits: row.commits ?? [],
+    chat: keyOf(s),
+  };
+}
+
+const Ticks = ({ steps }: { steps: Step[] }) => (
+  <span className="ticks" role="img" aria-label={`${steps.filter((s) => s.state === 'done').length} of ${steps.length} done`}>
+    {steps.map((s, i) => (
+      <i key={i} data-state={s.state} />
+    ))}
+  </span>
+);
+
+const Who = ({ card: c, hue }: { card: Card; hue: string }) =>
+  c.provider ? (
+    <Mark provider={c.provider} />
+  ) : (
+    <Tile hue={hue}>
+      <UserRound />
+    </Tile>
+  );
+
+export function Tasks({
+  state,
+  past,
+  focus,
+  plan,
+  add,
+  openChange,
+  onShow,
+}: {
+  state: State;
+  past: Past;
+  focus(id: string): void;
+  plan(id: number | null): void;
+  add(manager: boolean): void;
+  openChange(id: number | string): void;
+  onShow(marks: Marks): void;
+}) {
+  const [key, select] = useState('');
+  const [query, search] = useState('');
+  const sessions = past.summaries
+    .filter(({ session, row }) => !session.helper && !row.unavailable)
+    .map(({ session, row }) => fromSession(session, row, past.titleOf(session, row)))
+    .sort((a, b) => b.at! - a.at!);
+  const cards = [...fromPlans(state), ...fromAgents(state), ...sessions].filter((c) =>
+    [c.title, c.code, c.who, c.where, c.line, ...(c.asked ?? [])].join(' ').toLowerCase().includes(query.toLowerCase()),
+  );
+  // One task is always open beside the board, the one most likely to matter first.
+  const current = cards.find((c) => c.id === key) ?? cards.find((c) => c.lane === 'blocked') ?? cards.find((c) => c.lane === 'running') ?? cards[0];
   return (
     <>
       <div className="column grow tasks-main">
@@ -79,169 +236,230 @@ export function Tasks({
                   <span>
                     <strong>{p.goal}</strong>
                     <small>
-                      {done} of {p.tasks.length} done · {tag.text}
+                      {done} of {p.tasks.length} done, {tag.text.toLowerCase()}
                     </small>
                   </span>
                 </button>
               );
             })}
+            {!state.plans.length && (
+              <button className="plan-chip add" onClick={() => add(true)}>
+                <Plus />
+                <span>
+                  <strong>Split a goal between agents</strong>
+                  <small>A manager writes the plan, you approve it</small>
+                </span>
+              </button>
+            )}
           </div>
+          {past.loading && <small role="status">Reading conversations on this Mac…</small>}
           <label className="find-field">
             <Search />
             <input type="search" placeholder="Filter tasks" aria-label="Filter tasks, plans or agents" value={query} onChange={(e) => search(e.target.value)} />
           </label>
         </div>
         <div className="board">
-          {LANES.map(({ state: of, title: name, Icon, hue }) => {
-            const list = items.filter((x) => x.t.state === of);
+          {LANES.map(({ lane, name, none, Icon, hue }) => {
+            const list = cards.filter((c) => c.lane === lane);
             return (
-              <section className="lane" key={of} data-state={of} style={{ '--hue': hue } as CSSProperties}>
+              <section className="lane" key={lane} data-state={lane} data-empty={!list.length} style={{ '--hue': hue } as CSSProperties}>
                 <h3>
                   <Icon />
                   {name}
                   <span>{list.length}</span>
                 </h3>
                 <div className="lane-cards">
-                  {list.map(({ a, t, p, id }) => {
-                    const waits = t.dependsOn.map((d) => title(p.id, d)).filter((d) => d && d.state !== 'done');
-                    return (
-                      <button key={id} className="task-card" aria-pressed={id === current?.id} onClick={() => select(id)}>
-                        {a ? (
-                          <Mark provider={a.provider} />
-                        ) : t.provider ? (
-                          <Mark provider={t.provider} />
-                        ) : (
-                          <Tile hue={hue}>
-                            <UserRound />
-                          </Tile>
-                        )}
-                        <span className="task-text">
-                          <strong>{t.title}</strong>
-                          <span className="task-meta">
-                            <code>{t.id}</code>
-                            {a?.name ?? t.role}
-                          </span>
-                          <span className="task-state">
-                            <Icon />
-                            {of === 'planned'
-                              ? waits.length
-                                ? `Waits for ${waits.length === 1 ? waits[0]!.id : `${waits.length} tasks`}`
-                                : 'Ready to start'
-                              : of === 'blocked'
-                                ? t.detail || 'Blocked'
-                                : name}
-                          </span>
+                  {list.map((c) => (
+                    <button key={c.id} className="task-card" aria-pressed={c === current} onClick={() => {
+                        select(c.id);
+                        reveal('.task-detail');
+                      }}>
+                      <Who card={c} hue={hue} />
+                      <span className="task-text">
+                        <strong>{c.title}</strong>
+                        <span className="task-meta">
+                          <code>{c.code}</code>
+                          {c.who}
                         </span>
-                      </button>
-                    );
-                  })}
-                  {!list.length && <p className="lane-empty">Nothing here</p>}
+                        {c.steps.length > 1 && <Ticks steps={c.steps} />}
+                        <span className="task-state">
+                          <Icon />
+                          <span className="grow">{c.line}</span>
+                          {c.at && <small>{ago(c.at, 'narrow')}</small>}
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                  {!list.length && <p className="lane-empty">{past.loading ? 'Reading…' : query ? 'No matches' : none}</p>}
+                  {lane === 'done' && past.more && (
+                    <button className="quiet older" onClick={past.next} disabled={past.loading}>
+                      Show older work
+                    </button>
+                  )}
                 </div>
               </section>
             );
           })}
         </div>
+        {past.errors.map((e, i) => (
+          <small key={i} className="error">
+            {e}
+          </small>
+        ))}
       </div>
-      {current && (
-        <section className="surface scroll task-detail" key={current.id} style={{ '--hue': lane(current.t.state).hue } as CSSProperties}>
-          <header>
-            {current.a ? (
-              <Mark provider={current.a.provider} />
-            ) : (
-              <Tile hue={lane(current.t.state).hue}>
-                <UserRound />
-              </Tile>
-            )}
-            <span>
-              <h2>{current.t.title}</h2>
-              <code>{current.t.id}</code>
-            </span>
-          </header>
-          <p className="state-pill">{current.t.state === 'planned' ? 'Backlog' : lane(current.t.state).title}</p>
-          {current.t.detail && <p className="muted">{current.t.detail}</p>}
+      {current && <Detail key={current.id} card={current} {...{ focus, plan, openChange, onShow }} />}
+    </>
+  );
+}
 
-          <h3>
-            <ListChecks />
-            Acceptance criteria
-          </h3>
-          <ul className="checks">
-            {current.t.acceptance.map((s, i) => (
-              <li key={i} data-done={current.t.state === 'done'}>
-                {current.t.state === 'done' ? <CheckCircle2 aria-label="Met" /> : <Circle aria-hidden="true" />}
-                {s}
-              </li>
-            ))}
-          </ul>
+const Part = ({ icon, title, children }: { icon: ReactNode; title: ReactNode; children: ReactNode }) => (
+  <section>
+    <h3>
+      {icon}
+      {title}
+    </h3>
+    {children}
+  </section>
+);
 
-          <h3>
-            <Link2 />
-            Depends on
-          </h3>
-          {current.t.dependsOn.length ? (
+function Detail({
+  card: c,
+  focus,
+  plan,
+  openChange,
+  onShow,
+}: {
+  card: Card;
+  focus(id: string): void;
+  plan(id: number): void;
+  openChange(id: number | string): void;
+  onShow(marks: Marks): void;
+}) {
+  const [copied, copy] = useState(false);
+  const { name, hue, Icon } = laneOf(c.lane);
+  const done = c.steps.filter((s) => s.state === 'done').length;
+  const saved = !!c.asked;
+  return (
+    <aside className="surface task-detail" style={{ '--hue': hue } as CSSProperties}>
+      <header>
+        <Who card={c} hue={hue} />
+        <span>
+          <h2>{c.title}</h2>
+          <button className="quiet copy" title="Copy" onClick={() => void navigator.clipboard.writeText(c.code).then(() => copy(true))}>
+            <code>{c.code}</code>
+            {copied ? <Check /> : <Copy />}
+          </button>
+        </span>
+      </header>
+      <div className="scroll">
+        <p className="state-pill">
+          <Icon />
+          <b>{name}</b>
+        </p>
+        {![name, 'Finished'].includes(c.line) && <p className="task-line">{c.line}</p>}
+        {c.about && <p className="task-about">{c.about}</p>}
+        {c.steps.length > 0 && (
+          <Part
+            icon={<ListChecks />}
+            title={
+              <>
+                {c.criteria ? 'Acceptance criteria' : 'Steps'}
+                <small>
+                  {done} of {c.steps.length}
+                </small>
+              </>
+            }
+          >
+            <ul className="checks">
+              {c.steps.map((s, i) => (
+                <li key={i} data-state={s.state}>
+                  {s.state === 'done' ? <CheckCircle2 aria-label="Done" /> : s.state === 'now' ? <Loader aria-label="Now" /> : <Circle aria-label="Open" />}
+                  {s.text}
+                </li>
+              ))}
+            </ul>
+          </Part>
+        )}
+        {!!c.waits?.length && (
+          <Part icon={<Link2 />} title="Depends on">
             <ul className="deps">
-              {current.t.dependsOn.map((id) => {
-                const on = title(current.p.id, id);
-                const { Icon, hue, title: name } = lane(on?.state ?? 'planned');
+              {c.waits.map((w) => {
+                const on = laneOf(w.lane);
                 return (
-                  <li key={id} style={{ '--hue': hue } as CSSProperties}>
-                    <Icon />
-                    <span className="grow" title={on?.title}>
-                      {on?.title ?? id}
-                    </span>
-                    <small>{name}</small>
+                  <li key={w.id} style={{ '--hue': on.hue } as CSSProperties}>
+                    <on.Icon />
+                    <span className="grow">{w.title}</span>
+                    <small>{on.name}</small>
                   </li>
                 );
               })}
             </ul>
-          ) : (
-            <p className="muted">Nothing. It can start at once.</p>
-          )}
-
-          <h3>
-            <UserRound />
-            Assigned agent
-          </h3>
-          {current.a ? (
-            <button className="assignee" onClick={() => focus(current.a!.id)}>
-              <Mark provider={current.a.provider} />
+          </Part>
+        )}
+        {!!c.asked?.length && (
+          <Part icon={<MessageSquare />} title="You asked">
+            <ul className="asked">
+              {c.asked.slice(-3).map((text, i) => (
+                <li key={i}>{text}</li>
+              ))}
+            </ul>
+          </Part>
+        )}
+        <Part icon={<UserRound />} title={saved ? 'Conversation' : 'Assigned agent'}>
+          <button className="assignee" disabled={!c.chat} onClick={() => focus(c.chat!)}>
+            <Who card={c} hue={hue} />
+            <span>
+              <strong>{c.who}</strong>
+              <small>{c.where}</small>
+            </span>
+          </button>
+        </Part>
+        {c.change && (
+          <Part icon={<GitMerge />} title="Change">
+            <button className="assignee" onClick={() => openChange(c.change!.id)}>
               <span>
-                <strong>
-                  {current.a.name}, {current.t.role}
-                </strong>
+                <strong>{c.change.summary}</strong>
                 <small>
-                  {NAMES[current.a.provider]} · {current.a.model}
+                  #{c.change.id}, {changeLabel(c.change).text.toLowerCase()}
                 </small>
               </span>
             </button>
-          ) : (
-            <p className="muted">
-              <Clock className="inline" /> A {current.t.role} starts when what it waits for has landed.
+          </Part>
+        )}
+        {c.commits.length > 0 && (
+          <Part icon={<GitCommitHorizontal />} title="Commits">
+            <p className="chips">
+              {c.commits.slice(-8).map((h) => (
+                <button key={h} onClick={() => openChange(h)}>
+                  <code>{h.slice(0, 7)}</code>
+                </button>
+              ))}
             </p>
-          )}
-
-          <h3>
-            <FileCode2 />
-            Scope
-          </h3>
-          <p className="chips">
-            {current.t.files.length ? current.t.files.map((f) => <code key={f}>{f}</code>) : <span>Not named</span>}
-          </p>
-          <details>
-            <summary>Instructions</summary>
-            <p>{current.t.instructions}</p>
-          </details>
-
-          <div className="detail-actions">
-            {current.a && (
-              <button className="primary" onClick={() => focus(current.a!.id)}>
-                <Play />
-                Open agent
-              </button>
-            )}
-            <button onClick={() => plan(current.p.id)}>View plan</button>
-          </div>
-        </section>
-      )}
-    </>
+          </Part>
+        )}
+        {c.files.length > 0 && (
+          <Part icon={<FileCode2 />} title={c.criteria ? 'Scope' : 'Files it wrote'}>
+            <p className="chips">
+              {c.files.slice(-8).map((f) => (
+                <code key={f} title={f}>
+                  {f.split('/').slice(-2).join('/')}
+                </code>
+              ))}
+              {c.files.length > 8 && <span>{c.files.length - 8} more</span>}
+            </p>
+          </Part>
+        )}
+        <FileReach files={c.files} title={c.title} onShow={onShow} />
+      </div>
+      <footer>
+        {c.chat && (
+          <button className="primary" onClick={() => focus(c.chat!)}>
+            <Play />
+            {saved ? 'Open conversation' : 'Open agent'}
+          </button>
+        )}
+        {c.plan !== undefined && <button onClick={() => plan(c.plan!)}>View plan</button>}
+      </footer>
+    </aside>
   );
 }

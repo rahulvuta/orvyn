@@ -1,6 +1,6 @@
 import { usePast, PastRecords } from './recovery.tsx';
 import { Sessions, useLibrary, keyOf } from './sessions.tsx';
-import { useState, useRef, useEffect, useLayoutEffect, type CSSProperties } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { flushSync } from 'react-dom';
 import {
   Waypoints,
@@ -30,7 +30,7 @@ import { haltedAgents, Inbox as ApprovalInbox } from './inbox.tsx';
 import { Integrations } from './integrations.tsx';
 import { GraphView } from './graph.tsx';
 import type { Marks } from './impact.tsx';
-import { ChangesPage, Commits, MergeLine } from './merge.tsx';
+import { ChangesPage, MergeLine } from './merge.tsx';
 
 import type { News } from './news.ts';
 import { needsYou, PlanPanel } from './plans.tsx';
@@ -104,21 +104,6 @@ export function App() {
   const [notice, setNotice] = useState('');
   const [marks, setMarks] = useState<Marks | null>(null);
   const [template, copy] = useState<number>();
-  // The marker in the menu slides to the page you are on.
-  const rail = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = rail.current;
-    if (!el) return;
-    const move = () => {
-      const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = el.querySelector<HTMLElement>('[aria-current]')!;
-      const here = el.querySelector<HTMLElement>('.here')!;
-      Object.assign(here.style, { width: offsetWidth + 'px', height: offsetHeight + 'px', translate: `${offsetLeft}px ${offsetTop}px` });
-    };
-    move();
-    const size = new ResizeObserver(move);
-    size.observe(el);
-    return () => size.disconnect();
-  });
   const openItem = useRef((_: News) => {});
   const { state, live, typing, problem, reload } = useOrvyn((n) => notify(n, () => openItem.current(n)));
   const library = useLibrary(state?.project?.path ?? '');
@@ -128,7 +113,7 @@ export function App() {
     // Keep the selected conversation or proposal stable when new work arrives.
     chooseHistory(undefined);
     if (id === undefined && show === 'sessions') id = state?.agents.at(-1)?.id;
-    if (id === undefined && show === 'git') id = state?.changes.at(-1)?.id;
+    if (id === undefined && show === 'git') id = state?.changes.findLast((c) => c.state !== 'canceled')?.id;
     const update = () => {
       setSearch(null);
       copy(undefined);
@@ -141,11 +126,15 @@ export function App() {
     turn(place(section(show)) >= place(section(route.show)), update);
   };
   const focus = (id: string) => go('sessions', id);
-  const git = (id?: number) => go('git', id);
+  const git = (id?: number | string) => go('git', id);
   const plan = (id: number | null) => go('plan', id ?? undefined);
   const add = (manager = false) => go('new', undefined, manager ? 'project-manager' : undefined);
   const home = () => go('canvas');
   const { show, id } = route;
+  // On a phone the whole page scrolls, and the next one starts at its top.
+  useEffect(() => {
+    document.querySelector('.page')?.scrollTo(0, 0);
+  }, [show]);
   useEffect(() => {
     const handle = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -215,16 +204,16 @@ export function App() {
   const title =
     { new: 'New agent', plan: 'Plan', github: 'GitHub', project: 'Repository', inbox: 'Approval inbox' }[show as string] ?? name;
   const about = {
-    tasks: 'Plan and track work across agents.',
+    tasks: 'Everything your agents are doing, in Orvyn, Claude Code and Codex.',
     git: 'Changes are tested together before anything lands.',
     mcp: 'The agents, code hosting and tools Orvyn works with.',
+    inbox: 'Agents stop here when they need your word.',
     usage: 'Plan limits and token use for this project.',
   }[show as string];
   const p = plans.find((p) => p.id === id);
-  const hasHistory = ['activity', 'git', 'tasks', 'mcp'].includes(show) && id !== 'approval';
-  const empty = show === 'git' ? !changes.length : show === 'tasks' ? !plans.length : show === 'activity' && !agents.length;
+  const hasHistory = ['activity', 'mcp'].includes(show) && id !== 'approval';
+  const empty = show === 'activity' && !agents.length;
   const history = hasHistory && (historical ?? empty);
-  const choices = changes.toReversed();
   const commands: [string, () => void][] = [
     ...menu.map(([key, name]): [string, () => void] => [name, () => go(key)]),
     ['New agent', () => add()],
@@ -232,7 +221,7 @@ export function App() {
     ['Open repository', () => go('project')],
     ['GitHub', () => go('github')],
     ...library.all.map((s): [string, () => void] => [s.title, () => go('sessions', keyOf(s))]),
-    ...agents.map((a): [string, () => void] => [a.name + ': ' + a.task, () => focus(a.id)]),
+    ...agents.map((a): [string, () => void] => [a.name + ': ' + a.title, () => focus(a.id)]),
     ...plans.flatMap((p) => [p.goal, ...p.tasks.map((t) => t.title)].map((s): [string, () => void] => [s, () => plan(p.id)])),
     ...changes.map((c): [string, () => void] => ['#' + c.id + ' ' + c.summary, () => git(c.id)]),
   ];
@@ -253,6 +242,10 @@ export function App() {
     home();
     setMarks(null);
     reload();
+  };
+  const mark = (m: Marks) => {
+    setMarks(m);
+    go('graph');
   };
   const working = agents.some((a) => a.status === 'running');
   return (
@@ -288,12 +281,10 @@ export function App() {
       )}
       <div className="split">
         <nav aria-label="Pages">
-          <div className="rail" ref={rail}>
-            <i className="here" style={{ '--hue': hue } as CSSProperties} />
-            {menu.map(([page, name, Symbol, hue]) => (
+          <div className="rail">
+            {menu.map(([page, name, Symbol]) => (
               <button
                 key={page}
-                style={{ '--hue': hue } as CSSProperties}
                 aria-label={name}
                 aria-current={page === active ? 'page' : undefined}
                 onClick={() => go(page)}
@@ -333,10 +324,10 @@ export function App() {
               {hasHistory && (
                 <div className="views">
                   <button aria-pressed={!history} onClick={() => chooseHistory(false)}>
-                    {show === 'git' ? 'Queue' : show === 'mcp' ? 'Connections' : 'Orvyn'}
+                    {show === 'mcp' ? 'Connections' : 'Orvyn'}
                   </button>
                   <button aria-pressed={history} onClick={() => chooseHistory(true)}>
-                    {show === 'git' ? 'Commits' : 'History'}
+                    History
                   </button>
                 </div>
               )}
@@ -400,7 +391,7 @@ export function App() {
                     )}
                   />
                 )}
-                {show === 'tasks' && <Tasks {...{ state, focus, plan, add }} />}
+                {show === 'tasks' && <Tasks {...{ state, past, focus, plan, add }} openChange={git} onShow={mark} />}
                 {show === 'new' && (
                   <div className="surface column narrow">
                     <NewAgent role={route.role} onDone={focus} />
@@ -443,14 +434,10 @@ export function App() {
                 )}
                 {show === 'git' && (
                   <ChangesPage
-                    state={state}
-                    id={typeof id === 'number' ? id : undefined}
-                    select={git}
-                    focus={focus}
-                    onShow={(m) => {
-                      setMarks(m);
-                      go('graph');
-                    }}
+                    {...{ state, past, id, focus }}
+                    select={(id) => setRoute({ show, id })}
+                    onShow={mark}
+                    settings={() => go('project')}
                   />
                 )}
                 {show === 'roles' && <RolesPanel start={(role) => go('new', undefined, role)} />}
@@ -485,12 +472,7 @@ export function App() {
                 )}
               </div>
             )}
-            {show === 'git' && !history && (
-              <div className="queue-foot">
-                <MergeLine state={state} onOpen={git} onSettings={() => go('project')} />
-                <Commits commits={past.commits} all={() => chooseHistory(true)} />
-              </div>
-            )}
+            {show === 'git' && changes.length > 0 && <MergeLine state={state} onOpen={git} onSettings={() => go('project')} />}
           </main>
         )}
       </div>

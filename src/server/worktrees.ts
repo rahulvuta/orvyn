@@ -30,9 +30,20 @@ export const head = async (repo: string) =>
 
 export const isDirty = async (repo: string) => (await git(repo, ['status', '--porcelain'])).trim() !== '';
 
+let last: Promise<unknown> = Promise.resolve();
+/**
+ * Adds or removes a worktree. Git fails when it meets one that another command is still making, so they take turns.
+ * shortcut: one line for all repositories, checkout included; give each repository its own if large ones hold others up.
+ */
+export function changeWorktrees(repo: string, args: string[]) {
+  const next = last.then(() => git(repo, ['worktree', ...args]));
+  last = next.catch(() => {});
+  return next;
+}
+
 export async function addWorktree(repo: string, path: string, branch: string, base: string) {
   await mkdir(dirname(path), { recursive: true });
-  await git(repo, ['worktree', 'add', '-q', '-b', branch, path, base]);
+  await changeWorktrees(repo, ['add', '-q', '-b', branch, path, base]);
 }
 
 /** Everything the agent changed since its base commit, including new files. */
@@ -115,7 +126,7 @@ export async function removeIfUnchanged(repo: string, worktree: string, branch: 
   if (existsSync(worktree)) {
     if (await head(worktree) !== base || await diff(worktree, base) !== '') return false;
     // --force also drops ignored files, such as node_modules from the setup command.
-    await git(repo, ['worktree', 'remove', '--force', worktree]);
+    await changeWorktrees(repo, ['remove', '--force', worktree]);
   }
   await git(repo, ['branch', '-D', branch]).catch(() => {});
   return true;

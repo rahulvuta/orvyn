@@ -10,3 +10,12 @@ export function nearest(nodes: Placed[], here: Placed, key: string): string | un
     return { id: n.id, forward, cost: forward + side * 2 };
   }).filter((n) => n.forward > 0).sort((a, b) => a.cost - b.cost)[0]?.id;
 }
+
+type Box = { x: number; y: number; width: number; height: number };
+/** The first place in rows of three, from `top` down, where a card covers none of the others. */
+export function freePlace(taken: Box[], top: number, { width, height }: { width: number; height: number }) {
+  for (let n = 0; ; n++) {
+    const x = (n % 3) * 380, y = top + Math.floor(n / 3) * 170;
+    if (!taken.some((t) => x < t.x + t.width && t.x < x + width && y < t.y + t.height && t.y < y + height)) return { x, y };
+  }
+}

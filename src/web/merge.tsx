@@ -1,12 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { Commit } from '../shared/recovery.ts';
 import type { Agent, Change, CheckResult, State, Validation } from '../shared/types.ts';
 import type { Label } from './App.tsx';
 import { get, post } from './api.ts';
-import { Cause, Reach, type Found, type Marks } from './impact.tsx';
-import { FileDiff, Stat, useAction } from './panels.tsx';
+import { Cause, FileReach, Reach, type Found, type Marks } from './impact.tsx';
+import { FileDiff, NAMES, Stat, useAction } from './panels.tsx';
+import type { Past } from './recovery.tsx';
+import { keyOf } from './sessions.tsx';
 import { parseDiff, type DiffFile } from './diff.ts';
-import { ago, Mark, Emblem } from './ui.tsx';
-import { CheckCircle2, FileCode2, FlaskConical, GitBranch, GitMerge, History, XCircle } from 'lucide-react';
+import { reveal, ago, Mark, Emblem } from './ui.tsx';
+import { Check as Tick, CheckCircle2, ChevronLeft, ChevronRight, Copy, FileCode2, FlaskConical, GitBranch, GitCommitHorizontal, GitMerge, XCircle } from 'lucide-react';
 import { ReviewActions, Reviews } from './review.tsx';
 
 export function changeLabel(c: Change): Label {
@@ -36,7 +39,7 @@ export function MergeLine({ state, onOpen, onSettings }: { state: State; onOpen(
   return (
     <section className="line" aria-label="Merge line">
       <h2>Merge line</h2>
-      {!state.project!.checkCommand && <p className="line-note">Nothing can land until Orvyn knows how to test this repository. <button onClick={onSettings}>Set a check command</button></p>}
+      {!state.project!.checkCommand && <p className="line-note">Nothing can land until Orvyn knows how to test this repository. <button onClick={onSettings}>Set the test command</button></p>}
       <ol>
         {line.map((c) => {
           const tag = changeLabel(c);
@@ -51,32 +54,6 @@ export function MergeLine({ state, onOpen, onSettings }: { state: State; onOpen(
         {!line.length && state.project!.checkCommand && <li className="muted">Submit an agent's work and it is tested here before it lands.</li>}
       </ol>
       <p className="branch"><span className="code">orvyn/integration</span> <span className="muted">{landed.length ? `${landed.length} landed` : 'nothing landed yet'}</span></p>
-    </section>
-  );
-}
-
-export function Commits({ commits, all }: { commits: { hash: string; subject: string; author: string; at: number }[]; all(): void }) {
-  if (!commits.length) return null;
-  return (
-    <section className="commits" aria-label="Recent commits">
-      <h2>
-        <History />
-        Recent commits
-      </h2>
-      <ol>
-        {commits.slice(0, 3).map((c) => (
-          <li key={c.hash}>
-            <code>{c.hash.slice(0, 7)}</code>
-            <span>
-              <strong>{c.subject}</strong>
-              <small>
-                {c.author} · {ago(c.at)}
-              </small>
-            </span>
-          </li>
-        ))}
-      </ol>
-      <button onClick={all}>View history</button>
     </section>
   );
 }
@@ -111,45 +88,60 @@ function useDiffs(changes: Change[]) {
 
 const open = (c: Change) => !['landed', 'canceled'].includes(c.state);
 
-/** The queue: every handed-in change, the selected one's code, and the evidence for or against landing it. */
+/** The queue: every handed-in change and recent commit, the selected one's code, and the evidence around it. */
 export function ChangesPage({
   state,
+  past,
   id,
   select,
   focus,
   onShow,
+  settings,
 }: {
   state: State;
-  id: number | undefined;
-  select(id: number): void;
+  past: Past;
+  id: number | string | undefined;
+  select(id: number | string): void;
   focus(id: string): void;
   onShow(marks: Marks): void;
+  settings(): void;
 }) {
   const [filter, filterBy] = useState('All');
+  const [shown, showMore] = useState(30);
   const choices = state.changes.toReversed().filter((c) => filter === 'All' || open(c) === (filter === 'Open'));
+  const commit = typeof id === 'string' ? past.commits.find((x) => x.hash.startsWith(id)) : undefined;
   // The one you picked stays, even when it lands out of the filtered list.
-  const c = state.changes.find((c) => c.id === id) ?? choices[0];
+  const c = commit ? undefined : (state.changes.find((c) => c.id === id) ?? choices[0]);
+  const picked = commit ?? (c ? undefined : past.commits[0]);
+  const pick = (id: number | string) => {
+    select(id);
+    reveal('.diff-panel');
+  };
   const filesOf = useDiffs(choices);
+  /** The conversation that made a commit, when its own record shows the hash. */
+  const maker = (x: Commit) => past.summaries.find(({ row }) => row.commits?.some((h) => x.hash.startsWith(h)));
   return (
     <>
       <section className="surface proposals">
-        <header className="row">
-          <h2 className="grow">
-            Proposals <span>{choices.length}</span>
-          </h2>
-          <select aria-label="Filter changes" value={filter} onChange={(e) => filterBy(e.target.value)}>
-            <option>All</option>
-            <option>Open</option>
-            <option>Closed</option>
-          </select>
-        </header>
         <div className="scroll">
+          <header className="row">
+            <h2 className="grow">
+              Proposals <span>{choices.length}</span>
+            </h2>
+            {state.changes.length > 0 && (
+              <select aria-label="Filter changes" value={filter} onChange={(e) => filterBy(e.target.value)}>
+                <option>All</option>
+                <option>Open</option>
+                <option>Closed</option>
+              </select>
+            )}
+          </header>
           {choices.map((x) => {
             const agent = state.agents.find((a) => a.id === x.agentId);
             const files = filesOf(x);
             const tag = changeLabel(x);
             return (
-              <button className="proposal" key={x.id} aria-pressed={x === c} onClick={() => select(x.id)}>
+              <button className="proposal" key={x.id} aria-pressed={x === c} onClick={() => pick(x.id)}>
                 {agent && <Mark provider={agent.provider} />}
                 <span className="proposal-text">
                   <span className="proposal-who">
@@ -174,10 +166,44 @@ export function ChangesPage({
               </button>
             );
           })}
-          {!choices.length && <p className="muted">No changes here.</p>}
+          {!choices.length && (
+            <div className="no-proposals">
+              <p>{filter === 'All' ? 'When an Orvyn agent hands in work, it is tested here with everything else before it lands.' : 'No changes here.'}</p>
+              {!state.project!.checkCommand && <button onClick={settings}>Set the test command</button>}
+            </div>
+          )}
+          <header className="row">
+            <h2 className="grow">
+              Recent commits <span>{past.commits.length}</span>
+            </h2>
+          </header>
+          <ol className="commit-list">
+            {past.commits.slice(0, shown).map((x) => {
+              const by = maker(x);
+              return (
+                <li key={x.hash}>
+                  <button className="commit" aria-pressed={x === picked} onClick={() => pick(x.hash)}>
+                    <span className="commit-dot" data-provider={by?.session.provider} />
+                    <span className="proposal-text">
+                      <span className="commit-subject">{x.subject}</span>
+                      <span className="proposal-meta">
+                        <code>{x.hash.slice(0, 7)}</code>
+                        {ago(x.at)}
+                        {x.files > 0 && <Stat added={x.added} removed={x.removed} />}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+          {past.commits.length > shown && <button className="quiet" onClick={() => showMore(shown + 30)}>Show more</button>}
+          {!past.commits.length && <p className="muted">{past.loading ? 'Reading commits…' : past.errors.find((e) => e.startsWith('Git')) ?? 'No commits yet.'}</p>}
         </div>
       </section>
-      {c ? (
+      {picked ? (
+        <CommitPanel key={picked.hash} commit={picked} project={past.project} maker={maker(picked)} title={past.titleOf} focus={focus} onShow={onShow} />
+      ) : c ? (
         <ChangePanel
           key={c.id}
           change={c}
@@ -189,11 +215,110 @@ export function ChangesPage({
       ) : (
         <section className="surface column grow">
           <div className="placeholder">
-            <Emblem size={56} />
-            Nothing has been handed in yet.
+            <Emblem size={56} busy={past.loading} />
+            {past.loading ? 'Reading commits…' : 'Nothing has been committed or handed in yet.'}
           </div>
         </section>
       )}
+    </>
+  );
+}
+
+/** One change as tabs of files, with the picked one's lines below. */
+function DiffPanel({ head, files, empty, children }: { head: ReactNode; files: DiffFile[]; empty: ReactNode; children?: ReactNode }) {
+  const [shown, show] = useState('');
+  const at = Math.max(0, files.findIndex((f) => f.path === shown));
+  const file = files[at];
+  const step = (by: number) => show(files[(at + by + files.length) % files.length].path);
+  const tab = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    tab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [at]);
+  return (
+    <section className="surface column grow diff-panel">
+      <header className="change-head">{head}</header>
+      {files.length > 0 && (
+        <div className="file-tabs" role="tablist" aria-label="Changed files">
+          {files.map((f) => (
+            <button role="tab" key={f.path} ref={f === file ? tab : undefined} aria-selected={f === file} title={f.path} onClick={() => show(f.path)}>
+              <FileCode2 />
+              {f.path.split('/').at(-1)}
+            </button>
+          ))}
+        </div>
+      )}
+      {file && (
+        <div className="file-bar">
+          <span className="grow code">{file.path}</span>
+          <Stat added={file.added} removed={file.removed} />
+          {files.length > 1 && (
+            <span className="file-steps">
+              <button aria-label="Previous file" onClick={() => step(-1)}><ChevronLeft /></button>
+              <small>{at + 1} of {files.length}</small>
+              <button aria-label="Next file" onClick={() => step(1)}><ChevronRight /></button>
+            </span>
+          )}
+        </div>
+      )}
+      <div className="diff-body" key={file?.path}>{file ? <FileDiff file={file} /> : <div className="pad muted">{empty}</div>}</div>
+      {children}
+    </section>
+  );
+}
+
+function CommitPanel({ commit: x, project, maker, title, focus, onShow }: { commit: Commit; project: string; maker?: Past['summaries'][number]; title: Past['titleOf']; focus(id: string): void; onShow(marks: Marks): void }) {
+  const [diff, setDiff] = useState<string>();
+  const [copied, copy] = useState(false);
+  const { run, error } = useAction();
+  useEffect(() => { void run(async () => setDiff((await post<{ diff: string }>('repository-history', { project, provider: 'git', hash: x.hash })).diff)); }, []);
+  const files = useMemo(() => (diff ? parseDiff(diff) : []), [diff]);
+  const most = Math.max(1, ...files.map((f) => f.added + f.removed));
+  return (
+    <>
+      <DiffPanel
+        head={
+          <>
+            <h2 className="grow">{x.subject}</h2>
+            <p className="muted">{x.author}, {ago(x.at)}</p>
+          </>
+        }
+        files={files}
+        empty={error || (diff === undefined ? 'Reading the commit…' : 'No file changes recorded.')}
+      />
+      <aside className="surface validation">
+        <div className="scroll">
+          <h2><GitCommitHorizontal />Commit</h2>
+          <button className="copy-line" onClick={() => void navigator.clipboard.writeText(x.hash).then(() => copy(true))}>
+            <code>{x.hash.slice(0, 12)}</code>
+            {copied ? <Tick /> : <Copy />}
+          </button>
+          <p className="muted">{new Date(x.at).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</p>
+          {maker && (
+            <section>
+              <h3>Made by</h3>
+              <button className="assignee" onClick={() => focus(keyOf(maker.session))}>
+                <Mark provider={maker.session.provider} />
+                <span><strong>{NAMES[maker.session.provider]}</strong><small>{title(maker.session, maker.row)}</small></span>
+              </button>
+            </section>
+          )}
+          {files.length > 0 && (
+            <section>
+              <h3>{files.length} {files.length === 1 ? 'file' : 'files'} <Stat added={files.reduce((n, f) => n + f.added, 0)} removed={files.reduce((n, f) => n + f.removed, 0)} /></h3>
+              <ul className="weights">
+                {files.toSorted((a, b) => b.added + b.removed - a.added - a.removed).slice(0, 8).map((f) => (
+                  <li key={f.path} title={f.path}>
+                    <span className="code">{f.path.split('/').slice(-2).join('/')}</span>
+                    <span className="weight" style={{ width: `${Math.max(4, ((f.added + f.removed) / most) * 100)}%` }}><i style={{ flex: f.added }} /><i style={{ flex: f.removed }} /></span>
+                  </li>
+                ))}
+              </ul>
+              {files.length > 8 && <small>And {files.length - 8} smaller ones</small>}
+            </section>
+          )}
+          <FileReach files={files.map((f) => f.path)} title={x.hash.slice(0, 7)} onShow={onShow} />
+        </div>
+      </aside>
     </>
   );
 }
@@ -218,7 +343,6 @@ function Check({ name, result: r }: { name: string; result: CheckResult }) {
 function ChangePanel({ focus, change: c, agent, agents, onShow }: {focus(id:string):void; change: Change; agent?: Agent; agents: Agent[]; onShow(marks: Marks): void }) {
   const [found, setFound] = useState<{ validation: Validation | null; diff: string } | null>(null);
   const [reach, setReach] = useState<Found | null>(null);
-  const [shown, show] = useState('');
   const loading = useAction();
   const { busy, run, error } = useAction();
   const load = () => loading.run(async () => { const [change, impact] = await Promise.all([get<NonNullable<typeof found>>(`changes/${c.id}`), get<Found>(`changes/${c.id}/impact`)]); setFound(change); setReach(impact); });
@@ -227,36 +351,20 @@ function ChangePanel({ focus, change: c, agent, agents, onShow }: {focus(id:stri
   const tag = changeLabel(c);
   const act = (action: string) => run(async () => { await post(`changes/${c.id}/${action}`); await load(); });
   const files = found ? parseDiff(found.diff) : [];
-  const file = files.find((f) => f.path === shown) ?? files[0];
   const rows = v ? ([['This change by itself', v.alone], ['The landed code by itself', v.before], ['Both together', v.together]] as const).filter(([, r]) => r) : [];
   return (
     <>
-      <section className="surface column grow diff-panel">
-        <header className="change-head">
-          <h2 className="grow">{c.summary}</h2>
-          <span className="chip" data-tone={tag.tone}>{tag.text}</span>
-          <p className="muted">#{c.id} by {agent?.name}{c.detail && <>. {c.detail}</>}{c.state === 'validating' && <>, <Seconds since={c.at} /></>}. <span className="code">{c.base.slice(0,8)} → {c.head.slice(0,8)}</span></p>
-        </header>
-        {files.length > 0 && (
-          <div className="file-tabs" role="tablist" aria-label="Changed files">
-            {files.map((f) => (
-              <button role="tab" key={f.path} aria-selected={f === file} title={f.path} onClick={() => show(f.path)}>
-                <FileCode2 />
-                {f.path.split('/').at(-1)}
-              </button>
-            ))}
-          </div>
-        )}
-        {file && (
-          <div className="file-bar">
-            <span className="grow code">{file.path}</span>
-            <Stat added={file.added} removed={file.removed} />
-          </div>
-        )}
-        <div className="diff-body">
-          {file ? <FileDiff file={file} /> : <p className="muted pad">{loading.busy ? 'Reading the change…' : 'No difference to show.'}</p>}
-          {loading.error}
-        </div>
+      <DiffPanel
+        head={
+          <>
+            <h2 className="grow">{c.summary}</h2>
+            <span className="chip" data-tone={tag.tone}>{tag.text}</span>
+            <p className="muted">#{c.id} by {agent?.name}{c.detail && <>. {c.detail}</>}{c.state === 'validating' && <>, <Seconds since={c.at} /></>}. <span className="code">{c.base.slice(0,8)} → {c.head.slice(0,8)}</span></p>
+          </>
+        }
+        files={files}
+        empty={loading.error || (loading.busy ? 'Reading the change…' : 'No difference to show.')}
+      >
         {c.state === 'blocked' && (
           <div className="callout">
             <XCircle />
@@ -267,7 +375,7 @@ function ChangePanel({ focus, change: c, agent, agents, onShow }: {focus(id:stri
             </span>
           </div>
         )}
-      </section>
+      </DiffPanel>
       <aside className="surface validation">
         <div className="scroll">
           <h2><FlaskConical />Validation</h2>

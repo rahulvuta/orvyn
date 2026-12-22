@@ -43,6 +43,8 @@ export type Link = { direction: 'in' | 'out'; kind: EdgeKind; resolved: boolean;
 
 /** `declares` lists a file's own nodes. `more` counts links beyond those returned. */
 export type NodeDetails = { revision: string; node: GraphNode; links: Link[]; more: number; declares: GraphNode[]; source: string };
+/** Which of some files the graph knows, and the other files whose code reaches into them, most ties first. */
+export type FileUsers = { known: string[]; users: { file: string; ties: number }[] };
 export type Found = { revision: string; nodes: GraphNode[] };
 
 /** A box in the graph view: a folder, a file, a symbol, or a target the compiler could not resolve. */

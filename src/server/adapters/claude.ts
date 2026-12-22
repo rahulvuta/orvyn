@@ -4,7 +4,7 @@ import { query, type Options, type Query, type SDKControlGetUsageResponse, type 
 import type { Limit, Limits, ProviderInfo } from '../../shared/types.ts';
 import { launch, usable } from '../outside.ts';
 import { writesInside } from '../worktrees.ts';
-import { cheap, INSTRUCTIONS, offered, type Adapter, type OpenOptions, type Session } from './adapter.ts';
+import { cheap, INSTRUCTIONS, offered, SMALL, type Adapter, type OpenOptions, type Session } from './adapter.ts';
 
 const run = promisify(execFile);
 
@@ -74,6 +74,15 @@ export const claude: Adapter = {
       if (!limits.length) problem = r.rate_limits_available ? 'Claude Code could not read its limits just now.' : 'Claude Code reports no plan limits for this sign-in.';
     } catch (e) { problem = `Claude Code gave no limits: ${(e as Error).message}`; }
     return { source: 'Claude Agent SDK, experimental', at: Date.now(), limits, problem };
+  },
+
+  async ask(instructions, text) {
+    const q = query({ prompt: text, options: { ...isolated, pathToClaudeCodeExecutable: await findClaude(), model: SMALL.claude, effort: 'low', systemPrompt: instructions, tools: [], maxTurns: 1, persistSession: false } });
+    const timer = setTimeout(() => q.close(), 60_000);
+    try {
+      for await (const m of q) if (m.type === 'result') { if (m.subtype === 'success' && !m.is_error) return m.result; break; }
+      throw new Error('Claude Code gave no answer.');
+    } finally { clearTimeout(timer); q.close(); }
   },
 
   async open(o: OpenOptions): Promise<Session> {

@@ -1,4 +1,4 @@
-import {commits,commitFiles} from './recovery.ts';
+import {commits,commitDiff} from './recovery.ts';
 import { sessionLibrary } from './sessions.ts';
 import { timingSafeEqual } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -88,9 +88,9 @@ export function createServer(o: { engine: Engine; adapters: Record<Provider, Ada
         if(!path||b.project!==path)throw new UserError('The project changed.')
         if(b.provider==='git'){
           if(b.hash!==undefined){
-            const files=await commitFiles(path,text(b.hash,'Commit'))
+            const diff=await commitDiff(path,text(b.hash,'Commit'))
             if(engine.project()?.path!==path)throw new UserError('The project changed.')
-            return {files}
+            return {diff}
           }
           const rows=await commits(path)
           if(engine.project()?.path!==path)throw new UserError('The project changed.')

@@ -124,6 +124,8 @@ const codex: Reader = {
               model: clean(r.model),
               updated: r.updatedAt * 1000,
               active: r.status?.type === 'active',
+              // Codex reviews its own approvals in threads nobody started.
+              ...(r.source?.subAgent?.other === 'guardian' && { helper: true }),
             };
             if (typeof r.path === 'string') logs.set(session, r.path);
             return session;
@@ -175,7 +177,7 @@ export function sessionLibrary(engine: Engine, readers: Record<Provider, Reader>
         !engine.ownsSession(provider, s.id),
     );
     if (offset !== undefined) {
-      const batch = sessions.slice(offset, offset + 5);
+      const batch = [...sessions.filter((s) => !s.helper), ...sessions.filter((s) => s.helper)].slice(offset, offset + 5);
       const rows: Summary[] = [];
       const c = provider === 'codex' && batch.length ? await quiet() : undefined;
       try {
@@ -189,8 +191,8 @@ export function sessionLibrary(engine: Engine, readers: Record<Provider, Reader>
                 limit: 30,
                 sortDirection: 'desc',
               });
-              rows.push(codexSummary(s.id, page.data.toReversed(), !!page.nextCursor, await rollout(s.id, logs.get(s))));
-            } else rows.push(claudeSummary(s.id, await getSessionMessages(s.id, { dir: s.cwd })));
+              rows.push(codexSummary(s.id, page.data.toReversed(), !!page.nextCursor, await rollout(s.id, logs.get(s)), s.cwd));
+            } else rows.push(claudeSummary(s.id, await getSessionMessages(s.id, { dir: s.cwd }), s.cwd));
           } catch {
             rows.push({ id: s.id, actions: [], partial: true, unavailable: true });
           }

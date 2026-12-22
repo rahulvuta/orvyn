@@ -24,7 +24,7 @@ import { Anchors, edgeTypes, edgesFrom, LINES, reviewed, type Line } from './lin
 import { plannedNodes, PlannedCard, teamEdges, teamOf, type PlannedNode } from './plans.tsx';
 import { keyOf, SavedChat, type LibraryState } from './sessions.tsx';
 import { post } from './api.ts';
-import { nearest } from './move.ts';
+import { freePlace, nearest } from './move.ts';
 
 type Tab = { id: string; name: string; ids: string[] };
 type Props = {
@@ -131,7 +131,7 @@ const Card = memo(function Card({ id, selected, data }: NodeProps<SessionNode>) 
             <ChevronDown />
           </button>
         </header>
-        <p className="session-task">{a?.task ?? s!.title}</p>
+        <p className="session-task">{a?.title ?? s!.title}</p>
         {!open && (
           <p className={'session-line' + (ask ? ' code' : '')} data-working={tag.tone === 'working'}>
             {ask ?? a?.activity ?? s!.cwd}
@@ -307,7 +307,7 @@ function Board(props: Props & { storage: string; tab?: Tab; children: React.Reac
       return {
         ...common(agent.id),
         position: layout.positions[agent.id] ?? { x: agent.x, y: agent.y },
-        ariaLabel: `${agent.name}, ${tag.text}, ${agent.task}`,
+        ariaLabel: `${agent.name}, ${tag.text}, ${agent.title}`,
         data: {
           agent,
           session: undefined,
@@ -323,11 +323,18 @@ function Board(props: Props & { storage: string; tab?: Tab; children: React.Reac
     items.push(...plannedNodes(plans).filter((n) => !hidden.has(n.id)));
     const start = items.length ? Math.max(...items.map((n) => n.position.y)) + 200 : 0;
     const outside = library.all.filter((s) => library.preference(s) === undefined);
-    [...library.cards, ...outside.slice(0, Math.max(0, 6 - library.cards.length))].forEach((session, i) => {
+    const found = [...library.cards, ...outside.slice(0, Math.max(0, 6 - library.cards.length))];
+    const taken = [...items.map((n) => n.id), ...found.map((s) => 'external:' + keyOf(s))].flatMap((id) => {
+      const at = layout.positions[id] ?? items.find((n) => n.id === id)?.position;
+      return at ? [{ ...at, ...sizeOf(id) }] : [];
+    });
+    found.forEach((session) => {
       const id = 'external:' + keyOf(session);
+      const position = layout.positions[id] ?? freePlace(taken, start, CLOSED);
+      if (!layout.positions[id]) taken.push({ ...position, ...CLOSED });
       items.push({
         ...common(id),
-        position: layout.positions[id] ?? { x: (i % 3) * 380, y: start + Math.floor(i / 3) * 170 },
+        position,
         ariaLabel: session.title,
         data: {
           agent: undefined,
@@ -427,7 +434,8 @@ function Board(props: Props & { storage: string; tab?: Tab; children: React.Reac
   const fitAll = () => void flow.fitView({ ...fit, duration: moves() ? 420 : 0 });
   /** Every team becomes a tree, with a reviewer under whose work it reviews. The trees then fill rows, biggest first. */
   function tidy() {
-    const cards = nodes.filter((n) => n.type === 'session' || edges.some((e) => e.target === n.id));
+    // The cards as they are now: one may have taken another's place since the last render.
+    const cards = flow.getNodes().filter((n) => n.type === 'session' || edges.some((e) => e.target === n.id));
     const teams = new Map(cards.map((n) => [n.id, [n.id]]));
     for (const { source, target } of edges) {
       const [a, b] = [teams.get(source), teams.get(target)];

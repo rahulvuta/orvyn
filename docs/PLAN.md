@@ -305,7 +305,7 @@ Keyboard: arrows move between nodes, Enter opens, Escape returns to the canvas, 
 | A child exceeds its parent | A child's access is the overlap of its role and its parent's; checked in code |
 | Prompt injection from code, messages or tool output | Such text is passed as labelled data. It can't change roles, permissions, approvals or the queue, because those live in code |
 | Writes outside the worktree | File edits: resolve the real path and refuse anything outside, for both providers. Shell commands go to the inbox. **A command you allow runs with your full access, for both providers [ran]**; Codex's sandbox does not hold it. The request says so |
-| Runaway spending | Limits: 4 agents running, depth 2, 2 review rounds, 6 messages in a row between agents, 200 steps per turn. Reaching the last one pauses the agent until you write to it. There is no token cap: Claude reports tokens only when a turn ends |
+| Runaway spending | Limits: depth 2, 2 review rounds, 6 messages in a row between agents, 200 steps per turn. Reaching the last one pauses the agent until you write to it. There is no token cap: Claude reports tokens only when a turn ends |
 | Secrets | Respect `.gitignore`; skip `.env*`, keys and build output; redact common key patterns in logs |
 | Lost work | Never touch the user's checkout or force-push. Keep worktrees with unlanded changes |
 

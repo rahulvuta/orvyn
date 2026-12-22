@@ -74,7 +74,7 @@ export function useLibrary(project: string) {
     return () => window.removeEventListener('focus', onFocus);
   }, [enabled, project, loading]);
   const results = store.project === project && enabled ? store.results : {};
-  const all = providers.flatMap((p) => results[p]?.sessions ?? []).sort((a, b) => b.updated - a.updated);
+  const all = providers.flatMap((p) => results[p]?.sessions ?? []).filter((s) => !s.helper).sort((a, b) => b.updated - a.updated);
   const preference = (s: SavedSession) => pins[prefix + keyOf(s)];
   const pinned = (s: SavedSession) => preference(s) === true;
   function toggle(s: SavedSession) {
@@ -278,7 +278,7 @@ export function Sessions({
     ...agents.toReversed().map((a) => ({
       key: a.id,
       provider: a.provider,
-      title: a.task,
+      title: a.title,
       meta: `${a.name}, ${a.role}`,
       tag: tagOf(a),
     })),

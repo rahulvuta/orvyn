@@ -1,3 +1,7 @@
+import { useEffect, useState } from 'react';
+import { Share2 } from 'lucide-react';
+import type { FileUsers } from '../shared/graph.ts';
+import { post } from './api.ts';
 import type { Affected, Alert, Impact, SymbolChange } from '../shared/impact.ts';
 import type { Agent, Change } from '../shared/types.ts';
 
@@ -68,5 +72,29 @@ export function Reach({ change, found, agents, output, onShow }: { change: Chang
         <p className="muted">A prediction from the code graph. All checks run either way.</p>
       </>}
     </div>
+  );
+}
+
+/** The files whose code reaches into these ones, as the landed code is now. Nothing when the graph has none of them. */
+export function FileReach({ files, title, onShow }: { files: string[]; title: string; onShow(marks: Marks): void }) {
+  const [found, set] = useState<FileUsers | null>(null);
+  useEffect(() => {
+    let gone = false;
+    set(null);
+    if (files.length) void post<FileUsers>('graph/users', { files }).then((r) => { if (!gone) set(r); }, () => {});
+    return () => { gone = true; };
+  }, [files.join('\n')]);
+  if (!found?.known.length) return null;
+  const { known, users } = found;
+  const ids: Marks['ids'] = { ...Object.fromEntries(users.map((u) => [u.file, 'affected'])), ...Object.fromEntries(known.map((f) => [f, 'changed'])) };
+  return (
+    <section className="reach">
+      <h3><Share2 />Code graph</h3>
+      <button className="reach-open" onClick={() => onShow({ title, ids })}>
+        <span className="reach-dots" aria-hidden="true">{known.slice(0, 5).map((f) => <i key={f} data-mark="changed" />)}{users.slice(0, 9).map((u) => <i key={u.file} data-mark="affected" />)}</span>
+        <span><strong>{users.length ? `${plural(users.length, 'file')}${users.length === 60 ? ' or more' : ''} ${users.length === 1 ? 'depends' : 'depend'} on this` : 'Nothing else depends on this'}</strong><small>Show in the knowledge graph</small></span>
+      </button>
+      {users.length > 0 && <ul className="places">{users.slice(0, 5).map((u) => <li key={u.file}><span className="code grow">{u.file}</span><small>{plural(u.ties, 'link')}</small></li>)}</ul>}
+    </section>
   );
 }

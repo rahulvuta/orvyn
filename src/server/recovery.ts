@@ -1,8 +1,9 @@
 import { homedir } from 'node:os';
-import { join, sep, basename } from 'node:path';
+import { join, sep, basename, isAbsolute, relative } from 'node:path';
 import { open, realpath } from 'node:fs/promises';
 import { redact, UserError } from './engine.ts';
 import { git } from './worktrees.ts';
+import { asked } from '../shared/title.ts';
 import type { Usage } from '../shared/types.ts';
 import type { PastAction, Summary, Commit } from '../shared/recovery.ts';
 
@@ -66,6 +67,27 @@ function checklist(steps: unknown) {
       : [];
   });
 }
+const EDITS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
+/** The line `git commit` prints: `[main 1a2b3c4] What changed`. */
+const made = (output: string) => [...output.matchAll(/^\[[^\]\n]*\b([0-9a-f]{7,40})\] /gm)].map((m) => m[1]);
+const inside = (paths: string[], cwd: string) => {
+  const own = paths.map((p) => (isAbsolute(p) ? relative(cwd, p) : p)).filter((p) => p && !p.startsWith('..') && !isAbsolute(p));
+  return [...new Set(own)].slice(-60);
+};
+/** The checklist tool of the Claude desktop app: a whole list, or steps moved on by number. */
+function moveSteps(steps: PastAction[], input: Row): PastAction[] {
+  if (Array.isArray(input.items)) return checklist(input.items);
+  const next = steps.map((s) => ({ ...s }));
+  const now = next.findIndex((s) => s.state === 'in_progress');
+  if (input.advance) {
+    if (next[now]) next[now].state = 'completed';
+    const following = next.find((s) => s.state === 'pending');
+    if (following) following.state = 'in_progress';
+  }
+  for (const n of Array.isArray(input.done) ? input.done : []) if (next[n - 1]) next[n - 1].state = 'completed';
+  if (next[input.start - 1]) next[input.start - 1].state = 'in_progress';
+  return next;
+}
 function finish(id: string, actions: PastAction[], tasks: PastAction[], partial: boolean, usage?: Usage): Summary {
   const selected = [
     ...actions.filter((x) => x.kind === 'request').slice(-20),
@@ -74,15 +96,20 @@ function finish(id: string, actions: PastAction[], tasks: PastAction[], partial:
   ];
   return { id, actions: selected, partial: partial || selected.length < actions.length + tasks.length, usage };
 }
-export function claudeSummary(id: string, messages: Row[]): Summary {
+export function claudeSummary(id: string, messages: Row[], cwd = ''): Summary {
   const actions: PastAction[] = [];
   const calls = new Map<string, PastAction>();
   const usages = new Map<string, Usage>();
   const tasks = new Map<string, PastAction>();
   const creates = new Map<string, string>();
   const updates = new Map<string, Row>();
+  const commands = new Map<string, unknown>();
   let todos: PastAction[] = [];
   let partial = false;
+  let steps: PastAction[] = [];
+  let last: Summary['last'] = 'open';
+  let recap = '';
+  const files: string[] = [], hashes: string[] = [];
   for (const { type, message } of messages) {
     if (!message) continue;
     if (type === 'assistant') {
@@ -92,8 +119,10 @@ export function claudeSummary(id: string, messages: Row[]): Summary {
     }
     const blocks = typeof message.content === 'string' ? [{ type: 'text', text: message.content }] : message.content;
     if (!Array.isArray(blocks)) continue;
+    for (const b of blocks) if (type === 'user' && b?.type === 'text' && /^This session is being continued/.test(b.text ?? '')) recap = redact(b.text.replace(/^[\s\S]*?Primary Request and Intent:?/, '').trim()).slice(0, 1400);
+    last = type === 'assistant' && !blocks.some((b) => b?.type === 'tool_use') ? 'done' : 'open';
     for (const b of blocks) {
-      if (b?.type === 'text' && type === 'user' && clean(b.text)) actions.push({ kind: 'request', text: clean(b.text) });
+      if (b?.type === 'text' && type === 'user' && asked(b.text ?? '')) actions.push({ kind: 'request', text: clean(asked(b.text)) });
       if (b?.type === 'tool_use' && type === 'assistant' && b.id) {
         const name = clean(b.name);
         const input = b.input ?? {};
@@ -104,8 +133,14 @@ export function claudeSummary(id: string, messages: Row[]): Summary {
         };
         actions.push(action);
         calls.set(b.id, action);
+        if (name === 'Bash') commands.set(b.id, input.command);
         if (name === 'TaskCreate') creates.set(b.id, clean(input.subject));
         if (name === 'TaskUpdate' || name === 'TodoWrite') updates.set(b.id, input);
+        if (EDITS.includes(name)) files.push(clean(input.file_path ?? input.notebook_path));
+        if (name.endsWith('__update_plan')) {
+          steps = moveSteps(steps, input);
+          if (clean(input.intro)) actions.push({ kind: 'plan', text: clean(input.intro) });
+        }
       }
       if (b?.type === 'tool_result' && type === 'user') {
         const call = calls.get(b.tool_use_id);
@@ -113,6 +148,7 @@ export function claudeSummary(id: string, messages: Row[]): Summary {
         call.state = b.is_error ? 'failed' : 'returned';
         if (b.is_error) continue;
         const name = creates.get(b.tool_use_id);
+        if (/\bgit\b[\s\S]*\bcommit\b/.test(String(commands.get(b.tool_use_id) ?? ''))) hashes.push(...made(typeof b.content === 'string' ? b.content : (b.content ?? []).map((c: Row) => c.text ?? '').join('\n')));
         const result = Array.isArray(b.content) ? b.content.map((c: Row) => clean(c.text)).join(' ') : clean(b.content);
         const number = /Task #(\d+) created/i.exec(result)?.[1];
         if (name && number) tasks.set(number, { kind: 'task', text: name, state: 'pending' });
@@ -134,7 +170,9 @@ export function claudeSummary(id: string, messages: Row[]): Summary {
         cached: a.cached + b.cached,
       }))
     : undefined;
-  return finish(id, actions, [...todos, ...tasks.values()], partial, usage);
+  // The desktop app checks off the step it was on when a turn ends normally.
+  if (last === 'done') for (const s of steps) if (s.state === 'in_progress') s.state = 'completed';
+  return { ...finish(id, actions, [...todos, ...tasks.values(), ...steps], partial, usage), last, files: inside(files, cwd), commits: hashes, ...(recap && { recap }) };
 }
 
 // The app server supplies the rollout path. Only accept matching local session logs.
@@ -193,8 +231,9 @@ export async function rollout(
   }
 }
 
-export function codexSummary(id: string, turns: Row[], more: boolean, log: { usage?: Usage; tasks?: PastAction[] } = {}) {
+export function codexSummary(id: string, turns: Row[], more: boolean, log: { usage?: Usage; tasks?: PastAction[] } = {}, cwd = '') {
   const actions: PastAction[] = [];
+  const files: string[] = [], hashes: string[] = [];
   for (const t of turns) {
     const at = t.startedAt ? t.startedAt * 1000 : undefined;
     for (const item of t.items ?? []) {
@@ -204,7 +243,7 @@ export function codexSummary(id: string, turns: Row[], more: boolean, log: { usa
           const text = clean(
             item.content
               ?.filter((b: Row) => b.type === 'text')
-              .map((b: Row) => clean(b.text))
+              .map((b: Row) => asked(b.text ?? ''))
               .join(' '),
           );
           if (text) actions.push({ kind: 'request', text, at });
@@ -214,6 +253,7 @@ export function codexSummary(id: string, turns: Row[], more: boolean, log: { usa
           actions.push({ kind: 'plan', text: clean(item.text), at });
           break;
         case 'commandExecution':
+          if (/\bgit\b/.test(item.command ?? '')) hashes.push(...made(String(item.aggregatedOutput ?? '')));
           actions.push({
             kind: 'tool',
             text: command(item.command) + (Number.isInteger(item.exitCode) ? ' · exit ' + item.exitCode : ''),
@@ -222,6 +262,7 @@ export function codexSummary(id: string, turns: Row[], more: boolean, log: { usa
           });
           break;
         case 'fileChange':
+          files.push(...(item.changes ?? []).map((c: Row) => clean(c.path)));
           actions.push({
             kind: 'tool',
             text: 'File change · ' + clean(item.changes?.map((c: Row) => clean(c.path)).join(', ')),
@@ -240,31 +281,22 @@ export function codexSummary(id: string, turns: Row[], more: boolean, log: { usa
     if (t.status)
       actions.push({ kind: 'turn', text: 'Codex turn', state: clean(t.status), at: t.completedAt ? t.completedAt * 1000 : at });
   }
-  return finish(id, actions, log.tasks ?? [], more, log.usage);
+  const state = turns.at(-1)?.status;
+  return { ...finish(id, actions, log.tasks ?? [], more, log.usage), last: state === 'completed' ? 'done' as const : state === 'failed' ? 'failed' as const : 'open' as const, files: inside(files, cwd), commits: hashes };
 }
 
 export async function commits(project: string): Promise<Commit[]> {
-  const values = (await git(project, ['log', 'HEAD', '-100', '--no-show-signature', '-z', '--format=%H%x00%ct%x00%an%x00%s'])).split(
-    '\0',
-  );
-  const rows: Commit[] = [];
-  for (let i = 0; i + 3 < values.length; i += 4)
-    rows.push({ hash: values[i], at: Number(values[i + 1]) * 1000, author: clean(values[i + 2]), subject: clean(values[i + 3]) });
-  return rows;
+  const log = await git(project, ['-c', 'core.quotePath=false', 'log', 'HEAD', '-100', '--no-show-signature', '--no-color', '--shortstat', '--format=%x01%H%x00%ct%x00%an%x00%s%x00']);
+  return log.split('\x01').slice(1).map((row) => {
+    const [hash, at, author, subject, stat] = row.split('\0');
+    const n = (what: RegExp) => Number(what.exec(stat)?.[1] ?? 0);
+    return { hash, at: Number(at) * 1000, author: clean(author), subject: clean(subject), files: n(/(\d+) files? changed/), added: n(/(\d+) insertion/), removed: n(/(\d+) deletion/) };
+  });
 }
 
-export async function commitFiles(project: string, hash: string) {
+/** What one recent commit changed, against its first parent. */
+export async function commitDiff(project: string, hash: string) {
   if (!(await commits(project)).some((c) => c.hash === hash)) throw new UserError('This commit is outside recent repository history.');
-  const stat = await git(project, [
-    'show',
-    '--no-ext-diff',
-    '--no-textconv',
-    '--no-show-signature',
-    '--format=',
-    '--stat=100,70,80',
-    '--diff-merges=first-parent',
-    hash,
-    '--',
-  ]);
-  return redact(stat.trimEnd()).slice(0, 16000);
+  const diff = await git(project, ['-c', 'core.quotePath=false', 'show', '--no-ext-diff', '--no-textconv', '--no-color', '--no-show-signature', '--src-prefix=a/', '--dst-prefix=b/', '--format=', '--diff-merges=first-parent', hash, '--']);
+  return redact(diff.trimStart()).slice(0, 2_000_000);
 }

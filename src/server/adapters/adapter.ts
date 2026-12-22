@@ -15,7 +15,7 @@ export type Ask = Pick<Approval, 'kind' | 'action' | 'cwd' | 'reason'>;
 
 /** For testing Orvyn itself: with ORVYN_CHEAP=1 every agent, reviewers too, gets a small model at low effort. */
 export const cheap = () => process.env.ORVYN_CHEAP === '1';
-const SMALL = { claude: 'haiku', codex: 'gpt-6-luna' };
+export const SMALL = { claude: 'haiku', codex: 'gpt-6-luna' };
 export const offered = (provider: Provider, models: ProviderInfo['models']) => cheap() ? models.filter((m) => m.id === SMALL[provider]) : models;
 
 export type OpenOptions = {
@@ -47,6 +47,8 @@ export interface Adapter {
   /** Reads the plan limits now, without starting a turn. */
   limits(): Promise<Limits>;
   open(o: OpenOptions): Promise<Session>;
+  /** One short answer from the provider's small model. No tools, no files, nothing saved. */
+  ask(instructions: string, text: string): Promise<string>;
 }
 
 export const INSTRUCTIONS = `You are working in your own Git worktree inside Orvyn, a tool that coordinates several coding agents on one repository.

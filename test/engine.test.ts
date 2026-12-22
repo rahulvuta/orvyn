@@ -16,12 +16,12 @@ const until = async (what: string, ok: () => unknown) => {
   throw new Error(`timed out waiting for ${what}`);
 };
 
-async function setup(o: { setupCommand?: string; maxRunning?: number } = {}) {
+async function setup(o: { setupCommand?: string } = {}) {
   const repo = realpathSync(tempRepo({ 'a.txt': 'a\n' }));
   const home = mkdtempSync(join(tmpdir(), 'orvyn-home-'));
   const db = openDb(join(home, 'orvyn.db'));
   const claude = fakeAdapter('claude'), codex = fakeAdapter('codex');
-  const options = { db, home, adapters: { claude: claude.adapter, codex: codex.adapter }, maxRunning: o.maxRunning };
+  const options = { db, home, adapters: { claude: claude.adapter, codex: codex.adapter } };
   const engine = new Engine(options);
   await engine.openProject(repo, o.setupCommand ?? '');
   const agent = async (id: string) => (await engine.state()).agents.find((a) => a.id === id)!;
@@ -219,14 +219,13 @@ test('submitting commits the work; submitting again replaces it', async () => {
   assert.equal(git(t.repo, 'status', '--porcelain'), '');
 });
 
-test('only the allowed number of agents run at once', async () => {
-  const t = await setup({ maxRunning: 1 });
-  const [x, y] = [await t.create(), await t.create()];
-  await t.sent(t.claude);
-  assert.deepEqual([(await t.agent(x)).status, (await t.agent(y)).status], ['running', 'queued']);
-  t.claude.opened[0].o.onEvent({ type: 'turn_ended', outcome: 'completed' });
-  await t.sent(t.claude, 2);
-  assert.equal((await t.agent(y)).status, 'running');
+test('any number of agents run at once, each in its own worktree', async () => {
+  const t = await setup();
+  const ids = await Promise.all(Array.from({ length: 20 }, () => t.create()));
+  await t.sent(t.claude, 20);
+  const agents = await Promise.all(ids.map(t.agent));
+  assert.deepEqual([...new Set(agents.map((a) => a.status))], ['running']);
+  assert.equal(new Set(agents.map((a) => a.worktree)).size, 20);
 });
 
 test('the setup command runs in the worktree; a failing or stopped one leaves nothing behind', async () => {

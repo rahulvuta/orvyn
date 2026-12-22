@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { startJob, type Job } from './workers.ts';
-import type { EdgeKind, Found, GraphNode, GraphStatus, Link, NodeDetails, NodeKind, View, ViewEdge, ViewNode } from '../shared/graph.ts';
+import type { FileUsers, EdgeKind, Found, GraphNode, GraphStatus, Link, NodeDetails, NodeKind, View, ViewEdge, ViewNode } from '../shared/graph.ts';
 import { UserError, type Engine } from './engine.ts';
 import type { Progress } from './extract.ts';
 import type { Route } from './http.ts';
@@ -159,6 +159,16 @@ export class Graph {
     });
   }
 
+  users(files: string[]): FileUsers {
+    return this.read((project, _, all) => {
+      const wanted = JSON.stringify(files), list = '(SELECT value FROM json_each(?))';
+      return {
+        known: all(`SELECT path FROM graph_files WHERE project = ? AND path IN ${list}`, project, wanted).map((r) => r.path),
+        users: all(`SELECT file, count(*) AS ties FROM graph_edges WHERE project = ? AND to_file IN ${list} AND file NOT IN ${list} GROUP BY file ORDER BY ties DESC, file LIMIT 60`, project, wanted, wanted).map((r) => ({ file: r.file, ties: r.ties })),
+      };
+    });
+  }
+
   links(id: string, limit = MAX_LINKS): Link[] {
     return this.read((project, _, all) => (['in', 'out'] as const).flatMap((direction) => {
       const [mine, other] = direction === 'in' ? ['to_id', 'from_id'] : ['from_id', 'to_id'];
@@ -250,6 +260,7 @@ export class Graph {
     const kind = KINDS.find((k) => k === b.kind);
     if (action === 'refresh' || action === 'rebuild') { void this.refresh(action === 'rebuild'); return this.now; }
     if (action === 'search') return queryGraph(this, { search: text(b.search), kind, limit: 40 });
+    if (action === 'users') return this.users(Array.isArray(b.files) ? b.files.filter((x) => typeof x === 'string').slice(0, 200) : []);
     if (action === 'node') return queryGraph(this, { id: text(b.id) });
     if (action === 'view') return this.view({ open: Array.isArray(b.open) ? b.open.filter((x) => typeof x === 'string') : [], focus: b.focus ? text(b.focus) : undefined, kind, files: b.files === true });
   };

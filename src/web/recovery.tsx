@@ -1,16 +1,35 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { GitCommitHorizontal, RefreshCw, ArrowUpRight } from 'lucide-react';
 import type { Commit, PastAction, Summary, RecordKind } from '../shared/recovery.ts';
 import type { SavedSession } from '../shared/sessions.ts';
 import type { Provider } from '../shared/types.ts';
+import { asked, headline } from '../shared/title.ts';
 import { post } from './api.ts';
 import { keyOf, type LibraryState } from './sessions.tsx';
 import { Mark } from './ui.tsx';
-import { count, NAMES } from './panels.tsx';
+import { count, Diff, NAMES } from './panels.tsx';
 
 type Batch = { rows: Summary[]; more: boolean };
 const providers = ['claude', 'codex'] as const;
 type Bucket = { project: string; commits?: Commit[]; claude?: Batch; codex?: Batch; errors: string[] };
+/** What a session is really about, for the small model that names it. */
+function noteOf(session: SavedSession, row: Summary) {
+  const requests = row.actions.filter((a) => a.kind === 'request');
+  const steps = row.actions.filter((a) => a.kind === 'task').slice(-10);
+  return [
+    `Conversation: ${session.title}`,
+    row.recap ? 'What it was about: ' + row.recap : '',
+    ...requests.slice(-6).map((a) => 'Asked: ' + a.text.slice(0, 220)),
+    steps.length ? 'Steps: ' + steps.map((a) => a.text.slice(0, 60)).join('; ') : '',
+    row.files?.length ? 'Files changed: ' + row.files.slice(-12).join(', ') : '',
+  ].join('\n');
+}
+/** Whether its own title says anything. Codex gives some none, or one letter. */
+const named = ({ title }: SavedSession) => title.length > 3 && asked(title) === title;
+/** Grows by one as the requests double, so that a long conversation is not named again after every message. */
+const sizeOf = (row: Summary) => Math.ceil(Math.log2(1 + row.actions.filter((a) => a.kind === 'request').length));
+const nameKey = (row: Summary) => row.id + ':' + sizeOf(row);
+
 export function usePast(library: LibraryState, needed: boolean) {
   const { project, enabled } = library;
   const [store, set] = useState<Bucket>({ project: '', errors: [] });
@@ -25,43 +44,49 @@ export function usePast(library: LibraryState, needed: boolean) {
     set({ project, errors: [] });
     load(0);
   }, [project, enabled, round]);
+  const readCommits = () =>
+    post<{ rows: Commit[] }>('repository-history', { project, provider: 'git' }).then((r) => set((prev) => (prev.project === project ? { ...prev, commits: r.rows } : prev)));
+  const readSessions = (provider: Provider, offset: number) =>
+    post<Batch>('repository-history', { project, provider, offset }).then((data) =>
+      set((prev) => {
+        if (prev.project !== project) return prev;
+        const rows = new Map((prev[provider]?.rows ?? []).map((row) => [row.id, row]));
+        for (const row of data.rows) rows.set(row.id, row);
+        // Reading the newest again says nothing about how far back the rest goes.
+        return { ...prev, [provider]: { rows: [...rows.values()], more: offset || !prev[provider] ? data.more : prev[provider].more } };
+      }),
+    );
   useEffect(() => {
     if (!project || requested !== project) return;
     let gone = false;
     busy(true);
-    const error = (label: string) => {
+    const failed = (label: string) => () => {
       if (!gone) set((prev) => ({ ...prev, errors: [...prev.errors, label] }));
     };
-    async function commits() {
-      if (depth) return;
-      try {
-        const response = await post<{ rows: Commit[] }>('repository-history', { project, provider: 'git' });
-        if (!gone) set((prev) => ({ ...prev, commits: response.rows }));
-      } catch {
-        error('Git history unavailable');
-      }
-    }
-    async function sessions(provider: Provider) {
-      if (!enabled || (depth && !store[provider]?.more)) return;
-      try {
-        const data = await post<Batch>('repository-history', { project, provider, offset: depth * 5 });
-        if (!gone)
-          set((prev) => {
-            const combined = new Map((depth ? (prev[provider]?.rows ?? []) : []).map((row) => [row.id, row]));
-            for (const row of data.rows) combined.set(row.id, row);
-            return { ...prev, [provider]: { rows: [...combined.values()], more: data.more } };
-          });
-      } catch {
-        error(NAMES[provider] + ' history unavailable');
-      }
-    }
-    Promise.all([commits(), ...providers.map(sessions)]).then(() => {
+    Promise.all([
+      !depth && readCommits().catch(failed('Git history unavailable')),
+      ...providers.map((p) => enabled && (!depth || store[p]?.more) && readSessions(p, depth * 5).catch(failed(NAMES[p] + ' history unavailable'))),
+    ]).then(() => {
       if (!gone) busy(false);
     });
     return () => {
       gone = true;
     };
   }, [project, enabled, requested, round, depth]);
+  // While a page that shows them is open, conversations that moved on are read again.
+  const newest = useRef(0);
+  newest.current = library.all[0]?.updated ?? 0;
+  useEffect(() => {
+    if (!needed || !project || !enabled) return;
+    let read = Date.now();
+    const timer = setInterval(() => {
+      if (newest.current <= read) return;
+      read = Date.now();
+      for (const p of providers) readSessions(p, 0).catch(() => {});
+      readCommits().catch(() => {});
+    }, 20_000);
+    return () => clearInterval(timer);
+  }, [needed, project, enabled]);
   const valid = store.project === project;
   const summaries =
     valid && enabled
@@ -72,8 +97,22 @@ export function usePast(library: LibraryState, needed: boolean) {
           }),
         )
       : [];
+  const [titles, name] = useState<Record<string, string>>({});
+  // A conversation is titled after its start, so Claude's get a new name as they move on. Codex keeps its own where it has one: its limits are tighter.
+  const wanted = summaries.filter(({ session, row }) => (session.provider === 'claude' || !named(session)) && !session.helper && !row.unavailable && !(nameKey(row) in titles) && (row.actions.some((a) => a.kind === 'request') || row.files?.length || row.recap));
+  useEffect(() => {
+    for (const provider of providers) {
+      const items = wanted.filter((w) => w.session.provider === provider).slice(0, 20).map((w) => ({ key: w.row.id, size: sizeOf(w.row), text: noteOf(w.session, w.row) }));
+      if (!items.length) continue;
+      const at = (found: Record<string, string>) => Object.fromEntries(items.map((i) => [i.key + ':' + i.size, found[i.key] ?? '']));
+      name((old) => ({ ...old, ...at({}) })); // asked once, whatever the answer
+      void post<{ titles: Record<string, string> }>('titles', { provider, items }).then((r) => name((old) => ({ ...old, ...at(r.titles) })), () => {});
+    }
+  }, [wanted.map((w) => nameKey(w.row)).join()]);
   return {
     project,
+    titleOf: (session: SavedSession, row: Summary) =>
+      titles[nameKey(row)] || (named(session) ? headline(session.title) : headline(row.actions.find((a) => a.kind === 'request')?.text ?? '')) || session.title,
     loading: loading || library.loading,
     commits: valid ? (store.commits ?? []) : [],
     summaries,
@@ -88,7 +127,7 @@ export function usePast(library: LibraryState, needed: boolean) {
   };
 }
 
-type Past = ReturnType<typeof usePast>;
+export type Past = ReturnType<typeof usePast>;
 type Props = { past: Past; open: (id: string) => void };
 const date = (ms: number) =>
   new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -185,15 +224,13 @@ export function PastRecords({ past, open, page }: { page: string } & Props) {
   const events: Event[] = [];
   for (const { session, row } of past.summaries) {
     const items = row.actions.filter((a) => {
-      if (page === 'git') return false;
       if (page === 'mcp') return a.kind === 'mcp';
-      if (page === 'tasks') return ['plan', 'task', 'request'].includes(a.kind);
       return true;
     });
-    if (!items.length && ['tasks', 'activity'].includes(page)) items.push({ kind: 'session', text: session.title });
+    if (!items.length && page === 'activity') items.push({ kind: 'session', text: session.title });
     for (const item of items) events.push({ ...item, session });
   }
-  if (['git', 'activity', 'tasks'].includes(page))
+  if (page === 'activity')
     for (const commit of past.commits) events.push({ kind: 'commit', text: commit.subject, at: commit.at, commit });
   const time = (e: Event) => e.at ?? e.session?.updated ?? 0;
   events.sort((a, b) => time(b) - time(a));
@@ -211,7 +248,7 @@ export function PastRecords({ past, open, page }: { page: string } & Props) {
     <>
       <section className="surface scroll grow recovered">
         <div className="row">
-          <h2 className="grow">{page === 'git' ? 'Commit history' : 'Repository history'}</h2>
+          <h2 className="grow">Repository history</h2>
           <small>
             {list.length} {list.length === 1 ? 'record' : 'records'}
           </small>
@@ -278,33 +315,23 @@ export function PastRecords({ past, open, page }: { page: string } & Props) {
       </section>
       <aside className="surface context scroll">
         <h2>Sources</h2>
-        {page !== 'git' && (
+        <Controls past={past} />
+        {page === 'activity' && (
           <>
-            <Controls past={past} />
-            {['tasks', 'activity'].includes(page) && (
-              <article className="tile">
-                <strong>
-                  {completed} completed checklist {completed === 1 ? 'step' : 'steps'}
-                </strong>
-                <small>Only explicit provider updates count. A completed turn means the agent finished responding.</small>
-              </article>
-            )}
+            <article className="tile">
+              <strong>
+                {completed} completed checklist {completed === 1 ? 'step' : 'steps'}
+              </strong>
+              <small>Only explicit provider updates count. A completed turn means the agent finished responding.</small>
+            </article>
+            <article className="tile">
+              <strong>
+                {past.commits.length} recent {past.commits.length === 1 ? 'commit' : 'commits'}
+              </strong>
+              <small>Current Git history, up to 100 commits. Commits are independent of task status.</small>
+            </article>
           </>
         )}
-        {['activity', 'tasks', 'git'].includes(page) && (
-          <article className="tile">
-            <strong>
-              {past.commits.length} recent {past.commits.length === 1 ? 'commit' : 'commits'}
-            </strong>
-            <small>Current Git history, up to 100 commits. Commits are independent of task status.</small>
-            {page === 'git' && (
-              <button onClick={past.refresh} disabled={past.loading}>
-                Refresh history
-              </button>
-            )}
-          </article>
-        )}
-        {page === 'git' && past.errors.filter((x) => x.startsWith('Git')).map((e) => <small key={e}>{e}</small>)}
         <small>Read-only history. Live queues, decisions and permissions stay separate.</small>
       </aside>
     </>
@@ -313,14 +340,14 @@ export function PastRecords({ past, open, page }: { page: string } & Props) {
 
 function CommitRow({ project, hash, children }: { project: string; hash: string; children: ReactNode }) {
   const [open, toggle] = useState(false);
-  const [files, set] = useState<string>();
+  const [diff, set] = useState<string>();
   const [error, fail] = useState('');
   async function expand() {
     toggle(!open);
-    if (open || files !== undefined) return;
+    if (open || diff !== undefined) return;
     fail('');
     try {
-      set((await post<{ files: string }>('repository-history', { project, provider: 'git', hash })).files);
+      set((await post<{ diff: string }>('repository-history', { project, provider: 'git', hash })).diff);
     } catch (e) {
       fail((e as Error).message);
     }
@@ -332,11 +359,9 @@ function CommitRow({ project, hash, children }: { project: string; hash: string;
         <span>{open ? '−' : '+'}</span>
       </button>
       {open && (
-        <pre className="output">
-          {hash}
-          {'\n'}
-          {error || (files === undefined ? 'Reading changes…' : files || 'No file changes recorded.')}
-        </pre>
+        <div className="commit-diff">
+          {error || diff === undefined || !diff ? <p className="muted">{error || (diff === undefined ? 'Reading changes…' : 'No file changes recorded.')}</p> : <Diff diff={diff} />}
+        </div>
       )}
     </div>
   );

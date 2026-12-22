@@ -1,7 +1,7 @@
 import { PastUsage, usePast } from './recovery.tsx';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { MAX_RUNNING, type Agent, type AgentUsage, type Limits, type Provider, type Usage } from '../shared/types.ts';
+import type { Agent, AgentUsage, Limits, Provider, Usage } from '../shared/types.ts';
 import { get } from './api.ts';
 import { keyOf } from './sessions.tsx';
 import { count, NAMES, useAction } from './panels.tsx';
@@ -126,11 +126,11 @@ function Chart({ rows, open }: { rows: Row[]; open(id: string): void }) {
             title={`${r.name}: ${count(r.usage.input)} input, ${count(r.usage.cached)} of it cached, ${count(r.usage.output)} output`}
           >
             <span className="bars">
-              <span className="bar input" style={{ height: height(r.usage.input) }}>
+              <span className="meter input" style={{ height: height(r.usage.input) }}>
                 <b>{short(r.usage.input)}</b>
                 <i style={{ height: `${(r.usage.cached / Math.max(1, r.usage.input)) * 100}%` }} />
               </span>
-              <span className="bar output" style={{ height: height(r.usage.output) }}>
+              <span className="meter output" style={{ height: height(r.usage.output) }}>
                 <b>{short(r.usage.output)}</b>
               </span>
             </span>
@@ -157,7 +157,7 @@ export function UsagePanel({ agents, past, open }: { agents: Agent[]; past: Retu
     .map((r) => ({
       key: r.id,
       name: r.name,
-      about: agents.find((a) => a.id === r.id)?.task.split('\n')[0] ?? '',
+      about: agents.find((a) => a.id === r.id)?.title ?? '',
       provider: r.provider,
       model: r.model,
       usage: r.usage!,
@@ -167,7 +167,7 @@ export function UsagePanel({ agents, past, open }: { agents: Agent[]; past: Retu
     .filter((s) => s.row.usage)
     .map(({ session: s, row }) => ({
       key: keyOf(s),
-      name: s.title.slice(0, 40),
+      name: past.titleOf(s, row).slice(0, 40),
       about: s.origin,
       provider: s.provider,
       model: s.model ?? '',
@@ -181,8 +181,7 @@ export function UsagePanel({ agents, past, open }: { agents: Agent[]; past: Retu
   const largest = [...rows].sort((a, b) => b.usage.input - a.usage.input).slice(0, 8);
   const total = (k: keyof Usage, list = rows) => list.reduce((n, r) => n + r.usage[k], 0);
   const cachedShare = total('input') ? Math.round((total('cached') / total('input')) * 100) : 0;
-  const running = agents.filter((a) => a.status === 'running').length;
-  const queued = agents.filter((a) => a.status === 'queued').length;
+  const running = agents.filter((a) => a.status === 'running');
   const all = total('input') + total('output');
   const claude = rows.filter((r) => r.provider === 'claude');
   const share = all ? Math.round(((total('input', claude) + total('output', claude)) / all) * 100) : 0;
@@ -321,14 +320,18 @@ export function UsagePanel({ agents, past, open }: { agents: Agent[]; past: Retu
         <section>
           <h2>Running now</h2>
           <p className="figure">
-            {running} <small>of {MAX_RUNNING} at once</small>
+            {running.length} <small>{running.length === 1 ? 'agent' : 'agents'}</small>
           </p>
-          <div className="slots" aria-hidden="true">
-            {Array.from({ length: MAX_RUNNING }, (_, i) => (
-              <i key={i} data-on={i < running} />
-            ))}
-          </div>
-          <p className="muted">{queued ? `${queued} waiting for a free slot` : `${MAX_RUNNING - running} free`}</p>
+          {running.slice(0, 6).map((a) => (
+            <button className="pick" key={a.id} onClick={() => open(a.id)}>
+              <Mark provider={a.provider} />
+              <span>
+                {a.name}
+                <small>{a.title}</small>
+              </span>
+            </button>
+          ))}
+          <p className="muted">{running.length > 6 ? `And ${running.length - 6} more. ` : ''}Start as many as you like. They share your plan limits.</p>
         </section>
         <section>
           <h2>By provider</h2>

@@ -5,7 +5,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Change, CheckResult, Validation } from '../shared/types.ts';
 import { UserError, type Engine } from './engine.ts';
 import type { Route } from './http.ts';
-import { git, head, merge, moveTarget, runCommand, target, diffText } from './worktrees.ts';
+import { changeWorktrees, git, head, merge, moveTarget, runCommand, target, diffText } from './worktrees.ts';
 
 /** How often a blocked change goes back to its agent before the user has to step in. */
 const AUTOMATIC_ROUNDS = 2;
@@ -85,8 +85,8 @@ export class Queue {
   private async checkout(repo: string, commit: string) {
     const place = join(this.home, 'worktrees', `integration-${createHash('sha256').update(repo).digest('hex').slice(0, 12)}`);
     if (!existsSync(place)) {
-      await git(repo, ['worktree', 'prune']);
-      await git(repo, ['worktree', 'add', '-q', '--detach', place, commit]);
+      await changeWorktrees(repo, ['prune']);
+      await changeWorktrees(repo, ['add', '-q', '--detach', place, commit]);
     }
     await git(place, ['reset', '-q', '--hard', commit]);
     // shortcut: ignored files such as node_modules stay for speed, so a check that trusts stale build output could be fooled. Use `clean -x` if that happens.

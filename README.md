@@ -54,7 +54,7 @@ Models propose and Orvyn's code decides: what may run, who may do what, what wai
 
 ## Plans
 
-Tell a manager what you want. It reads the code, talks it through with you and proposes a plan: tasks, who does them, what waits for what, and how you can tell each one is done. It never edits files. You can change the plan, send it back or write one yourself. Plans live at the top of **Tasks**.
+Tell a manager what you want. It reads the code, talks it through with you and proposes a plan: tasks, who does them, what waits for what, and how you can tell each one is done. It never edits files. You can change the plan, send it back or write one yourself. Plans live at the top of **Tasks**, which shows all work on one board: the tasks of your plans, single agents, and what you did in Claude Code and Codex outside Orvyn. Pick a card for its steps, commits, files and what else in the code depends on them.
 
 Nothing starts until you approve. Then Orvyn's own code, not a model, starts the agents in order:
 
@@ -86,7 +86,7 @@ Git tells you when two agents edited the same line. It says nothing when one age
 4. If it passes, you decide whether it lands on `orvyn/integration`. Your own branch never moves.
 5. If it fails, Orvyn also tests each side by itself, shows you which combination broke, and gives the agent the evidence.
 
-The **Integration queue** shows every change with its diff, test results and what it could affect.
+The **Integration queue** shows every change with its diff, test results and what it could affect, and below them the recent commits of your repository.
 
 To see it, make the demo shop and open it with the check command `npm test`:
 
@@ -143,7 +143,8 @@ A server runs with your full access, even for a read-only role. Orvyn asks you b
 - If Orvyn is killed or crashes, a command that is already running finishes first. Closing the terminal window or pressing Ctrl-C stops everything.
 - An agent that uses 200 tools in one turn is paused until you write to it. There is no limit on tokens.
 - Stopping an agent is final. Its worktree and branch stay if it changed anything.
-- At most four agents work at once. The rest wait.
+- Task names are written by a small model of the provider that did the work, from what you asked in that conversation. Codex conversations keep their own name if they have one, to spare its limits. Without an answer the first words of your request are used.
+- Any number of agents can work at once. They share your plan limits, so many at a time use them up sooner.
 - The code graph reads TypeScript only. In other repositories agents work as usual, without context from Orvyn.
 - The graph does not follow a function that is passed in and called through a parameter, or packages: a package that lives in the same repository shows as unresolved.
 - Folders named `dist`, `build`, `out`, `coverage` or `vendor` outside `src` are left out, and so are generated files.

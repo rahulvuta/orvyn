@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { freePlace } from '../src/web/move.ts';
 import type { Node } from '@xyflow/react';
 import { merge } from '../src/web/cards.ts';
 
@@ -16,4 +17,11 @@ test('a card keeps its measured size and its place when the canvas updates, so i
 
   assert.equal(merge(old, [card('a'), card('b')]), old, 'nothing changed, nothing is drawn again');
   assert.deepEqual(merge(old, [card('b')]).map((n) => n.id), ['b']);
+});
+
+test('a card that turns up later takes a free place, not one another card moved into', () => {
+  const card = { width: 300, height: 122 };
+  assert.deepEqual(freePlace([], 200, card), { x: 0, y: 200 });
+  const row = [0, 356, 712].map((x) => ({ x, y: 0, ...card }));
+  assert.deepEqual(freePlace(row, 0, card), { x: 0, y: 170 });
 });

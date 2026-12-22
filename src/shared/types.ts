@@ -2,9 +2,6 @@ import type { Plan } from './plan.ts';
 
 export type Provider = 'claude' | 'codex';
 
-/** How many agents work at once. The rest wait. */
-export const MAX_RUNNING = 4;
-
 export type Status = 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'canceled' | 'disconnected' | 'blocked';
 
 export type Usage = { input: number; cached: number; output: number };
@@ -37,6 +34,8 @@ export type Agent = {
   provider: Provider;
   model: string;
   task: string;
+  /** The task in a few words. */
+  title: string;
   status: Status;
   /** Why it has this status, or what it is doing right now. */
   activity: string;
@@ -159,4 +158,5 @@ export type LiveMessage =
   | { kind: 'event'; event: LogEvent; agent: Agent; approval?: Approval; change?: Change }
   | { kind: 'plans'; plans: Plan[] }
   | { kind: 'change'; change: Change }
+  | { kind: 'agent'; agent: Agent }
   | { kind: 'delta'; agentId: string; text: string };

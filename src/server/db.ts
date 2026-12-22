@@ -50,6 +50,7 @@ export function openDb(file: string) {
   };
   add('projects', 'check_command', "TEXT NOT NULL DEFAULT ''");
   add('agents', 'fork_source', 'TEXT');
+  add('agents', 'title', "TEXT NOT NULL DEFAULT ''");
   add('agents', 'bring_in', 'TEXT');
   add('changes', 'detail', "TEXT NOT NULL DEFAULT ''");
   add('changes', 'at', 'INTEGER NOT NULL DEFAULT 0');

@@ -35,12 +35,15 @@ export function Logo({ busy }: { busy?: boolean }) {
 /** Motion is on, both here and in the system settings. */
 export const moves = () =>
   !matchMedia('(prefers-reduced-motion: reduce)').matches && document.querySelector<HTMLElement>('.app')?.dataset.motion !== 'false';
-/** "3 hours ago" */
-export function ago(at: number) {
+/** "3 hours ago", or "3h ago" where there is little room. */
+export function ago(at: number, style: 'long' | 'narrow' = 'long') {
   const minutes = (at - Date.now()) / 60_000;
+  if (style === 'narrow' && minutes > -1) return 'now';
   const [n, unit] = minutes > -60 ? [minutes, 'minute'] : minutes > -1440 ? [minutes / 60, 'hour'] : [minutes / 1440, 'day'];
-  return new Intl.RelativeTimeFormat('en-US', { numeric: 'auto' }).format(Math.round(n as number), unit as 'minute');
+  return new Intl.RelativeTimeFormat('en-US', { numeric: 'auto', style }).format(Math.round(n as number), unit as 'minute');
 }
+/** On a phone, what you picked opens further down the page. Go there. Where it is in view already nothing moves. */
+export const reveal = (selector: string) => requestAnimationFrame(() => document.querySelector(selector)?.scrollIntoView({ block: 'nearest', behavior: moves() ? 'smooth' : 'auto' }));
 export function Mark({ provider }: { provider: Provider }) {
   return (
     <span className={'mark-icon ' + provider} role="img" aria-label={provider}>

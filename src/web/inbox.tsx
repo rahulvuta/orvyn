@@ -34,6 +34,13 @@ const APPROVAL = {
   tool: { title: 'Use a tool', asks: 'wants to use a tool', Icon: Wrench, hue: '#a78bfa' },
   outside: { title: 'Use an outside tool', asks: 'wants to use an outside tool', Icon: Plug, hue: '#4fd08a' },
 };
+/** What can turn up here, for when nothing has. */
+const ASKS = [
+  { Icon: SquareTerminal, hue: '#ffc857', title: 'Permissions', about: 'Running a command or using a tool' },
+  { Icon: ListChecks, hue: '#a78bfa', title: 'Plans', about: 'Nothing starts until you approve it' },
+  { Icon: GitMerge, hue: '#ff9a4d', title: 'Changes', about: 'Tested work that is ready to land' },
+  { Icon: Bot, hue: '#ff7a78', title: 'Stopped agents', about: 'One that is blocked or paused' },
+];
 const GROUPS = ['All', 'Permissions', 'Plans', 'Git', 'Agents'];
 
 type Request = {
@@ -196,66 +203,91 @@ export function Inbox({
 
   return (
     <>
-      <section className="surface inbox-list">
-        <select aria-label="Filter requests" value={filter} onChange={(e) => filterBy(e.target.value)}>
-          {GROUPS.map((g) => (
-            <option key={g}>{g}</option>
-          ))}
-        </select>
-        <div className="scroll">
-          {list.map((r) => {
-            const agent = who(r.agent);
-            return (
-              <button
-                className="request-card"
-                key={r.key}
-                style={{ '--hue': r.hue } as CSSProperties}
-                aria-pressed={request === r}
-                onClick={() => select(r.key)}
-              >
-                <Tile hue={r.hue}>
-                  <r.Icon />
+      {requests.length === 0 ? (
+        <section className="surface scroll grow caught-up">
+          <div className="caught-up-head">
+            <Emblem size={76} busy={agents.some((a) => a.status === 'running')} />
+            <h2>You're all caught up</h2>
+            <p>No agent is waiting for you. When one is, its request opens here with the exact command, the reason and what happens if you allow it.</p>
+          </div>
+          <ul>
+            {ASKS.map(({ Icon, hue, title, about }) => (
+              <li key={title}>
+                <Tile hue={hue}>
+                  <Icon />
                 </Tile>
                 <span>
-                  <span className="request-title">
-                    <strong>{r.title}</strong>
-                    {r.at && <small>{ago(r.at)}</small>}
-                  </span>
-                  <span className="request-about">{r.about}</span>
-                  <span className="tags">
-                    {agent && <span data-provider={agent.provider}>{NAMES[agent.provider]}</span>}
-                    <span>{r.kind}</span>
-                  </span>
+                  <strong>{title}</strong>
+                  <small>{about}</small>
                 </span>
-              </button>
-            );
-          })}
-          {!list.length && <p className="muted">Nothing here.</p>}
-        </div>
-      </section>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : (
+        <>
+          <section className="surface inbox-list">
+            <div className="filters-row" role="group" aria-label="Filter requests">
+              {GROUPS.filter((g) => g === 'All' || g === filter || requests.some((r) => r.group === g)).map((g) => (
+                <button key={g} aria-pressed={g === filter} onClick={() => filterBy(g)}>
+                  {g}
+                  <span>{g === 'All' ? requests.length : requests.filter((r) => r.group === g).length}</span>
+                </button>
+              ))}
+            </div>
+            <div className="scroll">
+              {list.map((r) => {
+                const agent = who(r.agent);
+                return (
+                  <button
+                    className="request-card"
+                    key={r.key}
+                    style={{ '--hue': r.hue } as CSSProperties}
+                    aria-pressed={request === r}
+                    onClick={() => select(r.key)}
+                  >
+                    <Tile hue={r.hue}>
+                      <r.Icon />
+                    </Tile>
+                    <span>
+                      <span className="request-title">
+                        <strong>{r.title}</strong>
+                        {r.at && <small>{ago(r.at)}</small>}
+                      </span>
+                      <span className="request-about">{r.about}</span>
+                      <span className="tags">
+                        {agent && <span data-provider={agent.provider}>{NAMES[agent.provider]}</span>}
+                        <span>{r.kind}</span>
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+              {!list.length && <p className="muted">Nothing here.</p>}
+            </div>
+          </section>
 
-      <section className="surface scroll grow decision" key={request?.key}>
-        {request ? (
-          <>
-            <header style={{ '--hue': request.hue } as CSSProperties}>
-              <Tile hue={request.hue}>
-                <request.Icon />
-              </Tile>
-              <span className="grow">
-                <h2>{request.title}</h2>
-                <small>{actor ? `${actor.name} asks` : 'You wrote this plan'}</small>
-              </span>
-              <span className="kind">{request.kind}</span>
-            </header>
-            {request.detail}
-          </>
-        ) : (
-          <div className="placeholder">
-            <Emblem size={56} />
-            Nothing is waiting for you.
-          </div>
-        )}
-      </section>
+          <section className="surface scroll grow decision" key={request?.key}>
+            {request ? (
+              <>
+                <header style={{ '--hue': request.hue } as CSSProperties}>
+                  <Tile hue={request.hue}>
+                    <request.Icon />
+                  </Tile>
+                  <span className="grow">
+                    <h2>{request.title}</h2>
+                    <small>{actor ? `${actor.name} asks` : 'You wrote this plan'}</small>
+                  </span>
+                  <span className="kind">{request.kind}</span>
+                </header>
+                {request.detail}
+              </>
+            ) : (
+              <div className="placeholder">Nothing of this kind is waiting.</div>
+            )}
+          </section>
+        </>
+      )}
 
       <div className="inbox-side scroll">
         <section className="surface">
@@ -264,9 +296,11 @@ export function Inbox({
               <CheckCircle2 />
               Decided
             </h2>
-            <button className="quiet" onClick={history}>
-              View all
-            </button>
+            {resolved.length > 0 && (
+              <button className="quiet" onClick={history}>
+                View all
+              </button>
+            )}
           </header>
           {resolved.map((e) => (
             <button className="resolved" key={e.id} data-state={e.data.state} onClick={() => focus(e.agentId)}>
@@ -288,7 +322,7 @@ export function Inbox({
               <Context icon={<GitMerge />} title="Related change" about={change.summary} onClick={() => git(change.id)} />
             )}
             {task && <Context icon={<SquareKanban />} title="Task" about={task.title} onClick={tasks} />}
-            <Context icon={<MessageSquare />} title="Conversation" about={actor.task} onClick={() => focus(actor.id)} />
+            <Context icon={<MessageSquare />} title="Conversation" about={actor.title} onClick={() => focus(actor.id)} />
           </section>
         )}
         <section className="surface">

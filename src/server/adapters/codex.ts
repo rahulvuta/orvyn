@@ -1,10 +1,11 @@
 import { execFile, spawn } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 import type { Limit, Limits, ProviderInfo, Usage } from '../../shared/types.ts';
 import { launch, usable } from '../outside.ts';
 import { writesInside } from '../worktrees.ts';
-import { cheap, INSTRUCTIONS, offered, type Adapter, type Ask, type OpenOptions, type Session } from './adapter.ts';
+import { cheap, INSTRUCTIONS, offered, SMALL, type Adapter, type Ask, type OpenOptions, type Session } from './adapter.ts';
 
 // Shapes follow `codex app-server generate-ts`, version 0.164.
 type Msg = any;
@@ -104,6 +105,29 @@ export const codex: Adapter = {
       if (!limits.length) problem = 'Codex reported no limits for this account.';
     } catch (e) { problem = `Codex gave no limits: ${(e as Error).message}`; }
     return { source: 'Codex app-server', at: Date.now(), limits, problem };
+  },
+
+  async ask(instructions, text) {
+    let said = '', finish = (_?: Error) => {};
+    const ended = new Promise<void>((ok, fail) => { finish = (e) => (e ? fail(e) : ok()); });
+    ended.catch(() => {}); // it may fail before anyone waits for it
+    const c = await connect({
+      notice({ method, params }) {
+        if (method === 'item/completed' && params.item.type === 'agentMessage') said = params.item.text;
+        if (method === 'turn/completed') finish(params.turn.status === 'completed' ? undefined : new Error(params.turn.error?.message ?? 'Codex gave no answer.'));
+      },
+      ask: async () => { throw new Error('unsupported'); },
+      exit: (reason) => finish(new Error(reason)),
+    });
+    const timer = setTimeout(() => finish(new Error('Codex took too long.')), 60_000);
+    try {
+      const { config: current } = await c.request('config/read', { includeLayers: false });
+      const config = Object.fromEntries(Object.keys(current.mcp_servers ?? {}).map((name) => [`mcp_servers.${name}.enabled`, false]));
+      const { thread } = await c.request('thread/start', { cwd: tmpdir(), model: SMALL.codex, ephemeral: true, approvalPolicy: 'untrusted', approvalsReviewer: 'user', sandbox: 'read-only', baseInstructions: instructions, config });
+      await c.request('turn/start', { threadId: thread.id, effort: 'low', input: [{ type: 'text', text, text_elements: [] }] });
+      await ended;
+      return said;
+    } finally { clearTimeout(timer); c.close(); }
   },
 
   async open(o: OpenOptions): Promise<Session> {

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tempRepo, git } from '../spikes/shared.ts';
-import { claudeSummary, codexSummary, commits, commitFiles, rollout } from '../src/server/recovery.ts';
+import { claudeSummary, codexSummary, commits, commitDiff, rollout } from '../src/server/recovery.ts';
 
 test('Claude counts each model message once and includes cache reads and writes', () => {
   const message = {
@@ -44,6 +44,26 @@ test('Claude recovers confirmed task states without leaking raw tool inputs', ()
     ['pending', 'completed'],
   );
   assert.ok(!JSON.stringify(row).includes('secret-string'));
+});
+test('a desktop checklist moves on step by step, and files and commits are kept', () => {
+  const uses = (...calls: [string, object][]) => ({ type: 'assistant', message: { content: calls.map(([name, input], i) => ({ type: 'tool_use', name, id: name + i, input })) } });
+  const plan = 'mcp__ccd_turn__update_plan';
+  const working = [
+    { type: 'user', message: { content: '<system-reminder>x</system-reminder>' } },
+    { type: 'user', message: { content: 'Fix the cart' } },
+    uses([plan, { intro: 'I will fix it.', items: ['Read', 'Fix', 'Test', 'Push'].map((content, i) => ({ content, status: i ? 'pending' : 'in_progress' })) }]),
+    uses([plan, { advance: true }], ['Edit', { file_path: '/repo/src/cart.ts' }], ['Write', { file_path: '/elsewhere/note.md' }]),
+    uses([plan, { done: [2], start: 4 }], ['Bash', { command: 'cd /repo && git commit -m x' }]),
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'Bash1', content: '[main 1a2b3c4] Fix the cart\n 1 file changed' }] } },
+  ];
+  const states = (row: ReturnType<typeof claudeSummary>) => row.actions.filter((a) => a.kind === 'task').map((a) => a.state);
+  const open = claudeSummary('s', working, '/repo');
+  assert.deepEqual(states(open), ['completed', 'completed', 'pending', 'in_progress']);
+  assert.equal(open.last, 'open');
+  assert.deepEqual([open.files, open.commits], [['src/cart.ts'], ['1a2b3c4']]);
+  assert.deepEqual(open.actions.filter((a) => a.kind === 'request').map((a) => a.text), ['Fix the cart']);
+  const ended = claudeSummary('s', [...working, { type: 'assistant', message: { content: [{ type: 'text', text: 'Pushed.' }] } }], '/repo');
+  assert.deepEqual([ended.last, states(ended)], ['done', ['completed', 'completed', 'pending', 'completed']]);
 });
 test('Codex only reads matching local rollouts, takes the latest cumulative report and confirms plan updates', async () => {
   const root = mkdtempSync(join(tmpdir(), 'orvyn-history-'));
@@ -104,8 +124,9 @@ test('Git recovery reads HEAD history without changing the checkout', async () =
   const path = tempRepo({ 'a.ts': 'hello' });
   const before = git(path, 'status', '--porcelain');
   const log = await commits(path);
-  assert.match(await commitFiles(path, log[0].hash), /a\.ts/);
-  await assert.rejects(commitFiles(path, 'HEAD'));
+  assert.deepEqual([log[0].files, log[0].added, log[0].removed], [1, 1, 0]);
+  assert.match(await commitDiff(path, log[0].hash), /^diff --git a\/a\.ts b\/a\.ts[\s\S]*\+hello/);
+  await assert.rejects(commitDiff(path, 'HEAD'));
   assert.equal(log[0].hash, git(path, 'rev-parse', 'HEAD').trim());
   assert.equal(git(path, 'status', '--porcelain'), before);
 });

@@ -3,12 +3,12 @@ import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Agent, Approval, Change, Link, LiveMessage, LogEvent, Project, Provider, Role, State, Status, Usage } from '../shared/types.ts';
-import { MAX_RUNNING } from '../shared/types.ts';
+import { headline } from '../shared/title.ts';
 import type { Adapter, AgentEvent, Ask, OpenOptions, Session } from './adapters/adapter.ts';
 import type { Plan } from '../shared/plan.ts';
 import { asData } from './data.ts';
 import { canMove } from './status.ts';
-import { addWorktree, commitAll, diff, git, isDirty, merge, removeIfUnchanged, repoRoot, runSetup, target, unresolved } from './worktrees.ts';
+import { changeWorktrees, addWorktree, commitAll, diff, git, isDirty, merge, removeIfUnchanged, repoRoot, runSetup, target, unresolved } from './worktrees.ts';
 
 /** A problem to show the user as it is, not a fault in Orvyn. */
 export class UserError extends Error {}
@@ -29,7 +29,7 @@ const firstLine = (s: string) => s.trim().split('\n')[0].slice(0, 160);
 export const redact = (s: string) => s.replace(/\b(sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[\w-]{10,})/g, '[hidden key]');
 
 const toAgent = (r: Row): Agent => ({
-  id: r.id, name: r.name, role: r.role_name, roleId: r.role, roleVersion: r.role_version, access: r.access, provider: r.provider, model: r.model, task: r.task, status: r.status, activity: r.activity,
+  id: r.id, name: r.name, role: r.role_name, roleId: r.role, roleVersion: r.role_version, access: r.access, provider: r.provider, model: r.model, task: r.task, title: r.title || headline(r.task), status: r.status, activity: r.activity,
   branch: r.branch, base: r.base, worktree: r.worktree, x: r.x, y: r.y,
   usage: r.input === null ? null : { input: r.input, cached: r.cached, output: r.output },
 });
@@ -61,10 +61,9 @@ export class Engine {
   private db: DatabaseSync;
   private home: string;
   private adapters: Record<Provider, Adapter>;
-  private maxRunning: number;
 
-  constructor(o: { db: DatabaseSync; home: string; adapters: Record<Provider, Adapter>; maxRunning?: number }) {
-    this.db = o.db; this.home = o.home; this.adapters = o.adapters; this.maxRunning = o.maxRunning ?? MAX_RUNNING;
+  constructor(o: { db: DatabaseSync; home: string; adapters: Record<Provider, Adapter> }) {
+    this.db = o.db; this.home = o.home; this.adapters = o.adapters;
     this.recover();
   }
 
@@ -160,9 +159,9 @@ export class Engine {
     const { x, y } = o.at ?? this.freeSpot(o.near);
     const id = randomUUID();
     const name = `${o.provider === 'claude' ? 'Claude' : 'Codex'} ${count}`;
-    this.db.prepare("INSERT INTO agents (id, project, name, provider, model, task, status, activity, branch, base, x, y, role, role_version, role_name, access, fork_source) VALUES (?, ?, ?, ?, ?, ?, 'queued', 'Waiting for a free slot', ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(id, project.path, name, o.provider, o.model, o.task.trim(), `orvyn/${o.provider}-${count}-${randomBytes(3).toString('hex')}`, base, x, y, role.id, role.version, role.name, role.access, o.forkId ?? null);
-    this.log(id, 'task', { text: o.task.trim() });
+    this.db.prepare("INSERT INTO agents (id, project, name, provider, model, task, status, activity, branch, base, x, y, role, role_version, role_name, access, fork_source, title) VALUES (?, ?, ?, ?, ?, ?, 'queued', 'Starting', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, project.path, name, o.provider, o.model, o.task.trim(), `orvyn/${o.provider}-${count}-${randomBytes(3).toString('hex')}`, base, x, y, role.id, role.version, role.name, role.access, o.forkId ?? null, headline(o.task));
+    this.log(id, 'task', { text: o.task.trim(), ...(!o.message && { typed: true }) });
     this.addMessage(id, o.message ?? o.task.trim(), o.message ? this.orvyn(id) : undefined);
     this.pump();
     return id;
@@ -182,7 +181,7 @@ export class Engine {
     if (!text.trim()) throw new UserError('The message is empty.');
     if (a.status === 'canceled') throw new UserError('This agent was stopped. Start a new one.');
     this.addMessage(agentId, text.trim());
-    if (!this.turns.has(agentId) && a.status !== 'queued') { this.move(agentId, 'queued', 'Waiting for a free slot'); this.pump(); }
+    if (!this.turns.has(agentId) && a.status !== 'queued') { this.move(agentId, 'queued', 'Starting'); this.pump(); }
   }
 
   /** A message from Orvyn itself. `bringIn` is merged into the worktree first, between turns, so the agent sees that code. Without `wake` it reads this whenever its next turn starts. */
@@ -191,12 +190,12 @@ export class Engine {
     if (a.status === 'canceled') throw new UserError('This agent was stopped, so it cannot fix the change.');
     if (bringIn) this.patch(agentId, { bring_in: bringIn });
     this.addMessage(agentId, text, this.orvyn(agentId), !wake);
-    if (wake && !this.turns.has(agentId) && a.status !== 'queued') { this.move(agentId, 'queued', 'Waiting for a free slot'); this.pump(); }
+    if (wake && !this.turns.has(agentId) && a.status !== 'queued') { this.move(agentId, 'queued', 'Starting'); this.pump(); }
   }
 
   /** Gives an idle agent its next task, on top of `base`. */
   assign(agentId: string, task: string, message: string, base: string) {
-    this.log(agentId, 'task', { text: task }, { task });
+    this.log(agentId, 'task', { text: task }, { task, title: headline(task) });
     this.tell(agentId, message, base);
   }
 
@@ -209,7 +208,7 @@ export class Engine {
     if (hops > MAX_HOPS) throw new UserError(`Not sent. Agents have sent ${MAX_HOPS} messages in a row without the user. If something is still open, call report_blocker, or say it in your reply if you do not have that tool. Then end your turn.`);
     const id = this.addMessage(toId, text, { id: fromId, name: from.name, kind, replyTo, hops });
     this.log(fromId, 'message', { id, toId, to: to.name, text, kind, replyTo });
-    if (!this.turns.has(toId) && (['completed', 'blocked'].includes(to.status) || this.expecting.has(toId))) { this.move(toId, 'queued', 'Waiting for a free slot'); this.pump(); }
+    if (!this.turns.has(toId) && (['completed', 'blocked'].includes(to.status) || this.expecting.has(toId))) { this.move(toId, 'queued', 'Starting'); this.pump(); }
     return id;
   }
 
@@ -295,14 +294,19 @@ export class Engine {
     this.log(now.agentId, 'change', { id, ...to, detail });
   }
 
+  /** A better title for what an agent works on. Its name and task stay. */
+  rename(agentId: string, title: string) {
+    this.patch(agentId, { title });
+    this.announce({ kind: 'agent', agent: this.agent(agentId) });
+  }
+
   close() { for (const s of this.sessions.values()) s.close(); this.sessions.clear(); }
 
   // --- running turns ---
 
   private pump() {
-    const queued = this.db.prepare("SELECT id FROM agents WHERE status = 'queued' ORDER BY (SELECT max(id) FROM messages WHERE agent = agents.id)").all() as Row[];
+    const queued = this.db.prepare("SELECT id FROM agents WHERE status = 'queued'").all() as Row[];
     for (const { id } of queued) {
-      if (this.turns.size >= this.maxRunning) return;
       const turn: Turn = { abort: new AbortController(), started: Promise.resolve(), begun: false, steps: 0 };
       this.turns.set(id, turn);
       this.move(id, 'running', 'Working');
@@ -322,7 +326,7 @@ export class Engine {
       if (setup) {
         this.log(id, 'status', { to: 'running', detail: `Setting up: ${setup}` }, { activity: `Setting up: ${setup}` });
         try { await runSetup(setup, path, signal); } catch (e) {
-          await git(a.project, ['worktree', 'remove', '--force', path]);
+          await changeWorktrees(a.project, ['remove', '--force', path]);
           await git(a.project, ['branch', '-D', a.branch]);
           throw e;
         }
@@ -414,7 +418,7 @@ export class Engine {
     else if (outcome === 'interrupted') this.move(id, 'waiting', `Interrupted${steps >= MAX_STEPS ? ` after ${MAX_STEPS} steps in one turn` : ''}. Send a message to continue.`);
     else this.move(id, 'failed', error ?? 'The turn failed without an explanation.');
     // After an interrupt only the user's own message may start it again.
-    if (outcome !== 'failed' && this.db.prepare(`SELECT 1 FROM messages WHERE agent = ? AND delivered_at IS NULL AND NOT quiet ${outcome === 'interrupted' ? 'AND sender IS NULL' : ''}`).get(id)) this.move(id, 'queued', 'Waiting for a free slot');
+    if (outcome !== 'failed' && this.db.prepare(`SELECT 1 FROM messages WHERE agent = ? AND delivered_at IS NULL AND NOT quiet ${outcome === 'interrupted' ? 'AND sender IS NULL' : ''}`).get(id)) this.move(id, 'queued', 'Starting');
     this.pump();
   }
 
