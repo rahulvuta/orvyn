@@ -1,9 +1,9 @@
 import { watch, type FSWatcher } from 'node:fs';
-import { open, readdir, realpath } from 'node:fs/promises';
+import { open, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, join, sep } from 'node:path';
 import { homedir } from 'node:os';
 import type { Provider } from '../shared/types.ts';
-import type { SavedSession } from '../shared/sessions.ts';
+import type { SavedSession, Subagent } from '../shared/sessions.ts';
 
 const claudeHome = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
 const codexLogs = () => join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'sessions');
@@ -81,6 +81,57 @@ export async function busyClaude(dir = join(claudeHome(), 'sessions')) {
     }
   }
   return busy;
+}
+
+type Block = { type?: string; id?: string; name?: string; tool_use_id?: string; text?: string };
+
+/** Whether the end of a subagent's transcript says that it is done. Undefined if it does not say. */
+function ended(text: string): boolean | undefined {
+  const handed = new Set<string>();
+  let last: { type: string; stop?: string; blocks: Block[] } | undefined;
+  for (const line of text.split('\n')) {
+    try {
+      const { type, message } = JSON.parse(line);
+      if (type !== 'user' && type !== 'assistant') continue;
+      const blocks: Block[] = Array.isArray(message?.content) ? message.content : [{ type: 'text', text: String(message?.content) }];
+      for (const b of blocks) if (b.type === 'tool_use' && b.name === 'SubagentHandback') handed.add(b.id!);
+      last = { type, stop: message?.stop_reason, blocks };
+    } catch {
+      /* cut off, or still being written */
+    }
+  }
+  if (!last) return;
+  if (last.type === 'assistant') return last.stop === 'end_turn';
+  return last.blocks.some((b) => handed.has(b.tool_use_id!) || b.text?.startsWith('[Request interrupted'));
+}
+
+/** The subagents of these conversations that wrote something after `since`, oldest first. Copies in a forked conversation have no name of their own and are left out. */
+export async function claudeSubagents(sessions: Set<string>, since: number, root = join(claudeHome(), 'projects')) {
+  const found = new Map<string, Subagent[]>();
+  // A conversation can move to another folder while its files stay, so every project is looked through.
+  await Promise.all((await readdir(root).catch(() => [])).map(async (project) => {
+    for (const session of (await readdir(join(root, project)).catch(() => [])).filter((name) => sessions.has(name))) {
+      const dir = join(root, project, session, 'subagents');
+      const agents = await Promise.all((await readdir(dir).catch(() => [])).map(async (name): Promise<Subagent | undefined> => {
+        const id = /^agent-([a-zA-Z0-9_-]+)\.meta\.json$/.exec(name)?.[1];
+        if (!id) return;
+        try {
+          const path = join(dir, `agent-${id}.jsonl`), updated = Math.floor((await stat(path)).mtimeMs);
+          if (updated < since) return;
+          const meta = JSON.parse(await readFile(join(dir, name), 'utf8'));
+          const quiet = Date.now() - updated;
+          // It is marked finished once, also if it is given more to do later. One that was killed never says it is done.
+          const active = quiet < (meta.finished ? 2 : 30) * 60_000 && !(ended((await readChunk(path, true))?.text ?? '') ?? !!meta.finished);
+          return { id, title: String(meta.description || meta.agentType || 'Subagent'), updated, active };
+        } catch {
+          return; // it was only just started, or removed meanwhile
+        }
+      }));
+      const known = agents.filter((a) => a !== undefined).sort((a, b) => a.updated - b.updated);
+      if (known.length) found.set(session, known);
+    }
+  }));
+  return found;
 }
 
 // A second app-server can report an externally running thread as unloaded.
