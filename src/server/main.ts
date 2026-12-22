@@ -38,7 +38,7 @@ const impacts = new Impacts({ engine, db, queue });
 const team = createTeam({ engine, db, adapters, url: `http://127.0.0.1:${port}/mcp`, tools: graphTools({ graph, db }) });
 const server = createServer({ engine, adapters, key, port: () => port, web: join(import.meta.dirname, '../../dist/web'), routes: [queue.routes, impacts.routes, graph.routes, contextRoutes(db), ...team.routes], team });
 
-const quit = async () => { engine.close(); graph.close(); impacts.close(); await queue.close(); lock.close(); process.exit(0); };
+const quit = async () => { engine.close(); await Promise.all([graph.close(), impacts.close(), queue.close()]); lock.close(); process.exit(0); };
 process.on('SIGINT', quit);
 process.on('SIGTERM', quit);
 

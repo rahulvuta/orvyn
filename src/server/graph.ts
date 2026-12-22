@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { Worker } from 'node:worker_threads';
+import { startJob, type Job } from './workers.ts';
 import type { EdgeKind, Found, GraphNode, GraphStatus, Link, NodeDetails, NodeKind, View, ViewEdge, ViewNode } from '../shared/graph.ts';
 import { UserError, type Engine } from './engine.ts';
 import type { Progress } from './extract.ts';
@@ -45,7 +45,7 @@ export class Graph {
   private engine: Engine;
   private file: string;
   private db: DatabaseSync;
-  private worker: Worker | null = null;
+  private job: Job | null = null;
   /** The repository the worker is reading. */
   private reading: string | null = null;
   private running: Promise<void> | null = null;
@@ -70,7 +70,7 @@ export class Graph {
   async refresh(full = false): Promise<GraphStatus> {
     this.again = true;
     this.full ||= full;
-    if (this.reading && this.reading !== this.engine.project()?.path) void this.worker?.terminate();
+    if (this.reading && this.reading !== this.engine.project()?.path) void this.job?.stop();
     this.running ??= this.run().finally(() => { this.running = null; });
     await this.running;
     return this.now;
@@ -105,19 +105,14 @@ export class Graph {
   private index(repo: string, commit: string, full: boolean) {
     this.now = { ...this.load(repo), state: 'indexing', detail: 'Reading the code' };
     this.reading = repo;
-    return new Promise<void>((ok, fail) => {
-      const worker = new Worker(new URL('./indexer.ts', import.meta.url), { workerData: { file: this.file, repo, commit, full } });
-      this.worker = worker;
-      worker.on('message', (p: Progress) => { this.now = { ...this.now, detail: `Reading ${p.done} of ${p.total} files: ${p.file}` }; });
-      worker.on('error', fail);
-      worker.on('exit', (code) => (code === 0 ? ok() : fail(new Error('Reading the code was stopped.'))));
-    }).finally(() => { this.worker = null; this.reading = null; });
+    this.job = startJob<Progress>(new URL('./indexer.ts', import.meta.url), { file: this.file, repo, commit, full }, (p) => { this.now = { ...this.now, detail: `Reading ${p.done} of ${p.total} files: ${p.file}` }; });
+    return this.job.done.finally(() => { this.job = null; this.reading = null; });
   }
 
-  close() {
+  async close() {
     this.closed = true;
-    void this.worker?.terminate();
     this.db.close();
+    await this.job?.stop();
   }
 
   // --- reading ---

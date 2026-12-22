@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { Worker } from 'node:worker_threads';
 import type { AgentPack } from '../shared/graph.ts';
 import { isContract, type Alert, type Impact, type SymbolChange } from '../shared/impact.ts';
 import type { Agent, Change } from '../shared/types.ts';
@@ -9,6 +8,7 @@ import { asData } from './data.ts';
 import type { Engine } from './engine.ts';
 import type { Route } from './http.ts';
 import type { Queue } from './queue.ts';
+import { startJob, type Job } from './workers.ts';
 import { changedFiles, target } from './worktrees.ts';
 
 /** How long evidence waits for the prediction before it goes out without it. */
@@ -16,7 +16,6 @@ const WAIT_MS = 20_000;
 
 const last = (name: string) => name.split('.').at(-1)!;
 const names = (words: string, name: string) => new RegExp(`(?<![\\w$])${name.replace(/[^\w]/g, '\\$&')}(?![\\w$])`).test(words);
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 const describe = (c: SymbolChange) => c.change === 'removed' ? `${c.name} in ${c.file} was removed. It was:\n${c.before}`
   : c.change === 'body' ? `${c.name} at ${c.file}:${c.line} works differently inside. Its signature and description are the same.`
@@ -27,7 +26,7 @@ export class Impacts {
   private engine: Engine;
   private db: DatabaseSync;
   private line: Promise<unknown> = Promise.resolve();
-  private worker: Worker | null = null;
+  private job: Job | null = null;
   private closed = false;
 
   constructor(o: { engine: Engine; db: DatabaseSync; queue: Queue }) {
@@ -70,13 +69,9 @@ export class Impacts {
   }
 
   private predict(o: { repo: string; base: string; target: string; head: string }) {
-    return new Promise<Impact>((ok, fail) => {
-      const worker = new Worker(new URL('./predictor.ts', import.meta.url), { workerData: o });
-      this.worker = worker;
-      worker.on('message', ok);
-      worker.on('error', fail);
-      worker.on('exit', () => fail(new Error('Working out the impact was stopped.')));
-    }).finally(() => { this.worker = null; });
+    let found: Impact;
+    this.job = startJob<Impact>(new URL('./predictor.ts', import.meta.url), o, (i) => { found = i; });
+    return this.job.done.then(() => found).finally(() => { this.job = null; });
   }
 
   /** A few words for the merge line. */
@@ -101,6 +96,7 @@ export class Impacts {
   // --- after landing ---
 
   private async landed(change: Change) {
+    // shortcut: closing Orvyn before the prediction of a tested change is done loses it, and then nobody is alerted. Work it out at the start if that happens.
     const impact = this.get(change.id), project = this.engine.project();
     if (!impact || !project) return;
     const altered = impact.changes.filter((c) => c.change !== 'added');
@@ -166,5 +162,5 @@ export class Impacts {
     return { impact: this.get(Number(id)), alerts: this.db.prepare('SELECT agent AS agentId, reason FROM alerts WHERE change = ? ORDER BY rowid').all(Number(id)) as Alert[] };
   };
 
-  close() { this.closed = true; void this.worker?.terminate(); }
+  async close() { this.closed = true; await this.job?.stop(); }
 }

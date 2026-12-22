@@ -7,6 +7,7 @@ import { openGraph, wordsOf } from './graph.ts';
 /** Raise this when the same code would give a different graph, so stored graphs are made again. */
 const VERSION = 1;
 
+parentPort!.postMessage('loaded');
 const { file, repo, commit, full } = workerData as { file: string; repo: string; commit: string; full: boolean };
 const db = openGraph(file);
 const state = db.prepare('SELECT version FROM graph_state WHERE project = ?').get(repo) as { version: number } | undefined;
