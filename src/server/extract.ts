@@ -1,18 +1,18 @@
 import { execFileSync } from 'node:child_process';
 import { posix } from 'node:path';
 import { Project, ts } from 'ts-morph';
-import type { EdgeKind, GraphEdge, GraphNode, NodeKind } from '../shared/graph.ts';
+import type { EdgeKind, GraphEdge, GraphNode, NodeKind, Wire } from '../shared/graph.ts';
 
 /** What an earlier run stored about a file, to see what has to be read again. */
-export type Known = { hash: string; deps: string; global: boolean };
+export type Known = { hash: string; deps: string; global: boolean; wires: Wire[] };
 export type FileFacts = Known & { nodes: GraphNode[]; edges: GraphEdge[] };
 /** `changed` holds the files read again, `removed` those that are gone. Everything else is still right. */
 export type Extraction = { total: number; changed: Record<string, FileFacts>; removed: string[] };
 export type Progress = { done: number; total: number; file: string };
 type Input = { repo: string; commit: string; known: Record<string, Known> | null };
 
-const CODE = /\.[cm]?tsx?$/;
-const SKIP = /(^|\/)(node_modules|bower_components|generated|__generated__|\.[^/]+)\/|(^|\/)\.env|[.-](generated|gen)\.[cm]?tsx?$/i;
+const CODE = /\.[cm]?[jt]sx?$/;
+const SKIP = /(^|\/)(node_modules|bower_components|generated|__generated__|\.[^/]+)\/|(^|\/)\.env|[.-](generated|gen|min|bundle)\.[cm]?[jt]sx?$/i;
 // Inside `src`, a folder called `build` is source code.
 const OUTPUT = /^(?!(.*\/)?src\/)(.*\/)?(dist|build|out|coverage|vendor)\//;
 const GENERATED = /@generated|\bDO NOT EDIT\b|auto-?generated/i;
@@ -57,7 +57,7 @@ export function extract({ repo, commit, known }: Input, onProgress: (p: Progress
 
   const project = new Project({
     useInMemoryFileSystem: true,
-    compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, jsx: ts.JsxEmit.Preserve, strict: true, noEmit: true, allowImportingTsExtensions: true, experimentalDecorators: true, types: [] },
+    compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, jsx: ts.JsxEmit.Preserve, strict: true, noEmit: true, allowJs: true, allowImportingTsExtensions: true, experimentalDecorators: true, types: [] },
     resolutionHost: () => ({
       resolveModuleNames: (names, from) => names.map((name) => {
         const { path } = resolve(name, from.slice(1));
@@ -80,7 +80,7 @@ export function extract({ repo, commit, known }: Input, onProgress: (p: Progress
     for (const [, { path: to }] of deps) if (to) importers.set(to, [...importers.get(to) ?? [], path]);
     // What a file declares globally can be used without importing it.
     const global = !ts.isExternalModule(file.compilerNode) || /^\s*declare\s+(global|module)\b/m.test(texts.get(path)!);
-    now.set(path, { hash: tree.get(path)!, deps: JSON.stringify(deps), global });
+    now.set(path, { hash: tree.get(path)!, deps: JSON.stringify(deps), global, wires: [] });
   }
   const removed = Object.keys(known ?? {}).filter((p) => !indexed.has(p));
   const edited = new Set(code.filter((p) => known?.[p]?.hash !== now.get(p)!.hash));

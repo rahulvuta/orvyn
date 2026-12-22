@@ -313,7 +313,7 @@ test('a pack keeps to its budget, holds the scoped files and says why each piece
   const pack = await getContext(ctx, { task: 'Add shippingCost() using cartTotal in cart.ts', scope: ['src/checkout.ts', 'src/shipping.ts'] });
   const why = Object.fromEntries(pack.items.map((i) => [i.name, i.reason]));
   assert.deepEqual(pack.items.slice(0, 3).map((i) => i.name), ['src/checkout.ts', 'src/shipping.ts', 'src/cart.ts']);
-  assert.match(why['src/shipping.ts'], /not TypeScript in the landed code/);
+  assert.match(why['src/shipping.ts'], /not in the code graph/);
   assert.match(why.hugeShipping, /Matches "shipping/);
   assert.match(why.invoice, /Calls cartTotal/);
   assert.match(why.findProduct, /Called by cartTotal/);
@@ -353,8 +353,8 @@ test('without TypeScript the agent starts anyway and the reason is kept', async 
   assert.equal(s.graph.status().state, 'unsupported');
   const a = await s.agent('do it');
   assert.equal(a.sent[0], 'do it');
-  assert.deepEqual(a.given, { pack: null, problem: 'This repository has no TypeScript files to read.' });
-  assert.throws(() => s.graph.view({ open: [] }), /no TypeScript/);
+  assert.deepEqual(a.given, { pack: null, problem: 'This repository has no code the graph can read.' });
+  assert.throws(() => s.graph.view({ open: [] }), /no code the graph can read/);
 });
 
 test('opening another repository while one is being read ends on the right graph', async (t) => {

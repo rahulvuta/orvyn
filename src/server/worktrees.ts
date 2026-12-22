@@ -58,6 +58,18 @@ export async function diff(worktree: string, base: string) {
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
+/** What the worktree holds now, unsubmitted work included, as a commit on no branch. Git drops it by itself later. */
+export async function snapshot(worktree: string, base: string) {
+  const dir = await mkdtemp(join(tmpdir(), 'orvyn-index-'));
+  const env = { GIT_INDEX_FILE: join(dir, 'index') };
+  try {
+    await git(worktree, ['read-tree', base], env);
+    await git(worktree, ['add', '-A'], env);
+    const tree = (await git(worktree, ['write-tree'], env)).trim();
+    return (await git(worktree, [...await identity(worktree), 'commit-tree', '--no-gpg-sign', '-p', base, '-m', 'Unsubmitted work', tree])).trim();
+  } finally { await rm(dir, { recursive: true, force: true }); }
+}
+
 /** The files an agent changed since its base commit, as they are now. Removed ones are left out. */
 export async function changedFiles(worktree: string, base: string): Promise<{ path: string; text: string }[]> {
   const list = async (...args: string[]) => (await git(worktree, [...args, '-z'])).split('\0').filter(Boolean);

@@ -379,7 +379,7 @@ const Pick = ({ node: n, note, onPick }: { node: GraphNode; note?: string; onPic
 );
 
 const TITLES: Record<EdgeKind, [string, string]> = {
-  calls: ['Called by', 'Calls'], tests: ['Tested by', 'Tests'], uses: ['Used by', 'Uses'], 'uses-type': ['Used as a type by', 'Uses the types'],
+  calls: ['Called by', 'Calls'], tests: ['Tested by', 'Tests'], requests: ['Requested by', 'Requests'], listens: ['Heard by', 'Listens to'], uses: ['Used by', 'Uses'], 'uses-type': ['Used as a type by', 'Uses the types'],
   extends: ['Extended by', 'Extends'], implements: ['Implemented by', 'Implements'], imports: ['Imported by', 'Imports'],
 };
 

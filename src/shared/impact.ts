@@ -8,8 +8,23 @@ export type SymbolChange = {
   before: string; after: string;
 };
 
+/**
+ * `break`: it directly uses something removed or whose signature changed, so it may not work at all.
+ * `behavior`: it still fits, but what it relies on may act or mean something else.
+ */
+export type Risk = 'break' | 'behavior';
+
 /** Code that depends on something that changed. `steps` is 1 for a direct use. `edited` is code the same change already touches. */
-export type Affected = { id: string; name: string; kind: NodeKind; file: string; line: number; steps: number; via: string; edited: boolean };
+export type Affected = {
+  id: string; name: string; kind: NodeKind; file: string; line: number; steps: number; via: string; edited: boolean;
+  /** Missing in predictions stored by an earlier version. */
+  risk?: Risk;
+  /** Where it uses `via`, in its own file. */
+  usedAt?: number;
+};
+
+/** A type error that the change causes. `id` is the code it is in. */
+export type Break = { id: string; file: string; line: number; message: string };
 
 /** A prediction from the code graph. It can miss what the compiler cannot follow, so it never decides anything. */
 export type Impact = {
@@ -18,6 +33,8 @@ export type Impact = {
   changes: SymbolChange[];
   affected: Affected[];
   tests: Affected[];
+  /** What the compiler rejects with this change and accepted before. Missing when it was not checked. */
+  breaks?: Break[];
   /** Calls the compiler could not follow that have the name of something that changed. */
   uncertain: { text: string; file: string; line: number }[];
   /** What landed since this change was started and is used by its own code. */

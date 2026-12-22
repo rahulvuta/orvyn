@@ -19,7 +19,7 @@ export function openGraph(file: string) {
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = NORMAL;
     CREATE TABLE IF NOT EXISTS graph_state (project TEXT PRIMARY KEY, revision TEXT NOT NULL, version INTEGER NOT NULL, files INTEGER NOT NULL, unresolved INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS graph_files (project TEXT NOT NULL, path TEXT NOT NULL, hash TEXT NOT NULL, deps TEXT NOT NULL, global INTEGER NOT NULL, PRIMARY KEY (project, path));
+    CREATE TABLE IF NOT EXISTS graph_files (project TEXT NOT NULL, path TEXT NOT NULL, hash TEXT NOT NULL, deps TEXT NOT NULL, global INTEGER NOT NULL, wires TEXT NOT NULL DEFAULT '[]', PRIMARY KEY (project, path));
     CREATE TABLE IF NOT EXISTS graph_nodes (
       n INTEGER PRIMARY KEY, project TEXT NOT NULL, id TEXT NOT NULL, file TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL,
       line INTEGER NOT NULL, end_line INTEGER NOT NULL, signature TEXT NOT NULL, doc TEXT NOT NULL, exported INTEGER NOT NULL, UNIQUE (project, id)
@@ -32,6 +32,8 @@ export function openGraph(file: string) {
     CREATE INDEX IF NOT EXISTS graph_edges_to_file ON graph_edges(project, to_file);
     CREATE VIRTUAL TABLE IF NOT EXISTS graph_search USING fts5(name, path, signature, doc, tokenize = 'porter unicode61');
   `);
+  // Made by an earlier version of Orvyn.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('graph_files') WHERE name = 'wires'").get()) db.exec("ALTER TABLE graph_files ADD COLUMN wires TEXT NOT NULL DEFAULT '[]'");
   return db;
 }
 
@@ -90,7 +92,7 @@ export class Graph {
         if (full || revision !== commit) await this.index(repo, commit, full);
         if (this.closed || this.again) continue;
         const s = this.load(repo);
-        this.now = { ...s, state: s.files ? 'ready' : 'unsupported', detail: s.files ? '' : 'This repository has no TypeScript files to read.' };
+        this.now = { ...s, state: s.files ? 'ready' : 'unsupported', detail: s.files ? '' : 'This repository has no code the graph can read.' };
       } catch (e) {
         if (!this.closed) this.now = { ...this.load(repo), state: 'failed', detail: (e as Error).message };
       }

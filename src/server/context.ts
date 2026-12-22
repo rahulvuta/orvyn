@@ -52,7 +52,7 @@ export async function getContext({ graph, db }: Db, o: { task: string; scope?: s
   const found = graph.read((project, revision, all) => {
     const paths = (all('SELECT path FROM graph_files WHERE project = ?', project) as { path: string }[]).map((f) => f.path);
     // A file named in the task is in scope, by its path or by a name only one file has.
-    const named = (o.task.match(/[\w@$()[\]./-]+\.[cm]?tsx?\b/g) ?? []).flatMap((m) => {
+    const named = (o.task.match(/[\w@$()[\]./-]+\.[cm]?[jt]sx?\b/g) ?? []).flatMap((m) => {
       const hits = paths.filter((p) => p === m.replace(/^\.\//, '') || p.endsWith(`/${m}`));
       return hits.length === 1 ? hits : hits.filter((p) => p === m);
     });
@@ -83,7 +83,7 @@ export async function getContext({ graph, db }: Db, o: { task: string; scope?: s
   }));
 
   const candidates: Candidate[] = scoped.map(({ file, nodes }) => ({
-    kind: 'file', name: file, file, line: 1, endLine: nodes ? bodies.get(file)?.length ?? 1 : 1, must: true, reason: nodes ? 'In scope for this task' : 'In scope for this task, but not TypeScript in the landed code',
+    kind: 'file', name: file, file, line: 1, endLine: nodes ? bodies.get(file)?.length ?? 1 : 1, must: true, reason: nodes ? 'In scope for this task' : 'In scope for this task, but not in the code graph',
     forms: nodes ? [bodies.get(file)?.join('\n') ?? '', nodes.map((n) => `${n.line}: ${n.signature.split('\n')[0] || n.name}`).join('\n'), ''] : [''],
   }));
   for (const n of matches) {

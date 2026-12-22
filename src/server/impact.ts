@@ -78,7 +78,7 @@ function dependents(changes: SymbolChange[], codes: Facts[], edited: Set<string>
 export function predict(o: { repo: string; base: string; target: string; head: string }): Impact {
   // shortcut: reads the whole landed code again for each change, about 11 s for 2,400 files. Start from the stored graph if that is too slow.
   const landed: Facts = new Map(Object.entries(extract({ repo: o.repo, commit: o.target, known: null }).changed));
-  const known = Object.fromEntries([...landed].map(([p, f]): [string, Known] => [p, { hash: f.hash, deps: f.deps, global: f.global }]));
+  const known = Object.fromEntries([...landed].map(([p, f]): [string, Known] => [p, { hash: f.hash, deps: f.deps, global: f.global, wires: f.wires }]));
   const at = (commit: string): Code => {
     if (commit === o.target) return { commit, facts: landed };
     const { changed, removed } = extract({ repo: o.repo, commit, known });

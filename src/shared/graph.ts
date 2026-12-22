@@ -1,7 +1,11 @@
 export type NodeKind = 'file' | 'function' | 'class' | 'interface' | 'type' | 'constant' | 'test';
 
-/** `calls` includes `new` and JSX. `uses` reads a value or passes a function on. `tests` is what a test reaches directly. */
-export type EdgeKind = 'imports' | 'calls' | 'uses' | 'uses-type' | 'extends' | 'implements' | 'tests';
+/** `calls` includes `new` and JSX. `uses` reads a value or passes a function on. `tests` is what a test reaches directly.
+ * `requests` leads from code that calls a route to the code that answers it, `listens` from code that handles an event to the code that sends it. Both are matched by name, not by the compiler. */
+export type EdgeKind = 'imports' | 'calls' | 'uses' | 'uses-type' | 'extends' | 'implements' | 'tests' | 'requests' | 'listens';
+
+/** One end of a link that only a shared name makes. `name` is `GET /users/:id` for a route or a request, and the event's name for the others. */
+export type Wire = { role: 'route' | 'request' | 'emit' | 'listen'; name: string; /** The node it is in. */ from: string; line: number };
 
 export type GraphNode = {
   /** `path` for a file, `path#name` for what it declares. Methods are functions named `Class.method`. */
@@ -28,7 +32,7 @@ export type GraphEdge = {
 };
 
 export type GraphStatus = {
-  /** `none`: no repository. `unsupported`: no TypeScript in it. While `indexing`, an earlier revision may still be readable. */
+  /** `none`: no repository. `unsupported`: no code in it that the graph can read. While `indexing`, an earlier revision may still be readable. */
   state: 'none' | 'indexing' | 'ready' | 'unsupported' | 'failed';
   /** The commit the stored graph describes. Null until there is one. */
   revision: string | null;

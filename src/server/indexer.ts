@@ -5,14 +5,14 @@ import { openGraph, wordsOf } from './graph.ts';
 // Runs as a worker, so reading a large repository never holds up the service. The whole update is saved at once or not at all.
 
 /** Raise this when the same code would give a different graph, so stored graphs are made again. */
-const VERSION = 1;
+const VERSION = 2;
 
 parentPort!.postMessage('loaded');
 const { file, repo, commit, full } = workerData as { file: string; repo: string; commit: string; full: boolean };
 const db = openGraph(file);
 const state = db.prepare('SELECT version FROM graph_state WHERE project = ?').get(repo) as { version: number } | undefined;
-const known = full || state?.version !== VERSION ? null : Object.fromEntries((db.prepare('SELECT path, hash, deps, global FROM graph_files WHERE project = ?').all(repo) as { path: string; hash: string; deps: string; global: number }[])
-  .map((f): [string, Known] => [f.path, { hash: f.hash, deps: f.deps, global: !!f.global }]));
+const known = full || state?.version !== VERSION ? null : Object.fromEntries((db.prepare('SELECT path, hash, deps, global, wires FROM graph_files WHERE project = ?').all(repo) as { path: string; hash: string; deps: string; global: number; wires: string }[])
+  .map((f): [string, Known] => [f.path, { hash: f.hash, deps: f.deps, global: !!f.global, wires: JSON.parse(f.wires) }]));
 
 let last = 0;
 const { total, changed, removed } = extract({ repo, commit, known }, (p) => {
@@ -20,7 +20,7 @@ const { total, changed, removed } = extract({ repo, commit, known }, (p) => {
 });
 
 const forget = ['DELETE FROM graph_search WHERE rowid IN (SELECT n FROM graph_nodes WHERE project = ? AND file = ?)', 'DELETE FROM graph_nodes WHERE project = ? AND file = ?', 'DELETE FROM graph_edges WHERE project = ? AND file = ?', 'DELETE FROM graph_files WHERE project = ? AND path = ?'].map((s) => db.prepare(s));
-const addFile = db.prepare('INSERT INTO graph_files VALUES (?, ?, ?, ?, ?)');
+const addFile = db.prepare('INSERT INTO graph_files (project, path, hash, deps, global, wires) VALUES (?, ?, ?, ?, ?, ?)');
 const addNode = db.prepare('INSERT INTO graph_nodes (project, id, file, kind, name, line, end_line, signature, doc, exported) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
 const addWords = db.prepare('INSERT INTO graph_search (rowid, name, path, signature, doc) VALUES (?, ?, ?, ?, ?)');
 const addEdge = db.prepare('INSERT INTO graph_edges VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
@@ -29,7 +29,7 @@ db.exec('BEGIN IMMEDIATE');
 const stored = db.prepare('SELECT path FROM graph_files WHERE project = ?').all(repo) as { path: string }[];
 for (const path of known ? [...removed, ...Object.keys(changed)] : stored.map((f) => f.path)) for (const s of forget) s.run(repo, path);
 for (const [path, f] of Object.entries(changed)) {
-  addFile.run(repo, path, f.hash, f.deps, Number(f.global));
+  addFile.run(repo, path, f.hash, f.deps, Number(f.global), JSON.stringify(f.wires));
   for (const n of f.nodes) {
     const { lastInsertRowid } = addNode.run(repo, n.id, n.file, n.kind, n.name, n.line, n.endLine, n.signature, n.doc, Number(n.exported));
     addWords.run(lastInsertRowid, wordsOf(n.name), wordsOf(n.file), wordsOf(n.signature), n.doc);
