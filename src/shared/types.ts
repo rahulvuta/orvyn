@@ -68,6 +68,8 @@ export type Change = {
   /** What is happening to it now, and since when. */
   detail: string;
   at: number;
+  /** What it is predicted to affect, in a few words. Empty while unknown or if nothing is. */
+  impact: string;
 };
 
 export type Finding = { file: string; line: number; problem: string; /** The real line it points at. */ code: string };
@@ -91,6 +93,8 @@ export type Validation = {
   together: CheckResult | null;
   alone: CheckResult | null;
   before: CheckResult | null;
+  /** Landed code that likely explains a failure, from the code graph. */
+  cause?: string;
   /** When the evidence was sent to the agent. */
   sentAt: number | null;
 };
@@ -119,4 +123,5 @@ export type State = { project: Project | null; dirty: boolean; agents: Agent[]; 
 export type LiveMessage =
   | { kind: 'event'; event: LogEvent; agent: Agent; approval?: Approval; change?: Change }
   | { kind: 'plans'; plans: Plan[] }
+  | { kind: 'change'; change: Change }
   | { kind: 'delta'; agentId: string; text: string };

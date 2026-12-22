@@ -14,6 +14,7 @@ import { Engine } from '../src/server/engine.ts';
 import { Graph } from '../src/server/graph.ts';
 import { graphTools } from '../src/server/graph-tools.ts';
 import { createServer } from '../src/server/http.ts';
+import { Impacts } from '../src/server/impacts.ts';
 import { Queue } from '../src/server/queue.ts';
 import { createTeam } from '../src/server/team.ts';
 import { tempRepo } from '../spikes/shared.ts';
@@ -30,7 +31,7 @@ after(() => { for (const s of servers) { s.closeAllConnections(); s.close(); } }
 export const newShop = () => { const path = join(realpathSync(mkdtempSync(join(tmpdir(), 'orvyn-shop-'))), 'shop'); execFileSync(join(import.meta.dirname, '../demo/new-shop.sh'), [path]); return path; };
 
 /** The whole service with scripted providers. Tools are called over HTTP, as a real agent does. */
-export async function setup(o: { patience?: number; reviews?: boolean; check?: string; shop?: boolean } = {}) {
+export async function setup(o: { patience?: number; reviews?: boolean; check?: string; shop?: boolean; impact?: boolean } = {}) {
   const repo = o.shop ? newShop() : realpathSync(tempRepo({ 'a.ts': 'one\ntwo\nthree\n', 'gone.ts': 'old\n' }));
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'orvyn-home-')));
   const db = openDb(join(home, 'orvyn.db'));
@@ -48,10 +49,12 @@ export async function setup(o: { patience?: number; reviews?: boolean; check?: s
     const graph = new Graph({ engine, file: join(home, 'graph.db') });
     after(() => graph.close());
     giveContext({ engine, graph, db });
+    const impacts = o.impact ? new Impacts({ engine, db, queue }) : null;
+    after(() => impacts?.close());
     const team = createTeam({ engine, db, adapters, url, patience: o.patience, tools: graphTools({ graph, db }) });
-    return { engine, team, queue, graph };
+    return { engine, team, queue, graph, impacts };
   };
-  const { engine, team, queue } = start();
+  const { engine, team, queue, graph, impacts } = start();
   const server = createServer({ engine, adapters, key: 'k', port: () => port, web: join(home, 'none'), team, routes: team.routes });
   servers.push(server);
   await new Promise<void>((ok) => server.listen(port, '127.0.0.1', ok));
@@ -84,5 +87,5 @@ export async function setup(o: { patience?: number; reviews?: boolean; check?: s
   const write = (id: string, body: string, file = 'a.ts') => writeFileSync(join(engine.agent(id).worktree!, file), body);
   const change = async () => (await engine.state()).changes.at(-1)!;
   const reviewerOf = async () => { await until('a reviewer', () => engine.agents().some((a) => a.role === 'Reviewer')); const id = engine.agents().find((a) => a.role === 'Reviewer')!.id; await heard(id, 1); return id; };
-  return { repo, db, engine, team, queue, start, url, port: () => port, fakes, add, call, connect, token, write, finish, sent, heard, status, session, change, reviewerOf };
+  return { repo, db, engine, team, queue, graph, impacts, start, url, port: () => port, fakes, add, call, connect, token, write, finish, sent, heard, status, session, change, reviewerOf };
 }

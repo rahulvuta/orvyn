@@ -66,4 +66,4 @@ export type PackItem = {
 export type Pack = { revision: string; budget: number; tokens: number; items: PackItem[]; left: number; text: string };
 
 /** Null pack: the agent started without one, and `problem` says why. */
-export type AgentPack = { pack: Pack | null; problem: string };
+export type AgentPack = { pack: Pack | null; problem: string; /** Pieces that a landed change made out of date. */ stale?: { name: string; change: number }[] };

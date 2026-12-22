@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
-import { mkdir, rm, mkdtemp } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
@@ -41,6 +41,19 @@ export async function diff(worktree: string, base: string) {
     await git(worktree, ['add', '-A'], env);
     return await git(worktree, ['diff', '--cached', '--no-ext-diff', '--no-textconv', base], env);
   } finally { await rm(dir, { recursive: true, force: true }); }
+}
+
+/** The files an agent changed since its base commit, as they are now. Removed ones are left out. */
+export async function changedFiles(worktree: string, base: string): Promise<{ path: string; text: string }[]> {
+  const list = async (...args: string[]) => (await git(worktree, [...args, '-z'])).split('\0').filter(Boolean);
+  const paths = new Set([...await list('diff', '--name-only', '--diff-filter=d', base), ...await list('ls-files', '--others', '--exclude-standard')]);
+  return Promise.all([...paths].map(async (path) => ({ path, text: await readFile(join(worktree, path), 'utf8').catch(() => '') })));
+}
+
+/** True if the worktree holds more than what was handed in, brought up to date with the landed code. */
+export async function hasMore(worktree: string, submitted: string, landed: string) {
+  const tree = await git(worktree, ['merge-tree', '--write-tree', submitted, landed]).then((s) => s.trim(), () => null);
+  return !tree || await diff(worktree, tree) !== '';
 }
 
 const identity = async (cwd: string) =>

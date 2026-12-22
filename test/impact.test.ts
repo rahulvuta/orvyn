@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { isContract } from '../src/shared/impact.ts';
 import { predict } from '../src/server/impact.ts';
 import { git, tempRepo } from '../spikes/shared.ts';
-import { newShop } from './service.ts';
+import { contextRoutes } from '../src/server/context.ts';
+import { newShop, settle, setup as service, until } from './service.ts';
 
 type Files = Record<string, string | null>;
 const commit = (repo: string, files: Files) => {
@@ -101,4 +102,115 @@ test('the demo: the shipping change is shown to rely on the cartTotal that chang
   assert.match(second.relies.changes[0].after, /in whole cents/);
   assert.deepEqual(second.relies.affected.map((a) => a.name), ['shippingCost', 'a $20 cart pays for shipping', 'a $60 cart ships free']);
   assert.deepEqual(second.changes.map((c) => [c.name, c.change]), [['shippingCost', 'added']], 'what landed meanwhile is not its own change');
+});
+
+const NPM = 'env -u NODE_TEST_CONTEXT npm test';
+async function shop() {
+  const t = await service({ check: NPM, shop: true, impact: true });
+  const apply = (id: string, name: string) => git(t.engine.agent(id).worktree!, 'apply', join(import.meta.dirname, `../demo/patches/${name}.patch`));
+  const submit = async (id: string, summary: string) => { const r = await t.call(id, 'submit_change', { summary }); assert.ok(r.ok, r.text); return t.engine.lastChange(id)!.id; };
+  const reach = (id: number, state: string) => until(`#${id} ${state}, it is ${t.engine.change(id).state}`, () => t.engine.change(id).state === state);
+  const of = async (id: number) => await t.impacts!.routes('GET', ['changes', String(id), 'impact'], {}) as any;
+  /** Nothing waits for the prediction, so a quick check can finish first. */
+  const predicted = async (id: number) => { await until('the prediction', async () => (await of(id)).impact); return (await of(id)).impact; };
+  return { ...t, apply, submit, reach, of, predicted };
+}
+
+test('an agent in the middle of its work hears once what changed under it, with the new code in place', async () => {
+  const t = await shop();
+  const [a, b, c] = [await t.add('claude'), await t.add('codex'), await t.add('codex')];
+  t.apply(a, 'cents'); t.apply(b, 'shipping');
+  t.write(c, 'export const hello = 1;\n', 'src/hello.ts');
+  const cents = await t.submit(a, 'Use whole cents');
+  t.finish(a);
+  await t.reach(cents, 'awaiting');
+  await t.queue.land(cents);
+  await until('the alert', async () => (await t.of(cents)).alerts.length);
+  await settle();
+  assert.deepEqual((await t.of(cents)).alerts.map((x: any) => x.agentId), [b], 'nobody else is bothered');
+  assert.equal(t.sent(b).length, 1, 'never during its turn');
+  t.finish(b);
+  await t.heard(b, 2);
+  assert.match(t.sent(b)[1], /#1 by Claude 1 has landed[\s\S]*Before:\n\/\/ The price of everything in the cart\.\n[\s\S]*Now:\n\/\/ The price of everything in the cart, in whole cents[\s\S]*your unlanded src\/shipping\.ts names cartTotal/);
+  assert.match(readFileSync(join(t.engine.agent(b).worktree!, 'src/cart.ts'), 'utf8'), /whole cents/);
+
+  // The same change cannot alert again, and it can fix its work before the merge line ever sees it.
+  await (t.impacts as any).landed(t.engine.change(cents));
+  assert.equal((await t.of(cents)).alerts.length, 1);
+  const file = join(t.engine.agent(b).worktree!, 'src/shipping.ts');
+  writeFileSync(file, readFileSync(file, 'utf8').replace('>= 50', '>= 5000'));
+  const shipping = await t.submit(b, 'Free shipping from $50');
+  await t.reach(shipping, 'awaiting');
+  assert.deepEqual((await t.predicted(shipping)).relies.changes, [], 'it was written on top of the new code');
+});
+
+test('a blocked change carries the likely cause, and an idle agent gets one turn for alert and evidence', async () => {
+  const t = await shop();
+  const [a, b] = [await t.add('claude'), await t.add('codex')];
+  t.apply(a, 'cents'); t.apply(b, 'shipping');
+  const cents = await t.submit(a, 'Use whole cents');
+  const shipping = await t.submit(b, 'Free shipping from $50');
+  t.finish(a); t.finish(b);
+  await t.reach(cents, 'awaiting');
+  await t.queue.land(cents);
+  await t.reach(shipping, 'blocked');
+  await t.heard(b, 2);
+  await settle();
+  assert.equal(t.sent(b).length, 2);
+  assert.match(t.sent(b)[1], /Code you may rely on changed[\s\S]*is blocked and did not land[\s\S]*a \$20 cart pays for shipping[\s\S]*likely cause[\s\S]*in whole cents[\s\S]*relies on it here: shippingCost \(src\/shipping\.ts:4\)/);
+  assert.equal(t.engine.change(shipping).impact, 'relies on changed cartTotal');
+  const { impact } = await t.of(shipping);
+  assert.deepEqual(impact.relies.affected.filter((x: any) => x.kind === 'test').map((x: any) => x.name), ['a $20 cart pays for shipping', 'a $60 cart ships free']);
+  await until('the graph', () => t.graph.status().revision === git(t.repo, 'rev-parse', 'orvyn/integration').trim());
+});
+
+test('a change inside a function alerts nobody, but marks the context that showed it as out of date', async () => {
+  const t = await shop();
+  const [a, b] = [await t.add('claude'), await t.engine.createAgent({ provider: 'codex', model: 'm', task: 'Explain cartTotal in src/cart.ts' })];
+  await t.heard(b, 1);
+  const dir = t.engine.agent(a).worktree!, cart = join(dir, 'src/cart.ts');
+  writeFileSync(cart, readFileSync(cart, 'utf8').replace(', 0);', ', 0 + 0);'));
+  const id = await t.submit(a, 'Same result');
+  t.finish(a);
+  await t.reach(id, 'awaiting');
+  assert.deepEqual((await t.predicted(id)).changes.map((c: any) => [c.name, c.change]), [['cartTotal', 'body']]);
+  assert.equal(t.engine.change(id).impact, 'affects 2');
+  await t.queue.land(id);
+  const given = async () => await contextRoutes(t.db)('GET', ['context', b], {}) as any;
+  await until('stale', async () => (await given()).stale);
+  assert.deepEqual((await given()).stale, [{ name: 'cartTotal', change: id }]);
+  await settle();
+  assert.deepEqual((await t.of(id)).alerts, []);
+});
+
+test('an alert that needs no change does not make handed-in work look unfinished', async () => {
+  const t = await shop();
+  const [a, b] = [await t.add('claude'), await t.add('codex')];
+  const cart = join(t.engine.agent(a).worktree!, 'src/cart.ts');
+  writeFileSync(cart, readFileSync(cart, 'utf8').replace('everything in the cart', 'all lines in the cart'));
+  t.write(b, "import { cartTotal } from './cart.ts';\nexport const empty = () => cartTotal([]);\n", 'src/empty.ts');
+  const first = await t.submit(a, 'Clearer words');
+  t.finish(a);
+  await t.reach(first, 'awaiting');
+  const second = await t.submit(b, 'Add empty');
+  await t.queue.land(first);
+  await t.reach(second, 'awaiting');
+  await until('the alert', async () => (await t.of(first)).alerts.length);
+  t.finish(b);
+  await t.heard(b, 2);
+  t.finish(b);
+  await t.status(b, 'completed');
+  await settle();
+  assert.equal(t.sent(b).length, 2, 'no reminder');
+  assert.equal(t.engine.lastChange(b)!.id, second);
+});
+
+test('without TypeScript a change is tested and lands as before', async () => {
+  const t = await service({ check: 'true', impact: true });
+  const a = await t.add('claude');
+  t.write(a, 'hello\n', 'notes.txt');
+  assert.ok((await t.call(a, 'submit_change', { summary: 'Notes' })).ok);
+  await until('ready', async () => (await t.change()).state === 'awaiting');
+  await t.queue.land((await t.change()).id);
+  assert.equal((await t.change()).impact, '');
 });

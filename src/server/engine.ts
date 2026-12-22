@@ -31,7 +31,7 @@ const toAgent = (r: Row): Agent => ({
   usage: r.input === null ? null : { input: r.input, cached: r.cached, output: r.output },
 });
 const toApproval = (r: Row): Approval => ({ id: r.id, agentId: r.agent, kind: r.kind, action: r.action, cwd: r.cwd, reason: r.reason, state: r.state });
-const toChange = (r: Row): Change => ({ id: r.id, agentId: r.agent, summary: r.summary, base: r.base, head: r.head, state: r.state, review: r.review, detail: r.detail, at: r.at });
+const toChange = (r: Row): Omit<Change, 'impact'> => ({ id: r.id, agentId: r.agent, summary: r.summary, base: r.base, head: r.head, state: r.state, review: r.review, detail: r.detail, at: r.at });
 const toEvent = (r: Row): LogEvent => ({ id: r.id, agentId: r.agent, type: r.type, at: r.at, data: JSON.parse(r.data) });
 
 /** Owns agents. Nothing changes status except `move`, which also writes the event the screen is drawn from. */
@@ -39,6 +39,8 @@ export class Engine {
   /** Called when the project or its commands change. */
   onProject = () => {};
   plans: () => Plan[] = () => [];
+  /** What a change is predicted to affect, in a few words. */
+  impact: (change: number) => string = () => '';
   /** What an agent's role adds when its session opens. */
   equip: (a: Agent) => Pick<OpenOptions, 'instructions' | 'mcp'> = () => ({ instructions: '' });
   /** Put in front of the messages of a turn. Empty when there is nothing new to say. */
@@ -85,7 +87,7 @@ export class Engine {
     const approvals = this.db.prepare("SELECT p.* FROM approvals p JOIN agents a ON a.id = p.agent WHERE a.project = ? AND p.state = 'pending' ORDER BY p.rowid").all(project?.path ?? '') as Row[];
     const changes = this.db.prepare("SELECT c.* FROM changes c JOIN agents a ON a.id = c.agent WHERE a.project = ? AND c.state <> 'replaced' ORDER BY c.id").all(project?.path ?? '') as Row[];
     const last = this.db.prepare('SELECT max(id) AS id FROM events').get() as Row;
-    return { project, dirty, agents: this.agents(), approvals: approvals.map(toApproval), changes: changes.map(toChange), links: links.map((l) => ({ ...l }) as Link), plans: this.plans(), target: await this.target(), lastEvent: last.id ?? 0 };
+    return { project, dirty, agents: this.agents(), approvals: approvals.map(toApproval), changes: changes.map((c) => this.whole(c)), links: links.map((l) => ({ ...l }) as Link), plans: this.plans(), target: await this.target(), lastEvent: last.id ?? 0 };
   }
 
   private async target() {
@@ -107,7 +109,7 @@ export class Engine {
 
   lastChange(agentId: string): Change | undefined {
     const r = this.db.prepare("SELECT * FROM changes WHERE agent = ? AND state <> 'replaced' ORDER BY id DESC LIMIT 1").get(agentId) as Row | undefined;
-    return r && toChange(r);
+    return r && this.whole(r);
   }
 
   history(agentId: string) {
@@ -265,10 +267,12 @@ export class Engine {
     return this.change(id);
   }
 
+  private whole(r: Row): Change { return { ...toChange(r), impact: this.impact(r.id) }; }
+
   change(id: number): Change {
     const r = this.db.prepare('SELECT * FROM changes WHERE id = ?').get(id) as Row | undefined;
     if (!r) throw new UserError('That change does not exist.');
-    return toChange(r);
+    return this.whole(r);
   }
 
   /** The one place a change moves on. The queue passes `state`, review passes `review`. */

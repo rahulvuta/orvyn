@@ -1,0 +1,170 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
+import { Worker } from 'node:worker_threads';
+import type { AgentPack } from '../shared/graph.ts';
+import { isContract, type Alert, type Impact, type SymbolChange } from '../shared/impact.ts';
+import type { Agent, Change } from '../shared/types.ts';
+import { asData } from './data.ts';
+import type { Engine } from './engine.ts';
+import type { Route } from './http.ts';
+import type { Queue } from './queue.ts';
+import { changedFiles, target } from './worktrees.ts';
+
+/** How long evidence waits for the prediction before it goes out without it. */
+const WAIT_MS = 20_000;
+
+const last = (name: string) => name.split('.').at(-1)!;
+const names = (words: string, name: string) => new RegExp(`(?<![\\w$])${name.replace(/[^\w]/g, '\\$&')}(?![\\w$])`).test(words);
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+const describe = (c: SymbolChange) => c.change === 'removed' ? `${c.name} in ${c.file} was removed. It was:\n${c.before}`
+  : c.change === 'body' ? `${c.name} at ${c.file}:${c.line} works differently inside. Its signature and description are the same.`
+  : `${c.name} at ${c.file}:${c.line} changed.\nBefore:\n${c.before}\nNow:\n${c.after}`;
+
+/** Predicts what each change affects, and tells agents when code they rely on has landed differently. It never decides what lands. */
+export class Impacts {
+  private engine: Engine;
+  private db: DatabaseSync;
+  private line: Promise<unknown> = Promise.resolve();
+  private worker: Worker | null = null;
+  private closed = false;
+
+  constructor(o: { engine: Engine; db: DatabaseSync; queue: Queue }) {
+    this.engine = o.engine; this.db = o.db;
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS impacts (change INTEGER PRIMARY KEY REFERENCES changes(id), data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS alerts (change INTEGER NOT NULL REFERENCES changes(id), agent TEXT NOT NULL REFERENCES agents(id), reason TEXT NOT NULL, PRIMARY KEY (change, agent));
+    `);
+    o.engine.impact = (id) => this.label(id);
+    o.queue.cause = (id) => this.cause(id);
+    o.engine.subscribe((m) => {
+      if (m.kind !== 'event' || m.event.type !== 'change' || !m.change) return;
+      const { change } = m, { state } = m.event.data;
+      if (state === 'submitted' || state === 'validating') void this.next(() => this.work(change));
+      if (state === 'landed') void this.next(() => this.landed(change));
+    });
+  }
+
+  /** One at a time and in order, so a change that lands has been worked out by then. */
+  private next(job: () => Promise<void>) {
+    this.line = this.line.then(() => (this.closed ? undefined : job())).catch((e) => { if (!this.closed) console.error(e); });
+    return this.line;
+  }
+
+  private get(id: number): Impact | null {
+    const r = this.db.prepare('SELECT data FROM impacts WHERE change = ?').get(id) as { data: string } | undefined;
+    return r ? JSON.parse(r.data) : null;
+  }
+
+  private async work(change: Change) {
+    const repo = this.engine.project()?.path;
+    if (!repo) return;
+    const { commit } = await target(repo);
+    if (this.get(change.id)?.target === commit || !['submitted', 'validating'].includes(this.engine.change(change.id).state)) return;
+    const found = await this.predict({ repo, base: change.base, target: commit, head: change.head })
+      .catch((e): Impact => ({ target: commit, changes: [], affected: [], tests: [], uncertain: [], relies: { changes: [], affected: [] }, problem: (e as Error).message }));
+    if (this.closed) return;
+    this.db.prepare('INSERT INTO impacts VALUES (?, ?) ON CONFLICT(change) DO UPDATE SET data = excluded.data').run(change.id, JSON.stringify(found));
+    this.engine.announce({ kind: 'change', change: this.engine.change(change.id) });
+  }
+
+  private predict(o: { repo: string; base: string; target: string; head: string }) {
+    return new Promise<Impact>((ok, fail) => {
+      const worker = new Worker(new URL('./predictor.ts', import.meta.url), { workerData: o });
+      this.worker = worker;
+      worker.on('message', ok);
+      worker.on('error', fail);
+      worker.on('exit', () => fail(new Error('Working out the impact was stopped.')));
+    }).finally(() => { this.worker = null; });
+  }
+
+  /** A few words for the merge line. */
+  private label(id: number) {
+    const i = this.get(id);
+    if (!i || i.problem) return '';
+    const open = i.affected.filter((a) => !a.edited);
+    return [i.relies.changes.length && `relies on changed ${i.relies.changes.slice(0, 2).map((c) => c.name).join(', ')}`, open.length && `affects ${open.length}`].filter(Boolean).join(', ');
+  }
+
+  /** What landed code a failing change relies on, for its agent. Empty if the graph does not know. */
+  private async cause(id: number) {
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([this.line, new Promise((ok) => { timer = setTimeout(ok, WAIT_MS); })]);
+    clearTimeout(timer);
+    const relies = this.get(id)?.relies;
+    if (!relies?.changes.length) return '';
+    const users = relies.affected.map((a) => `${a.name} (${a.file}:${a.line})`).slice(0, 10).join(', ');
+    return `The code graph shows a likely cause. Since you started, this landed:\n\n${asData('What changed', relies.changes.slice(0, 8).map(describe).join('\n\n'))}\n\nYour change relies on it here: ${users}.`;
+  }
+
+  // --- after landing ---
+
+  private async landed(change: Change) {
+    const impact = this.get(change.id), project = this.engine.project();
+    if (!impact || !project) return;
+    const altered = impact.changes.filter((c) => c.change !== 'added');
+    if (!altered.length) return;
+    const { commit } = await target(project.path);
+    for (const agent of this.engine.agents()) {
+      if (agent.id === change.agentId || agent.status === 'canceled') continue;
+      const old = this.outdate(agent.id, change.id, altered);
+      await this.alert(agent, change, altered.filter(isContract), old, commit, impact);
+    }
+  }
+
+  /** Marks what an agent was given at its start and is no longer true. */
+  private outdate(agentId: string, change: number, altered: SymbolChange[]): string[] {
+    const r = this.db.prepare("SELECT data FROM context_packs WHERE agent = ?").get(agentId) as { data: string } | undefined;
+    const given = r && JSON.parse(r.data) as AgentPack;
+    if (!given?.pack) return [];
+    const hit = given.pack.items.flatMap((i) => altered.filter((c) => i.file === c.file && (i.name === c.name || i.kind === 'file')).map((c) => c.id));
+    const old = [...new Set(hit)];
+    if (old.length) {
+      given.stale = [...given.stale ?? [], ...old.map((id) => ({ name: altered.find((c) => c.id === id)!.name, change }))];
+      this.db.prepare('UPDATE context_packs SET data = ? WHERE agent = ?').run(JSON.stringify(given), agentId);
+    }
+    return old;
+  }
+
+  /** Tells an agent once per change, and only about what it can see to rely on. */
+  private async alert(agent: Agent, change: Change, contract: SymbolChange[], old: string[], commit: string, impact: Impact) {
+    if (!contract.length || !this.active(agent)) return;
+    const own = agent.access === 'write' && agent.worktree && existsSync(agent.worktree) ? await changedFiles(agent.worktree, agent.base) : [];
+    // shortcut: finds names as text, since unlanded work is not in the graph. A common name can match by chance; read the worktree with the compiler if that annoys.
+    const uses = contract.flatMap((c) => { const f = own.find((o) => names(o.text, last(c.name))); return f ? [{ c, why: `your unlanded ${f.path} names ${c.name}` }] : []; });
+    const touches = contract.flatMap((c) => {
+      const a = impact.affected.find((x) => x.via === c.name && x.steps === 1 && !x.edited && (own.some((o) => o.path === x.file) || names(agent.task, x.file)));
+      return a && !uses.some((u) => u.c === c) ? [{ c, why: `${a.name} in ${a.file}, which you work on, uses ${c.name}` }] : [];
+    });
+    const given = contract.filter((c) => old.includes(c.id) && ![...uses, ...touches].some((u) => u.c === c)).map((c) => ({ c, why: `${c.name} was in the code you were given at the start` }));
+    const all = [...uses, ...touches, ...given];
+    if (!all.length) return;
+    const reason = all.map((a) => a.why).join('; ');
+    if (!this.db.prepare('INSERT OR IGNORE INTO alerts VALUES (?, ?, ?)').run(change.id, agent.id, reason).changes) return;
+    const writes = agent.access === 'write';
+    // An idle agent's handed-in work is tested with the landed code anyway, so only one in the middle of its work gets a turn for this.
+    const wake = writes && uses.length + touches.length > 0 && this.engine.working(agent.id);
+    this.engine.tell(agent.id, [
+      `Code you may rely on changed: #${change.id} by ${this.engine.agent(change.agentId).name} has landed.`,
+      asData('What changed', all.slice(0, 8).map((a) => describe(a.c)).join('\n\n')),
+      `You are told because ${reason}.`,
+      writes ? 'The landed code is now merged into your worktree. If Git could not merge a file, it holds conflict markers: resolve them first. Check whether your work still fits. If you change something, hand it in with submit_change. If nothing needs to change, go on with your task.' : 'query_graph shows the new code.',
+    ].join('\n\n'), writes ? commit : undefined, wake);
+    this.engine.announce({ kind: 'change', change: this.engine.change(change.id) });
+  }
+
+  /** It is working, or it has something that has not landed. */
+  private active(a: Agent) {
+    if (a.status !== 'completed') return true;
+    const c = this.engine.lastChange(a.id);
+    return !!c && ['submitted', 'validating', 'awaiting', 'blocked'].includes(c.state);
+  }
+
+  routes: Route = async (method, [area, id, action]) => {
+    if (area !== 'changes' || !/^\d+$/.test(id ?? '') || method !== 'GET' || action !== 'impact') return;
+    return { impact: this.get(Number(id)), alerts: this.db.prepare('SELECT agent AS agentId, reason FROM alerts WHERE change = ? ORDER BY rowid').all(Number(id)) as Alert[] };
+  };
+
+  close() { this.closed = true; void this.worker?.terminate(); }
+}

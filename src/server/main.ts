@@ -12,6 +12,7 @@ import { Engine } from './engine.ts';
 import { Graph } from './graph.ts';
 import { graphTools } from './graph-tools.ts';
 import { createServer } from './http.ts';
+import { Impacts } from './impacts.ts';
 import { Queue } from './queue.ts';
 import { createTeam } from './team.ts';
 
@@ -33,10 +34,11 @@ const engine = new Engine({ db, home, adapters });
 const queue = new Queue({ engine, db, home });
 const graph = new Graph({ engine, file: join(home, 'graph.db') });
 giveContext({ engine, graph, db });
+const impacts = new Impacts({ engine, db, queue });
 const team = createTeam({ engine, db, adapters, url: `http://127.0.0.1:${port}/mcp`, tools: graphTools({ graph, db }) });
-const server = createServer({ engine, adapters, key, port: () => port, web: join(import.meta.dirname, '../../dist/web'), routes: [queue.routes, graph.routes, contextRoutes(db), ...team.routes], team });
+const server = createServer({ engine, adapters, key, port: () => port, web: join(import.meta.dirname, '../../dist/web'), routes: [queue.routes, impacts.routes, graph.routes, contextRoutes(db), ...team.routes], team });
 
-const quit = async () => { engine.close(); graph.close(); await queue.close(); lock.close(); process.exit(0); };
+const quit = async () => { engine.close(); graph.close(); impacts.close(); await queue.close(); lock.close(); process.exit(0); };
 process.on('SIGINT', quit);
 process.on('SIGTERM', quit);
 

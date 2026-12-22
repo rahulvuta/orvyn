@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Agent } from '../shared/types.ts';
 import type { Engine } from './engine.ts';
 import { tool, type Tool } from './mcp.ts';
-import { diff } from './worktrees.ts';
+import { hasMore } from './worktrees.ts';
 
 /** Handing in work, and what happens to an agent that stops without doing so. */
 export class Duties {
@@ -68,6 +68,6 @@ export class Duties {
     if (!last && delegated) return await this.engine.changes(a.id) !== '';
     if (last && tasked && ['landed', 'canceled'].includes(last.state)) return true; // that was an earlier task
     if (!last || last.state === 'blocked' || (last.state === 'submitted' && last.review === 'changes_requested')) return true;
-    return !!a.worktree && await diff(a.worktree, last.head) !== '';
+    return !!a.worktree && await hasMore(a.worktree, last.head, a.base);
   }
 }
