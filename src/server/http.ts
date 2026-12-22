@@ -1,0 +1,127 @@
+import { timingSafeEqual } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import http, { type IncomingMessage, type ServerResponse } from 'node:http';
+import { extname, join } from 'node:path';
+import type { LiveMessage, Provider, ProviderInfo } from '../shared/types.ts';
+import type { Adapter } from './adapters/adapter.ts';
+import { UserError, type Engine } from './engine.ts';
+
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+
+const same = (a: string, b: string) => { const [x, y] = [Buffer.from(a), Buffer.from(b)]; return x.length === y.length && timingSafeEqual(x, y); };
+
+async function readJson(req: IncomingMessage): Promise<Record<string, any>> {
+  let body = '';
+  for await (const chunk of req.setEncoding('utf8')) {
+    body += chunk;
+    if (body.length > 200_000) throw new UserError('That is too long.');
+  }
+  let value: unknown;
+  try { value = JSON.parse(body); } catch { throw new UserError('Expected JSON.'); }
+  if (typeof value !== 'object' || value === null) throw new UserError('Expected JSON.');
+  return value;
+}
+
+const text = (v: unknown, name: string) => { if (typeof v !== 'string') throw new UserError(`${name} must be text.`); return v; };
+const number = (v: unknown, name: string) => { if (typeof v !== 'number' || !Number.isFinite(v)) throw new UserError(`${name} must be a number.`); return v; };
+
+/**
+ * Only this machine's browser, holding this launch's key, may talk to the service.
+ * The key arrives once in the opening link and is kept in a cookie scripts cannot read.
+ */
+export function createServer(o: { engine: Engine; adapters: Record<Provider, Adapter>; key: string; port: () => number; web: string }) {
+  const { engine } = o;
+  const files = new Map<string, Buffer>();
+  if (existsSync(o.web)) for (const f of readdirSync(o.web, { recursive: true, withFileTypes: true })) {
+    if (f.isFile()) { const p = join(f.parentPath, f.name); files.set(p.slice(o.web.length), readFileSync(p)); }
+  }
+
+  const checks = new Map<Provider, Promise<ProviderInfo>>();
+  const provider = async (p: Provider) => {
+    const check = checks.get(p) ?? o.adapters[p].check();
+    checks.set(p, check);
+    const info = await check;
+    if (info.problem && checks.get(p) === check) checks.delete(p); // so fixing it and trying again works
+    return info;
+  };
+
+  const cookie = () => `orvyn_${o.port()}`;
+  const hasKey = (req: IncomingMessage) => (req.headers.cookie ?? '').split('; ').some((c) => { const [k, v = ''] = c.split('='); return k === cookie() && same(v, o.key); });
+
+  function stream(req: IncomingMessage, res: ServerResponse, url: URL) {
+    const after = Number(req.headers['last-event-id'] ?? url.searchParams.get('after') ?? 0);
+    if (!Number.isSafeInteger(after) || after < 0) throw new UserError('Bad event id.');
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
+    const send = (m: LiveMessage) => { res.write(`${m.kind === 'event' ? `id: ${m.event.id}\n` : ''}data: ${JSON.stringify(m)}\n\n`); };
+    res.write(': connected\n\n');
+    for (const m of engine.since(after)) send(m);
+    const stop = engine.subscribe(send);
+    const beat = setInterval(() => res.write(': \n\n'), 20_000);
+    res.on('close', () => { stop(); clearInterval(beat); });
+  }
+
+  async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise<unknown> {
+    const [, , area, id, action] = url.pathname.split('/');
+    if (req.method === 'GET') {
+      if (area === 'state') return engine.state();
+      if (area === 'events') return stream(req, res, url);
+      if (area === 'providers') return Promise.all([provider('claude'), provider('codex')]);
+      if (area === 'agents' && action === 'history') return engine.history(id);
+      if (area === 'agents' && action === 'diff') return { diff: await engine.changes(id) };
+    }
+    if (req.method === 'POST') {
+      const b = await readJson(req);
+      if (area === 'project') { await engine.openProject(text(b.path, 'Path'), text(b.setupCommand, 'Setup command')); return engine.state(); }
+      if (area === 'agents' && !id) {
+        if (b.provider !== 'claude' && b.provider !== 'codex') throw new UserError('Choose Claude or Codex.');
+        const info = await provider(b.provider);
+        if (info.problem) throw new UserError(info.problem);
+        if (!info.models.some((m) => m.id === b.model)) throw new UserError('Choose a model from the list.');
+        return { id: await engine.createAgent({ provider: b.provider, model: b.model, task: text(b.task, 'Task') }) };
+      }
+      if (area === 'agents' && action === 'message') return engine.message(id, text(b.text, 'Message')), {};
+      if (area === 'agents' && action === 'interrupt') return await engine.interrupt(id), {};
+      if (area === 'agents' && action === 'stop') return engine.stop(id), {};
+      if (area === 'agents' && action === 'position') return engine.place(id, number(b.x, 'x'), number(b.y, 'y')), {};
+      if (area === 'approvals' && id && !action) {
+        if (typeof b.allow !== 'boolean') throw new UserError('Choose allow or decline.');
+        return engine.decide(id, { allow: b.allow }), {};
+      }
+    }
+    return null;
+  }
+
+  return http.createServer(async (req, res) => {
+    const json = (status: number, body: unknown) => { if (!res.headersSent) res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); };
+    try {
+      const host = `127.0.0.1:${o.port()}`;
+      const { origin } = req.headers;
+      if (req.headers.host !== host) return json(403, { error: 'Open Orvyn at the address it printed.' });
+      if (origin ? origin !== `http://${host}` : req.method !== 'GET') return json(403, { error: 'Requests from other sites are refused.' });
+      res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Referrer-Policy', 'no-referrer');
+      const url = new URL(req.url ?? '/', `http://${host}`);
+      const key = url.searchParams.get('key');
+      if (url.pathname === '/' && key !== null && same(key, o.key)) {
+        res.writeHead(303, { Location: '/', 'Set-Cookie': `${cookie()}=${o.key}; HttpOnly; SameSite=Strict; Path=/` });
+        return void res.end();
+      }
+      if (!hasKey(req)) return json(401, { error: 'Orvyn was restarted. Open the new link it printed in the terminal.' });
+      if (url.pathname.startsWith('/api/')) {
+        const result = await api(req, res, url);
+        if (result === undefined) return; // the live stream stays open
+        return result === null ? json(404, { error: 'Not found.' }) : json(200, result);
+      }
+      const name = url.pathname === '/' ? '/index.html' : url.pathname;
+      const file = req.method === 'GET' ? files.get(name) : undefined;
+      if (!file) return json(404, { error: 'Not found.' });
+      res.writeHead(200, { 'Content-Type': TYPES[extname(name)] ?? 'application/octet-stream' });
+      res.end(file);
+    } catch (e) {
+      if (e instanceof UserError) return json(400, { error: e.message });
+      console.error(e);
+      json(500, { error: `Something broke inside Orvyn: ${(e as Error).message}` });
+    }
+  });
+}

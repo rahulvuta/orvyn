@@ -1,0 +1,41 @@
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { claude } from './adapters/claude.ts';
+import { codex } from './adapters/codex.ts';
+import { openDb } from './db.ts';
+import { Engine } from './engine.ts';
+import { createServer } from './http.ts';
+
+const home = process.env.ORVYN_HOME ?? join(homedir(), '.orvyn');
+const port = Number(process.env.ORVYN_PORT ?? 4317);
+const key = randomBytes(32).toString('hex');
+const adapters = { claude, codex };
+
+mkdirSync(home, { recursive: true, mode: 0o700 });
+// Two Orvyns on the same data would disconnect each other's agents. The system drops this lock however the process ends.
+const lock = new DatabaseSync(join(home, 'lock'));
+try { lock.exec('BEGIN EXCLUSIVE'); } catch {
+  console.error('Orvyn is already running. Use its window, or stop it first.');
+  process.exit(1);
+}
+
+const engine = new Engine({ db: openDb(join(home, 'orvyn.db')), home, adapters });
+const server = createServer({ engine, adapters, key, port: () => port, web: join(import.meta.dirname, '../../dist/web') });
+
+const quit = () => { engine.close(); lock.close(); process.exit(0); };
+process.on('SIGINT', quit);
+process.on('SIGTERM', quit);
+
+server.on('error', (e: NodeJS.ErrnoException) => {
+  console.error(e.code === 'EADDRINUSE' ? `Port ${port} is taken. Set ORVYN_PORT to another number.` : e.message);
+  process.exit(1);
+});
+server.listen(port, '127.0.0.1', () => {
+  const link = `http://127.0.0.1:${port}/?key=${key}`;
+  console.log(`Orvyn is running. Open:\n${link}`);
+  if (!process.env.ORVYN_NO_OPEN) spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [link], { stdio: 'ignore' }).on('error', () => {});
+});

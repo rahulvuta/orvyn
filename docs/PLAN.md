@@ -95,7 +95,7 @@ Findings that shape the code:
 - Claude agents run with `settingSources: []` and `strictMcpConfig: true`. The live check fails if the session lists any server but `orvyn`.
 - Claude reports a user interrupt as `error_during_execution`, the same result as a real failure. The adapter must remember that it sent the interrupt, or it will show a stopped agent as a crashed one.
 - A tool named in Claude's `allowedTools` skips `canUseTool`. Only Orvyn's own tools go there; anything needing a person's approval must not.
-- App-server is labelled experimental, so we pin the CLI version and commit the generated types.
+- App-server is labelled experimental. Its generated types are 751 files, so we don't commit them; the adapter notes the version its shapes came from (0.164) and the live test catches changes.
 - The Codex TypeScript SDK doesn't document approvals, so we use app-server directly.
 
 ### Claude sign-in: needs a decision
@@ -304,7 +304,7 @@ Keyboard: arrows move between nodes, Enter opens, Escape returns to the canvas, 
 | An agent impersonates another | Random token per agent, stored hashed, cancelled when the agent stops |
 | A child exceeds its parent | A child's access is the overlap of its role and its parent's; checked in code |
 | Prompt injection from code, messages or tool output | Such text is passed as labelled data. It can't change roles, permissions, approvals or the queue, because those live in code |
-| Writes outside the worktree | Codex `workspace-write` sandbox. For Claude, resolve the real path and refuse anything outside; shell commands go to the inbox unless on the project's allowed list |
+| Writes outside the worktree | File edits: resolve the real path and refuse anything outside, for both providers. Shell commands go to the inbox. **A command you allow runs with your full access, for both providers [ran]**; Codex's sandbox does not hold it. The request says so |
 | Runaway spending | Limits: 4 agents running, depth 2, 2 review rounds, turn and token caps. Reaching one interrupts the agent |
 | Secrets | Respect `.gitignore`; skip `.env*`, keys and build output; redact common key patterns in logs |
 | Lost work | Never touch the user's checkout or force-push. Keep worktrees with unlanded changes |

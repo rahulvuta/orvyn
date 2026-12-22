@@ -1,0 +1,55 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { Approval, LiveMessage, LogEvent, State } from '../shared/types.ts';
+
+export async function get<T>(path: string): Promise<T> { return answer(await fetch(`/api/${path}`)); }
+
+export async function post<T = object>(path: string, body: object = {}): Promise<T> {
+  return answer(await fetch(`/api/${path}`, { method: 'POST', body: JSON.stringify(body) }));
+}
+
+async function answer(r: Response) {
+  const body = await r.json();
+  if (!r.ok) throw new Error(body.error);
+  return body;
+}
+
+const upsert = <T extends { id: string }>(list: T[], item: T) => list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item];
+
+/** The service is the source of truth: load once, then apply each event as it arrives. */
+export function useOrvyn() {
+  const [state, setState] = useState<State | null>(null);
+  const [live, setLive] = useState<LogEvent[]>([]);
+  const [typing, setTyping] = useState<Record<string, string>>({});
+  const [problem, setProblem] = useState('');
+  const [generation, setGeneration] = useState(0);
+  const reload = useCallback(() => setGeneration((n) => n + 1), []);
+
+  useEffect(() => {
+    let source: EventSource | undefined;
+    let gone = false;
+    get<State>('state').then((s) => {
+      if (gone) return;
+      setState(s); setLive([]); setTyping({}); setProblem('');
+      source = new EventSource(`/api/events?after=${s.lastEvent}`);
+      source.onopen = () => setProblem('');
+      source.onerror = () => {
+        if (source?.readyState !== EventSource.CLOSED) return setProblem('Orvyn is not running. Trying to reconnect.');
+        get('state').then(reload, (e) => setProblem(e.message));
+      };
+      source.onmessage = ({ data }) => {
+        const m: LiveMessage = JSON.parse(data);
+        if (m.kind === 'delta') return setTyping((t) => ({ ...t, [m.agentId]: (t[m.agentId] ?? '') + m.text }));
+        const { event, agent, approval } = m;
+        if (event.type === 'text' || event.type === 'status') setTyping((t) => ({ ...t, [agent.id]: '' }));
+        setLive((l) => [...l, event]);
+        setState((old) => old && {
+          ...old, agents: upsert(old.agents, agent),
+          approvals: approval ? upsert<Approval>(old.approvals, approval).filter((a) => a.state === 'pending') : old.approvals,
+        });
+      };
+    }, (e) => { if (!gone) setProblem(e.message); });
+    return () => { gone = true; source?.close(); };
+  }, [generation, reload]);
+
+  return { state, live, typing, problem, reload };
+}

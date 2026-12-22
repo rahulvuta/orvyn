@@ -1,0 +1,225 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { Status } from '../src/shared/types.ts';
+import { openDb } from '../src/server/db.ts';
+import { Engine } from '../src/server/engine.ts';
+import { canMove } from '../src/server/status.ts';
+import { writesInside } from '../src/server/worktrees.ts';
+import { git, tempRepo } from '../spikes/shared.ts';
+import { fakeAdapter } from './fake.ts';
+
+const until = async (what: string, ok: () => unknown) => {
+  for (let i = 0; i < 500; i++) { if (await ok()) return; await new Promise((r) => setTimeout(r, 10)); }
+  throw new Error(`timed out waiting for ${what}`);
+};
+
+async function setup(o: { setupCommand?: string; maxRunning?: number } = {}) {
+  const repo = realpathSync(tempRepo({ 'a.txt': 'a\n' }));
+  const home = mkdtempSync(join(tmpdir(), 'orvyn-home-'));
+  const db = openDb(join(home, 'orvyn.db'));
+  const claude = fakeAdapter('claude'), codex = fakeAdapter('codex');
+  const options = { db, home, adapters: { claude: claude.adapter, codex: codex.adapter }, maxRunning: o.maxRunning };
+  const engine = new Engine(options);
+  await engine.openProject(repo, o.setupCommand ?? '');
+  const agent = async (id: string) => (await engine.state()).agents.find((a) => a.id === id)!;
+  const create = (provider: 'claude' | 'codex' = 'claude', task = 'do it') => engine.createAgent({ provider, model: 'm', task });
+  const status = (id: string, s: Status) => until(`${s}`, async () => (await agent(id)).status === s);
+  const sent = (f: typeof claude, n = 1) => until('a delivery', () => f.opened.flatMap((x) => x.sent).length >= n);
+  return { repo, home, engine, claude, codex, agent, create, status, sent, restart: () => new Engine(options) };
+}
+
+test('status changes follow the table exactly', () => {
+  const all: Status[] = ['queued', 'running', 'waiting', 'completed', 'failed', 'canceled', 'disconnected'];
+  const allowed = all.flatMap((a) => all.filter((b) => canMove(a, b)).map((b) => `${a}>${b}`));
+  assert.deepEqual(allowed, [
+    'queued>running', 'queued>failed', 'queued>canceled', 'queued>disconnected',
+    'running>waiting', 'running>completed', 'running>failed', 'running>canceled', 'running>disconnected',
+    'waiting>queued', 'waiting>running', 'waiting>waiting', 'waiting>completed', 'waiting>failed', 'waiting>canceled', 'waiting>disconnected',
+    'completed>queued', 'completed>canceled', 'failed>queued', 'failed>canceled', 'disconnected>queued', 'disconnected>canceled',
+  ]);
+});
+
+test('two agents get separate worktrees and a dirty checkout is untouched', async () => {
+  const t = await setup();
+  writeFileSync(join(t.repo, 'a.txt'), 'my unsaved edit\n');
+  const [x, y] = [await t.create('claude'), await t.create('codex')];
+  await t.sent(t.claude); await t.sent(t.codex);
+  const [wx, wy] = [(await t.agent(x)).worktree!, (await t.agent(y)).worktree!];
+  assert.notEqual(wx, wy);
+  writeFileSync(join(wx, 'a.txt'), 'from claude\n');
+  writeFileSync(join(wx, 'new.txt'), 'new\n');
+  assert.equal(readFileSync(join(wy, 'a.txt'), 'utf8'), 'a\n');
+  assert.equal(readFileSync(join(t.repo, 'a.txt'), 'utf8'), 'my unsaved edit\n');
+  assert.equal(git(t.repo, 'status', '--porcelain').trim(), 'M a.txt');
+  const diff = await t.engine.changes(x);
+  assert.match(diff, /\+from claude/);
+  assert.match(diff, /\+new/);
+  assert.equal(git(wx, 'diff', '--cached', '--name-only'), '', 'looking at the diff changed the index');
+  assert.equal(await t.engine.changes(y), '');
+});
+
+test('an approval applies to one request, once, and never after it expires', async () => {
+  const t = await setup();
+  const id = await t.create();
+  await t.sent(t.claude);
+  const { o } = t.claude.opened[0];
+  const ask = (action: string) => o.onApproval({ kind: 'command', action, cwd: '/', reason: '' });
+  const first = ask('touch one'), second = ask('touch two');
+  const [a, b] = (await t.engine.state()).approvals;
+  t.engine.decide(b.id, { allow: true });
+  assert.deepEqual(await second, { allow: true });
+  assert.equal((await t.agent(id)).status, 'waiting', 'the first request is still open');
+  assert.throws(() => t.engine.decide(b.id, { allow: false }), /no longer open/);
+  assert.throws(() => t.engine.decide('made-up', { allow: true }), /no longer open/);
+  t.engine.decide(a.id, { allow: false });
+  assert.equal((await first).allow, false);
+  assert.equal((await t.agent(id)).status, 'running');
+  const third = ask('touch three');
+  const [c] = (await t.engine.state()).approvals;
+  o.onEvent({ type: 'turn_ended', outcome: 'completed' });
+  assert.equal((await third).allow, false);
+  assert.throws(() => t.engine.decide(c.id, { allow: true }), /no longer open/);
+});
+
+test('messages to a busy agent arrive together after its turn', async () => {
+  const t = await setup();
+  const id = await t.create();
+  await t.sent(t.claude);
+  t.engine.message(id, 'one'); t.engine.message(id, 'two');
+  const [s] = t.claude.opened;
+  assert.deepEqual(s.sent, ['do it']);
+  s.o.onEvent({ type: 'turn_ended', outcome: 'completed' });
+  await t.sent(t.claude, 2);
+  assert.deepEqual(s.sent, ['do it', 'one\n\ntwo']);
+});
+
+test('interrupt pauses, a message continues, usage adds up', async () => {
+  const t = await setup();
+  const id = await t.create();
+  await t.sent(t.claude);
+  const [s] = t.claude.opened;
+  assert.equal((await t.agent(id)).usage, null);
+  s.o.onEvent({ type: 'usage', usage: { input: 10, cached: 4, output: 1 } });
+  await t.engine.interrupt(id);
+  assert.equal((await t.agent(id)).status, 'waiting');
+  await assert.rejects(t.engine.interrupt(id), /no turn/);
+  t.engine.message(id, 'go on');
+  await t.sent(t.claude, 2);
+  s.o.onEvent({ type: 'usage', usage: { input: 5, cached: 0, output: 1 } });
+  s.o.onEvent({ type: 'turn_ended', outcome: 'completed' });
+  assert.deepEqual((await t.agent(id)).usage, { input: 15, cached: 4, output: 2 });
+});
+
+test('interrupting while a request is open pauses the agent and closes the request', async () => {
+  const t = await setup();
+  const id = await t.create();
+  await t.sent(t.claude);
+  const { o } = t.claude.opened[0];
+  const answer = o.onApproval({ kind: 'command', action: 'touch x', cwd: '/', reason: '' });
+  await t.engine.interrupt(id);
+  assert.equal((await answer).allow, false);
+  const { agents: [a], approvals } = await t.engine.state();
+  assert.deepEqual([a.status, a.activity, approvals], ['waiting', 'Interrupted. Send a message to continue.', []]);
+  assert.equal((await o.onApproval({ kind: 'command', action: 'between turns', cwd: '/', reason: '' })).allow, false, 'nothing may ask outside a turn');
+  assert.deepEqual((await t.engine.state()).approvals, []);
+});
+
+test('a restart mid-turn replays nothing and resumes the same session', async () => {
+  const t = await setup();
+  const id = await t.create();
+  await t.sent(t.claude);
+  t.engine.place(id, 700, 500);
+  void t.claude.opened[0].o.onApproval({ kind: 'command', action: 'rm x', cwd: '/', reason: '' });
+  const [open] = (await t.engine.state()).approvals;
+  const next = t.restart();
+  await new Promise((r) => setTimeout(r, 50));
+  const state = await next.state();
+  const [a] = state.agents;
+  assert.deepEqual([a.id, a.status, a.x, a.y], [id, 'disconnected', 700, 500]);
+  assert.deepEqual(state.approvals, []);
+  assert.throws(() => next.decide(open.id, { allow: true }), /no longer open/);
+  assert.equal(t.claude.opened.length, 1, 'nothing reopened by itself');
+  next.message(id, 'continue');
+  await t.sent(t.claude, 2);
+  assert.equal(t.claude.opened[1].o.resumeId, 'session-1');
+  assert.deepEqual(t.claude.opened[1].sent, ['continue'], 'the first task was not sent again');
+});
+
+test('a crash disconnects, and late events from a stopped agent are ignored', async () => {
+  const t = await setup();
+  const [x, y] = [await t.create('claude'), await t.create('codex')];
+  await t.sent(t.claude); await t.sent(t.codex);
+  t.claude.opened[0].o.onEvent({ type: 'closed', reason: 'It crashed.' });
+  assert.equal((await t.agent(x)).status, 'disconnected');
+  t.engine.stop(y);
+  assert(t.codex.opened[0].closed);
+  t.codex.opened[0].o.onEvent({ type: 'turn_ended', outcome: 'completed' });
+  assert.equal((await t.codex.opened[0].o.onApproval({ kind: 'command', action: 'late', cwd: '/', reason: '' })).allow, false);
+  assert.equal((await t.agent(y)).status, 'canceled');
+  assert.throws(() => t.engine.message(y, 'hi'), /was stopped/);
+});
+
+test('stopping keeps a worktree with changes and removes an empty one', async () => {
+  const t = await setup();
+  const [x, y] = [await t.create('claude'), await t.create('codex')];
+  await t.sent(t.claude); await t.sent(t.codex);
+  const [wx, wy] = [(await t.agent(x)).worktree!, (await t.agent(y)).worktree!];
+  writeFileSync(join(wx, 'work.txt'), 'keep me\n');
+  t.engine.stop(x); t.engine.stop(y);
+  await until('cleanup', () => !existsSync(wy));
+  await until('the record', async () => (await t.agent(y)).worktree === null);
+  assert(existsSync(join(wx, 'work.txt')));
+  assert.equal(git(t.repo, 'branch', '--list', 'orvyn/*').trim().split('\n').length, 1);
+});
+
+test('only the allowed number of agents run at once', async () => {
+  const t = await setup({ maxRunning: 1 });
+  const [x, y] = [await t.create(), await t.create()];
+  await t.sent(t.claude);
+  assert.deepEqual([(await t.agent(x)).status, (await t.agent(y)).status], ['running', 'queued']);
+  t.claude.opened[0].o.onEvent({ type: 'turn_ended', outcome: 'completed' });
+  await t.sent(t.claude, 2);
+  assert.equal((await t.agent(y)).status, 'running');
+});
+
+test('the setup command runs in the worktree; a failing or stopped one leaves nothing behind', async () => {
+  const good = await setup({ setupCommand: 'pwd > made.txt' });
+  const id = await good.create();
+  await good.sent(good.claude);
+  assert(existsSync(join((await good.agent(id)).worktree!, 'made.txt')));
+  assert(!existsSync(join(good.repo, 'made.txt')));
+
+  const bad = await setup({ setupCommand: 'echo no such tool >&2; exit 3' });
+  const failed = await bad.create();
+  await bad.status(failed, 'failed');
+  assert.match((await bad.agent(failed)).activity, /Setup command failed \(3\): no such tool/);
+  assert.equal(git(bad.repo, 'branch', '--list', 'orvyn/*'), '');
+
+  const slow = await setup({ setupCommand: 'sleep 30' });
+  const stopped = await slow.create();
+  await until('setup', async () => (await slow.agent(stopped)).activity.startsWith('Setting up'));
+  slow.engine.stop(stopped);
+  await until('cleanup', () => git(slow.repo, 'branch', '--list', 'orvyn/*') === '');
+  assert.equal(slow.claude.opened.length, 0);
+});
+
+test('keys are hidden from the log', async () => {
+  const t = await setup();
+  const id = await t.create();
+  await t.sent(t.claude);
+  t.claude.opened[0].o.onEvent({ type: 'text', text: `found ${'sk-ant-'}${'x'.repeat(30)} here` });
+  assert.equal(t.engine.history(id).at(-1)!.data.text, 'found [hidden key] here');
+});
+
+test('writes cannot leave the worktree', () => {
+  const root = mkdtempSync(join(tmpdir(), 'orvyn-root-')), outside = mkdtempSync(join(tmpdir(), 'orvyn-out-'));
+  mkdirSync(join(root, 'src'));
+  writeFileSync(join(root, 'src/a.ts'), '');
+  symlinkSync(outside, join(root, 'link'));
+  symlinkSync(join(outside, 'missing'), join(root, 'dangling'));
+  for (const ok of ['src/a.ts', 'src/new/deep/b.ts', join(root, 'c.ts'), 'src/../d.ts', '..odd-name', '.github/x.yml']) assert(writesInside(root, ok), ok);
+  for (const no of ['', '.', '..', '../x', '/etc/hosts', 'src/../../x', 'link/x', 'link', 'dangling', '.git', '.git/config', '.GIT/config', `${root}-sibling/x`]) assert(!writesInside(root, no), no);
+});

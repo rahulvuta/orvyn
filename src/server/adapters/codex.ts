@@ -1,0 +1,157 @@
+import { execFile, spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { promisify } from 'node:util';
+import type { ProviderInfo, Usage } from '../../shared/types.ts';
+import { writesInside } from '../worktrees.ts';
+import { INSTRUCTIONS, type Adapter, type Ask, type OpenOptions, type Session } from './adapter.ts';
+
+// Shapes follow `codex app-server generate-ts`, version 0.164.
+type Msg = any;
+
+const REPLY_LIMIT = 30_000;
+
+/** One `codex app-server` process, speaking JSON-RPC over stdio. */
+async function connect(on: { notice(m: Msg): void; ask(m: Msg): Promise<Msg>; exit(reason: string): void }) {
+  const child = spawn('codex', ['app-server', '--disable', 'plugins', '--disable', 'apps'], { stdio: ['pipe', 'pipe', 'ignore'] });
+  const pending = new Map<number, { ok(v: Msg): void; fail(e: Error): void }>();
+  let nextId = 0;
+  let ended = false;
+  const write = (m: Msg) => { if (!ended) child.stdin.write(JSON.stringify(m) + '\n'); };
+  const end = (reason: string) => {
+    if (ended) return;
+    ended = true;
+    for (const p of pending.values()) p.fail(new Error(reason));
+    pending.clear();
+    on.exit(reason);
+  };
+  child.on('error', (e: NodeJS.ErrnoException) => end(e.code === 'ENOENT' ? 'Codex is not installed. Run `npm install -g @openai/codex`.' : e.message));
+  child.on('exit', () => end('Codex stopped unexpectedly.'));
+  child.stdin.on('error', () => {}); // the exit handler reports it
+  createInterface({ input: child.stdout }).on('line', (line) => {
+    let m: Msg;
+    try { m = JSON.parse(line); } catch { return; }
+    if (m.method && m.id !== undefined) {
+      on.ask(m).then((result) => write({ id: m.id, result }), (e) => write({ id: m.id, error: { code: -32601, message: e.message } }));
+    } else if (m.id !== undefined) {
+      const p = pending.get(m.id);
+      pending.delete(m.id);
+      if (m.error) p?.fail(new Error(m.error.message)); else p?.ok(m.result);
+    } else on.notice(m);
+  });
+  const request = (method: string, params: Msg = {}) => new Promise<Msg>((ok, fail) => {
+    if (ended) return fail(new Error('Codex is not running.'));
+    const id = ++nextId;
+    const timer = setTimeout(() => { pending.delete(id); fail(new Error(`Codex did not answer ${method}.`)); }, REPLY_LIMIT);
+    pending.set(id, { ok: (v) => { clearTimeout(timer); ok(v); }, fail: (e) => { clearTimeout(timer); fail(e); } });
+    write({ id, method, params });
+  });
+  const close = () => { ended = true; child.kill(); };
+  try {
+    await request('initialize', { clientInfo: { name: 'orvyn', title: 'Orvyn', version: '0.0.0' }, capabilities: null });
+  } catch (e) { close(); throw e; }
+  write({ method: 'initialized' });
+  return { request, close };
+}
+
+const summary = (item: Msg): string | null => {
+  switch (item.type) {
+    case 'commandExecution': return `$ ${item.command}`;
+    case 'fileChange': return `Edit ${item.changes.map((c: Msg) => c.path).join(', ')}`;
+    case 'mcpToolCall': return `${item.server}: ${item.tool}`;
+    case 'webSearch': return `Search the web: ${item.query ?? ''}`;
+    default: return null;
+  }
+};
+
+export const codex: Adapter = {
+  provider: 'codex',
+
+  async check(): Promise<ProviderInfo> {
+    const info: ProviderInfo = { provider: 'codex', version: '', models: [], problem: null };
+    try {
+      info.version = (await promisify(execFile)('codex', ['--version']).catch(() => ({ stdout: '' }))).stdout.trim();
+      const c = await connect({ notice() {}, ask: async () => { throw new Error('unsupported'); }, exit() {} });
+      try {
+        const [{ account, requiresOpenaiAuth }, { data }] = await Promise.all([c.request('account/read'), c.request('model/list')]);
+        if (!account && requiresOpenaiAuth) info.problem = 'Codex is signed out. Run `codex login`.';
+        const models = data.filter((m: Msg) => !m.hidden).sort((a: Msg, b: Msg) => Number(b.isDefault) - Number(a.isDefault));
+        info.models = models.map((m: Msg) => ({ id: m.model, label: m.displayName }));
+      } finally { c.close(); }
+    } catch (e) { info.problem = (e as Error).message; }
+    return info;
+  },
+
+  async open(o: OpenOptions): Promise<Session> {
+    let threadId = '';
+    let turnId = '';
+    const edits = new Map<string, Msg[]>(); // file changes by item, since approval requests only carry the item id
+    let total: Usage | null = null; // thread totals already reported
+    let latest: Usage | null = null;
+    const usage = (t: Msg): Usage => ({ input: t.inputTokens, cached: t.cachedInputTokens, output: t.outputTokens });
+    const minus = (a: Usage, b: Usage): Usage => ({ input: a.input - b.input, cached: a.cached - b.cached, output: a.output - b.output });
+
+    const c = await connect({
+      exit: (reason) => o.onEvent({ type: 'closed', reason }),
+      notice({ method, params }) {
+        if (params?.threadId !== undefined && params.threadId !== threadId) return;
+        // Fail closed: personal tool servers must never reach an agent.
+        if (method === 'mcpServer/startupStatus/updated') { if (params.status === 'ready') { c.close(); o.onEvent({ type: 'closed', reason: `Stopped: Codex loaded the tool server ${params.name}, which Orvyn did not allow.` }); } }
+        else if (method === 'turn/started') turnId = params.turn.id;
+        else if (method === 'item/agentMessage/delta') o.onEvent({ type: 'delta', text: params.delta });
+        else if (method === 'thread/tokenUsage/updated') {
+          const { total: t, last } = params.tokenUsage;
+          total ??= minus(usage(t), usage(last)); // a resumed thread already has history
+          latest = usage(t);
+        } else if (method === 'item/started' || method === 'item/completed') {
+          const { item } = params;
+          const done = method === 'item/completed';
+          if (item.type === 'fileChange') edits.set(item.id, item.changes);
+          if (item.type === 'agentMessage') { if (done && item.text) o.onEvent({ type: 'text', text: item.text }); return; }
+          const text = summary(item);
+          if (!text) return;
+          const failed = item.status === 'failed' || item.status === 'declined' || (item.exitCode ?? 0) !== 0;
+          o.onEvent({ type: 'tool', id: item.id, summary: text, state: !done ? 'started' : failed ? 'failed' : 'ok', output: done ? item.aggregatedOutput ?? undefined : undefined });
+        } else if (method === 'turn/completed') {
+          turnId = '';
+          if (latest && total) { o.onEvent({ type: 'usage', usage: minus(latest, total) }); total = latest; }
+          const { status, error } = params.turn;
+          o.onEvent({ type: 'turn_ended', outcome: status === 'completed' || status === 'interrupted' ? status : 'failed', error: error?.message });
+        }
+      },
+      async ask({ method, params }) {
+        const put = async (ask: Ask) => ({ decision: (await o.onApproval(ask)).allow ? 'accept' : 'decline' });
+        if (method === 'item/commandExecution/requestApproval') {
+          const host = params.networkApprovalContext && `Network access: ${JSON.stringify(params.networkApprovalContext)}`;
+          const input = params.kind === 'writeStdin' ? 'Type into a running command: ' : '';
+          return put({ kind: 'command', action: input + [params.command, host].filter(Boolean).join('\n') || 'Codex did not say what it wants to run.', cwd: params.cwd ?? o.cwd, reason: params.reason ?? '' });
+        }
+        if (method === 'item/fileChange/requestApproval') {
+          // Same rule as Claude: edits inside the worktree are the job, edits outside never happen.
+          const changes = edits.get(params.itemId) ?? [];
+          const paths = changes.flatMap((e) => [e.path, e.kind.move_path].filter(Boolean));
+          return { decision: !params.grantRoot && paths.length > 0 && paths.every((p) => writesInside(o.cwd, p)) ? 'accept' : 'decline' };
+        }
+        if (method === 'item/permissions/requestApproval') return { permissions: {}, scope: 'turn' };
+        if (method === 'mcpServer/elicitation/request') return { action: 'decline', content: null, _meta: null };
+        throw new Error('Orvyn does not support this request.');
+      },
+    });
+
+    try {
+      // Codex does not keep these with the thread, so both start and resume must send them.
+      const { config: current } = await c.request('config/read', { includeLayers: false });
+      const config: Msg = {};
+      for (const name of Object.keys(current.mcp_servers ?? {})) config[`mcp_servers.${name}.enabled`] = false;
+      const settings = { cwd: o.cwd, model: o.model, approvalPolicy: 'untrusted', approvalsReviewer: 'user', sandbox: 'workspace-write', developerInstructions: INSTRUCTIONS, config };
+      const { thread } = await c.request(o.resumeId ? 'thread/resume' : 'thread/start', o.resumeId ? { threadId: o.resumeId, ...settings } : settings);
+      threadId = thread.id;
+      o.onEvent({ type: 'session', id: threadId });
+    } catch (e) { c.close(); throw e; }
+
+    return {
+      async send(text) { turnId = (await c.request('turn/start', { threadId, input: [{ type: 'text', text, text_elements: [] }] })).turn.id; },
+      async interrupt() { if (turnId) await c.request('turn/interrupt', { threadId, turnId }); },
+      close: c.close,
+    };
+  },
+};

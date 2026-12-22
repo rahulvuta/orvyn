@@ -67,7 +67,7 @@ Each phase takes as long as it takes. Move on when its acceptance list passes, n
 
 ---
 
-## Phase 1: Sessions, canvas, approvals and worktrees
+## Phase 1: Sessions, canvas, approvals and worktrees (done)
 
 **Purpose:** run real agents from two providers, safely, and see the truth about them.
 
@@ -83,17 +83,17 @@ Each phase takes as long as it takes. Move on when its acceptance list passes, n
 **Approach:** build the service against the fake adapter first, then plug in the real ones. The event log comes before the UI, so the screen can only show things that happened.
 
 **Tasks**
-- [ ] Package, strict TypeScript, Vite UI, one `npm start`
-- [ ] Database, event log, status rules
-- [ ] Local HTTP: session token, Host and Origin checks, SSE that resumes from the last event id
-- [ ] Fake adapter, then Codex, then Claude
-- [ ] Provider check with the exact fix shown; models from the provider's own list
-- [ ] Worktrees: create on first write task, run the setup command, keep if unlanded
-- [ ] Approval inbox, tied to one exact action
-- [ ] Claude write guard: real path must be inside the worktree
-- [ ] Canvas: add, move, select, zoom, saved positions
-- [ ] Inspector: activity, message box, interrupt, stop, diff
-- [ ] Startup: running → `disconnected`, open approvals → `expired`
+- [x] Package, strict TypeScript, Vite UI, one `npm start`
+- [x] Database, event log, status rules
+- [x] Local HTTP: session token, Host and Origin checks, SSE that resumes from the last event id
+- [x] Fake adapter, then Codex, then Claude
+- [x] Provider check with the exact fix shown; models from the provider's own list
+- [x] Worktrees: create on first write task, run the setup command, keep if unlanded
+- [x] Approval inbox, tied to one exact action
+- [x] Claude write guard: real path must be inside the worktree
+- [x] Canvas: add, move, select, zoom, saved positions
+- [x] Inspector: activity, message box, interrupt, stop, diff
+- [x] Startup: running → `disconnected`, open approvals → `expired`
 
 **Tests**
 - Every allowed and forbidden status change
@@ -104,12 +104,14 @@ Each phase takes as long as it takes. Move on when its acceptance list passes, n
 - Live: one approve and one decline per provider
 
 **Accept when**
-- [ ] Claude and Codex work at the same time in one repository, in separate worktrees
-- [ ] Your own checkout is unchanged, even if it had uncommitted edits
-- [ ] A declined command doesn't run
-- [ ] After a restart, nodes keep their identity and a resumed session remembers its history
+- [x] Claude and Codex work at the same time in one repository, in separate worktrees
+- [x] Your own checkout is unchanged, even if it had uncommitted edits
+- [x] A declined command doesn't run
+- [x] After a restart, nodes keep their identity and a resumed session remembers its history
 
-**Risks:** the providers differ in small ways. Keep their quirks inside the adapters and show raw provider events in the inspector for debugging.
+**Learned:** a command you allow runs with your full access for both providers, so the request says that. Codex asks before most shell commands, even ones that only read. An allowed list per project would cut that down.
+
+**Risks:** the providers differ in small ways. Keep their quirks inside the adapters.
 **Fallback:** if an adapter can't do something, the UI says so and hides the control.
 
 ---
