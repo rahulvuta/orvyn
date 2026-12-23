@@ -239,3 +239,10 @@ test('if the code cannot be read, any mention of what landed still brings an ale
   t.edit(a, { 'src/money.ts': money.replace('In dollars', 'In cents') });
   assert.deepEqual((await t.land(a)).map((x) => [x.agentId, x.reason]), [[b, 'your unlanded src/a.ts names total']]);
 });
+
+test('only an agent that has check_change is told to use it before it finishes', async () => {
+  const t = await service(), line = /call check_change once your edits are done, before you submit or finish/;
+  const { id } = t.team.roles.save({ ...t.team.roles.current('worker'), name: 'No check', tools: ['submit_change'] });
+  const told = async (role: string) => line.test(t.session(await t.add('claude', role)).o.instructions);
+  assert.deepEqual([await told('worker'), await told(id), await told('architect')], [true, false, false]);
+});
