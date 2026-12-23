@@ -195,6 +195,12 @@ html[data-turn=down]::view-transition-new(stage) { --by: 34px; }
 
 .over { position: absolute; z-index: 6; inset: 14px 14px auto; display: flex; align-items: flex-start; gap: 8px; pointer-events: none; } .over > * { pointer-events: auto; }
 .views, .counts, .summary, .legend, .groups, .graph-zoom, .react-flow__controls { display: flex; gap: 2px; padding: 4px; border-radius: 13px; background: #1b1e22e8; box-shadow: 0 0 0 1px #ffffff10, 0 8px 24px #0007; }
+.menu { position: fixed; inset: auto; margin: 0; min-width: 224px; max-height: calc(100vh - 16px); overflow: auto; padding: 5px; border: 0; border-radius: 13px; color: var(--ink); background: var(--panel); box-shadow: 0 0 0 1px #ffffff1a, 0 24px 60px #000c; }
+.menu:popover-open { display: grid; gap: 1px; animation: menu .16s var(--out); }
+@keyframes menu { from { opacity: 0; scale: .94; } }
+.menu button { justify-content: flex-start; gap: 11px; min-height: 32px; padding: 5px 10px; border-radius: 8px; text-align: left; font-weight: 500; }
+.menu button:focus { outline: 0; background: var(--lift); } .menu button svg { width: 15px; height: 15px; color: var(--soft); } .menu button:focus svg { color: var(--ink); }
+.menu hr { width: calc(100% - 16px); margin: 4px 8px; border: 0; border-top: 1px solid var(--line); }
 .views { overflow: auto; scrollbar-width: none; } .views button, .counts button, .summary button, .legend button, .groups button { min-height: 30px; padding: 4px 11px; font-size: 13px; color: var(--soft); }
 .views button[aria-pressed=true] { background: var(--lift); color: var(--ink); }
 .counts { margin-left: auto; }

@@ -13,8 +13,8 @@ import {
   type NodeProps,
   type Viewport,
 } from '@xyflow/react';
-import { useState, useRef, useEffect, useMemo, memo, createContext, useContext, type KeyboardEvent } from 'react';
-import { ChevronDown, CircleCheck, CircleX, Gauge, Inbox, Maximize2, Plus, LayoutGrid, Pencil, Waypoints } from 'lucide-react';
+import { useState, useRef, useEffect, useMemo, memo, createContext, useContext, type KeyboardEvent, type MouseEvent } from 'react';
+import { ChevronDown, CircleCheck, CircleX, Gauge, Inbox, Maximize2, Plus, LayoutGrid, Pencil, Waypoints, ChevronUp, Eye, EyeOff, GitCompare, Search, LayoutDashboard } from 'lucide-react';
 import type { Agent, State, LogEvent } from '../shared/types.ts';
 import type { SavedSession, Subagent } from '../shared/sessions.ts';
 import { label, type Label } from './App.tsx';
@@ -28,6 +28,7 @@ import { post } from './api.ts';
 import { freePlace, nearest } from './move.ts';
 import { strip } from './strip.ts';
 import { short } from './usage.tsx';
+import { Menu, type Item as Entry } from './menu.tsx';
 
 type Tab = { id: string; name: string; ids: string[] };
 type Props = {
@@ -38,6 +39,7 @@ type Props = {
   prefs: Preferences;
   focus(id: string): void;
   plan(id: number): void;
+  search(): void;
   add(manager: boolean): void;
   git(id?: number): void;
   go(page: 'inbox' | 'usage'): void;
@@ -241,7 +243,12 @@ export function Canvas(props: Props) {
   return (
     <div className="stage">
       <ReactFlowProvider key={tab?.id ?? 'all'}>
-        <Board {...props} storage={key + ':' + (tab?.id ?? 'all')} tab={tab}>
+        <Board
+          {...props}
+          storage={key + ':' + (tab?.id ?? 'all')}
+          tab={tab}
+          newView={() => edit({ id: crypto.randomUUID(), name: '', ids: [] })}
+        >
           <div className="views" role="group" aria-label="Views">
             {[{ id: '', name: 'All agents' }, ...tabs].map((t) => (
               <button className="quiet" key={t.id} aria-pressed={t.id === (tab?.id ?? '')} onClick={() => select(t.id)}>
@@ -321,7 +328,7 @@ export function Canvas(props: Props) {
   );
 }
 
-function Board(props: Props & { storage: string; tab?: Tab; children: React.ReactNode }) {
+function Board(props: Props & { storage: string; tab?: Tab; newView(): void; children: React.ReactNode }) {
   const { state, tab, prefs, focus, plan, add, git, warn, library } = props;
   const { agents, plans, links, approvals, changes, overlaps } = state;
   const [layout, set] = useSaved<Layout>(props.storage, { positions: {}, sizes: {}, expanded: [], folded: [] });
@@ -329,6 +336,8 @@ function Board(props: Props & { storage: string; tab?: Tab; children: React.Reac
   const flow = useReactFlow<Item>();
   const [far, setFar] = useState((layout.camera?.zoom ?? 1) < 0.52);
   const desk = useRef<HTMLElement>(null);
+  /** Where you right-clicked, and on which card. */
+  const [menu, ask] = useState<{ x: number; y: number; id?: string; at: number }>();
 
   // Lights up the line that a message or a verdict just travelled along.
   const [delivery, signal] = useState<LogEvent>();
@@ -621,6 +630,49 @@ function Board(props: Props & { storage: string; tab?: Tab; children: React.Reac
     })
     .filter((e) => possible.length < 70 || e.source === selected || e.target === selected || e.type === 'team' || e.type === 'overlap');
 
+  /** What the menu offers: for a card what that card can do, elsewhere what the canvas can. */
+  function offers(id?: string): { label: string; items: Entry[] } {
+    const node = nodes.find((n) => n.id === id);
+    if (node?.type === 'planned')
+      return { label: 'Planned task', items: [[<Waypoints />, 'Open plan', () => plan(node.data.plan.id)]] };
+    if (node) {
+      const { agent: a, open, team, folded } = node.data;
+      const change = a && changes.findLast((c) => c.agentId === a.id && c.state !== 'canceled');
+      const items: Entry[] = [
+        [open ? <ChevronUp /> : <ChevronDown />, open ? 'Close chat' : 'Open chat', () => toggle(node.id)],
+        [<Maximize2 />, 'Open as a page', () => hands.open(node.id)],
+      ];
+      if (change) items.push([<GitCompare />, 'View changes', () => git(change.id)]);
+      if (team) items.push([folded ? <Eye /> : <EyeOff />, folded ? 'Show its agents' : 'Hide its agents', () => hands.fold(node.id)]);
+      return { label: a?.name ?? 'Session', items };
+    }
+    return {
+      label: 'Canvas',
+      items: [
+        [<Plus />, 'New agent', () => add(false)],
+        [<Waypoints />, 'Plan with a manager', () => add(true)],
+        [<LayoutDashboard />, 'New view', props.newView],
+        null,
+        [<Search />, 'Search or jump to', props.search, '⌘K'],
+        [<Maximize2 />, 'Show everything', fitAll],
+        [<LayoutGrid />, 'Tidy up', tidy],
+      ],
+    };
+  }
+  /** The browser keeps its own menu where it helps: in a chat, in a field and on selected text. */
+  const contextMenu = (e: MouseEvent) => {
+    const target = e.target as Element;
+    if (!target.closest('.react-flow__pane, .empty') || target.closest('.session-chat, input, textarea, a')) return;
+    if (!getSelection()?.isCollapsed) return;
+    e.preventDefault();
+    const id = target.closest<HTMLElement>('.react-flow__node')?.dataset.id;
+    pick(id ?? '');
+    // The menu key on a keyboard gives no pointer position, so it opens at the focused element.
+    const r = target.getBoundingClientRect();
+    const keyboard = !e.clientX && !e.clientY;
+    ask({ x: keyboard ? r.x + 24 : e.clientX, y: keyboard ? r.y + 24 : e.clientY, id, at: e.timeStamp });
+  };
+
   const keyDown = (e: KeyboardEvent) => {
     if ((e.target as HTMLElement).closest('button,input,textarea,select,summary,[tabindex="0"]:not(.react-flow__node)')) return;
     const here = nodes.find((n) => n.id === (e.target as HTMLElement).closest<HTMLElement>('.react-flow__node')?.dataset.id);
@@ -639,6 +691,7 @@ function Board(props: Props & { storage: string; tab?: Tab; children: React.Reac
           ref={desk}
           data-far={far}
           onKeyDown={keyDown}
+          onContextMenu={contextMenu}
           onPointerMove={(e) => {
             const r = desk.current!.getBoundingClientRect();
             desk.current!.style.setProperty('--mx', e.clientX - r.x + 'px');
@@ -678,6 +731,7 @@ function Board(props: Props & { storage: string; tab?: Tab; children: React.Reac
               else if (!layout.expanded.includes(e.target)) toggle(e.target);
             }}
             onPaneClick={() => pick('')}
+            onMoveStart={(event) => event && ask(undefined)}
             onNodeDragStart={(_, n) => pick(n.id)}
             onNodeDragStop={(_, n) => {
               set((l) => ({
@@ -776,6 +830,7 @@ function Board(props: Props & { storage: string; tab?: Tab; children: React.Reac
               )}
             </div>
           )}
+          {menu && <Menu key={menu.at} x={menu.x} y={menu.y} {...offers(menu.id)} close={() => ask((m) => (m === menu ? undefined : m))} />}
         </main>
       </Hands.Provider>
     </Desk.Provider>

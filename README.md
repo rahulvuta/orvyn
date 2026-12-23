@@ -29,6 +29,8 @@ Your browser opens. Give Orvyn the folder of a Git repository, then plan with a 
 
 On a Mac you can run it in its own window instead, with `npm run start:app`. That needs the Xcode Command Line Tools. Switch repositories with File → Open Folder… (⌘O). Quit with ⌘Q. The app it builds, `dist/Orvyn.app`, only works inside this folder.
 
+Right-click the canvas to start an agent or a plan, add a view or tidy up, and a card to open it or see its changes.
+
 Orvyn starts the `claude` and `codex` programs you already have. It never asks for, reads or stores your login. If you are not running it only for yourself, use an API key for Claude.
 
 ## How it works

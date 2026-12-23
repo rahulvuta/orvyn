@@ -311,6 +311,7 @@ export function App() {
           <Canvas
             key={project.path}
             {...{ library, state, live, typing, prefs, focus, plan, add, git, go, needs }}
+            search={() => setSearch('')}
             warn={setNotice}
           />
         ) : show === 'graph' ? (
