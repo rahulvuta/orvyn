@@ -149,7 +149,7 @@ export const claude: Adapter = {
         ...(o.mcp && {
           // Without the allowlist setting, an outside command would get every variable you have set.
           env: { ...isolated.env, [TOKEN]: o.mcp.token, CLAUDE_CODE_MCP_ALLOWLIST_ENV: '1' },
-          mcpServers: { orvyn: { type: 'http', url: o.mcp.url, headers: { Authorization: `Bearer \${${TOKEN}}` } }, ...granted },
+          mcpServers: { orvyn: { type: 'http', alwaysLoad: true, url: o.mcp.url, headers: { Authorization: `Bearer \${${TOKEN}}` } }, ...granted },
           allowedTools: o.mcp.tools.map((t) => `mcp__orvyn__${t}`), // these skip canUseTool; Orvyn's server checks them itself
         }),
         canUseTool: async (name, toolInput, { blockedPath, decisionReason }) => {

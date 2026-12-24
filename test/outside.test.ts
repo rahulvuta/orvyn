@@ -71,6 +71,7 @@ test('only the granted role gets the server, with these exact settings', async (
   for (const p of PROVIDERS) await t.status(await t.start(p, 'nothing'), 'completed');
   const run = { command: '/bin/sh', args: ['-c', script, 'orvyn', process.execPath, file] };
   const claude = opened('claude'), codex = opened('codex');
+  assert.equal(claude.orvyn.alwaysLoad, true, 'the agent sees what each tool of Orvyn takes before it calls one');
   assert.deepEqual(claude.sums, { alwaysLoad: true, ...run, env: { SUMS_KEY: '${SUMS_KEY}' } });
   assert.deepEqual(claude.far, { alwaysLoad: true, type: 'http', url: 'http://127.0.0.1:9/mcp', headers: { Authorization: 'Bearer ${SUMS_KEY}' } });
   assert.deepEqual(codex.sums, { ...run, env_vars: ['SUMS_KEY'], required: false, default_tools_approval_mode: 'prompt' });
