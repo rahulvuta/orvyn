@@ -1,5 +1,7 @@
 # Orvyn
 
+[![CI](https://github.com/rahulvuta/orvyn/actions/workflows/ci.yml/badge.svg)](https://github.com/rahulvuta/orvyn/actions/workflows/ci.yml)
+
 Run Claude Code and Codex agents side by side on one repository. Each agent works in its own Git worktree, you answer their requests in one place, and your own checkout is never touched.
 
 Several agents can each do good work that breaks when it comes together, and Git won't notice: one changes what a function returns, another builds on the old meaning, and both merge without a conflict. Orvyn runs the combined code before it lands, shows which change broke which, and sends the agent the evidence.
