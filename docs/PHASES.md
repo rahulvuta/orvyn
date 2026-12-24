@@ -63,7 +63,7 @@ Each phase takes as long as it takes. Move on when its acceptance list passes, n
 
 **Rerun:** `npm test` (offline), `npm run spike:codex` and `npm run spike:claude` (live, uses your plan limits).
 
-**Not covered:** Claude plan limits, which stay "unavailable" until a source is confirmed. Claude's native subagents and Codex's are documented but untested.
+**Not covered then:** Claude plan limits and native subagents. **Since:** Claude's limits are read through an experimental call (Phase 6), and Orvyn's Claude agents run with native subagents turned off. Codex's are still untested.
 
 ---
 
@@ -185,10 +185,10 @@ Each phase takes as long as it takes. Move on when its acceptance list passes, n
 - [x] Build `demo/shop` with tests, plus the two recorded patches that break each other
 - [x] Queue states and a single queue worker
 - [x] Merge, check, land only if the target hasn't moved
-- [x] Record failures already on the target once per commit
+- [x] Record failures already on the target once per commit. Only passes are remembered; when a combined check fails, the target is tested, and again next time if it failed
 - [x] Blocked: send command, output and files to the responsible agent
 - [x] Approval before landing
-- [x] Merge line at the bottom of the workspace; detail view with diff and evidence
+- [x] Merge line at the bottom of the workspace; detail view with diff and evidence. Since the redesign it is on the Integration queue page
 - [x] Cancel, and recovery after a crash
 
 **Tests:** in temporary repositories: clean, text conflict, combined failure, existing failure, moved target, dirty user checkout, crash in the middle, cancel.
@@ -229,10 +229,10 @@ After phases 1, 2 and 5A, this must work live without help: *two providers, two 
 - A new agent starts with the few pieces of code that matter, and I can see what it was given and why.
 
 **In scope:** TypeScript extraction, storage, search, graph view, context packs, notes, incremental updates.
-**Out of scope:** other languages, model-written summaries, runtime tracing.
+**Out of scope:** other languages, model-written summaries, runtime tracing. JavaScript and Python were added later, and in 5B a record of which tests run which function.
 **Needs:** Phase 1. Connecting it to agents needs Phase 2's MCP server.
 
-**Approach:** the TypeScript compiler decides relationships. Models never add edges.
+**Approach:** the TypeScript compiler decides relationships. Models never add edges. Since then Python is read by `python.py`, routes and events are matched by name and marked, and you can add or remove links in `.orvyn/links.json`.
 
 **Tasks**
 - [x] Extract nodes and edges; mark unresolved ones
@@ -290,7 +290,7 @@ After phases 1, 2 and 5A, this must work live without help: *two providers, two 
 - [x] Reject plans with cycles, unknown roles or too many tasks; return the reason to the manager
 - [x] Plan review: edit, ask for changes, approve
 - [x] Scheduler: dependencies, concurrency, reuse of idle agents
-- [x] Warn when parallel tasks share files
+- [x] Warn when parallel tasks share files. Since then also when they touch connected code, with one click to put them in order
 - [x] Children report to their parent automatically
 - [x] Cancel a parent: stop its children, keep finished work, say which is which
 - [x] Failure: retry once, then blocked, with reassign offered
@@ -311,7 +311,7 @@ After phases 1, 2 and 5A, this must work live without help: *two providers, two 
 **Risks:** weak plans. Give the manager graph context and a good example, and let the user edit directly.
 **Fallback:** write a plan by hand in the same screen. Everything after approval is identical.
 
-**Built.** Tested offline with scripted agents. One live run on Haiku and GPT-6-Luna: a manager turned a chat into two tasks, Claude and Codex did one each at the same time, both landed, and the manager summed up after one extra turn. Not tried live: canceling, retries, reassigning, a Feature Lead's own plan, and plans together with automatic review.
+**Built.** Tested offline with scripted agents. One live run on Haiku and GPT-6-Luna: a manager turned a chat into two tasks, Claude and Codex did one each at the same time, both landed, and the manager summed up after one extra turn. Not tried live: canceling, retries, reassigning, a Feature Lead's own plan, and plans together with automatic review (tried live later, see Phase 6).
 
 ---
 
@@ -330,11 +330,14 @@ After phases 1, 2 and 5A, this must work live without help: *two providers, two 
 **Tasks**
 - [x] Compare symbols before and after: signature changed, body changed, added, removed
 - [x] Walk dependents: direct, indirect (up to 3 steps), uncertain
-- [ ] Run affected tests first, then always the full suite. Took the fallback: the check command can be anything, so Orvyn cannot pick tests from it safely. The full suite always runs, and the affected tests are listed and marked if they fail
+- [x] Run affected tests first, then always the full suite. First left undone, since the check command can be anything. Now done where it is safe: `node --test`, `vitest run`, `jest` or `pytest` without shell operators, unless the check is known to take under 10 seconds. An early failure blocks; nothing lands before the full command passes
 - [x] Match affected code to active tasks through their scope and context packs
 - [x] Alert those agents: what changed, old and new signature, where
 - [x] After landing: update the graph, mark older context packs stale
 - [x] Highlight the affected area in the graph and on the merge line
+- [x] Added later: warn two agents and you while their unlanded edits overlap
+- [x] Added later: `check_change`, so an agent sees what its edits could break before it submits
+- [x] Added later: sort a change's diff by risk and fold the routine lines
 
 **Tests**
 - Fixture with known answers, reporting correct, missed and wrong
@@ -359,7 +362,7 @@ Also fixed: stopping a background read while it loaded could take the whole serv
 
 **Known limits**
 - A changed return type that is only inferred counts as a change inside the function, so it alerts nobody.
-- Unlanded work is searched for names as text, so a common name can match by chance.
+- Only when an agent's unlanded code cannot be read is it searched for names as text, where a common name can match by chance.
 - A change nobody described, with the same signature, alerts nobody. The full suite is what catches it.
 
 ---
@@ -386,7 +389,7 @@ Also fixed: stopping a background read while it loaded could take the whole serv
 | 6 | **Architecture debate:** two proposals, one critique each, you decide | Ends within its limit |
 | 7 | **Command palette** and saved teams | Every action also exists elsewhere |
 
-**Built:** 1 to 5. Not started: 6 and 7. Tried live: the limits of both providers, and an outside tool with one Claude and one Codex agent. Each call asked first, a declined call did not run, and a server that could not start was skipped and named. Claude's come from a call its SDK marks as experimental.
+**Built:** 1 to 5, and of 7 a Ctrl/Cmd+K search over pages, agents, plans and changes. Not built: 6 and saved teams. Tried live: the limits of both providers, and an outside tool with one Claude and one Codex agent. Each call asked first, a declined call did not run, and a server that could not start was skipped and named. Claude's come from a call its SDK marks as experimental.
 
 **Known limits**
 - Notifications need Orvyn open in a tab, and a plan waiting for approval sends none.
@@ -438,12 +441,12 @@ Also fixed: stopping a background read while it loaded could take the whole serv
 
 | Spec section | Built in | Later or cut |
 |---|---|---|
-| A. Workspace and sessions | 1; team grouping in 3 | Attaching to outside IDE sessions: P3 |
+| A. Workspace and sessions | 1; team grouping in 3 | Attaching to outside IDE sessions: P3. Since built as listing local Claude Code and Codex sessions and continuing them in a worktree |
 | B. Custom roles | 2 | Shareable team templates: 6 |
 | C. Messages, events, canvas links | 2 | Drawing links to create automations: P3 |
-| D. Manager and delegation | 3 | Native provider subagents on the canvas: P2 |
+| D. Manager and delegation | 3 | Native provider subagents on the canvas: P2, built for your own Claude Code chats only |
 | E. Cross-model collaboration | Peer review in 2, cooperative work in 3 | Debate: 6. Competing implementations: P3 |
-| F. Knowledge graph | 4 | Other languages, inferred summaries, Obsidian export: P3 |
+| F. Knowledge graph | 4 | Inferred summaries, Obsidian export: P3. JavaScript and Python are built |
 | G. Context and shared memory | 4; stale alerts in 5B; measured in 7 | |
 | H. Change impact | 5B | |
 | I. Git integration | 5A | Pull requests and pushing: P3 |
