@@ -625,7 +625,7 @@ export function Inspector({
             {overlaps.length > 1 && <small>+{overlaps.length - 1}</small>}
           </summary>
           {overlaps.map((n, i) => (
-            <Fragment key={n.text}>
+            <Fragment key={i}>
               {i > 0 && <p data-tone={n.tone}>{n.text}</p>}
               {/* The sentence holds up to three names itself. */}
               {n.names && n.names.length > 3 && (
@@ -634,6 +634,12 @@ export function Inspector({
                     <li key={name}>{name}</li>
                   ))}
                 </ul>
+              )}
+              {n.test && (
+                <figure>
+                  <figcaption className="code">{n.test.path}</figcaption>
+                  <pre>{n.test.text}</pre>
+                </figure>
               )}
             </Fragment>
           ))}

@@ -334,7 +334,7 @@ export function Canvas(props: Props) {
 
 function Board(props: Props & { storage: string; tab?: Tab; newView(): void; children: React.ReactNode }) {
   const { state, tab, prefs, focus, plan, add, git, warn, library } = props;
-  const { agents, plans, links, approvals, changes, overlaps, previews } = state;
+  const { agents, plans, links, approvals, changes, overlaps, previews, assumptions } = state;
   const [layout, set] = useSaved<Layout>(props.storage, { positions: {}, sizes: {}, expanded: [], folded: [] });
   const [selected, pick] = useState('');
   const flow = useReactFlow<Item>();
@@ -613,12 +613,12 @@ function Board(props: Props & { storage: string; tab?: Tab; newView(): void; chi
 
   const all = useMemo(() => {
     const working = new Set(agents.filter((a) => a.status === 'running').map((a) => a.id));
-    const own = [...teamEdges(plans), ...edgesFrom(links, agents, changes), ...overlapEdges(overlaps, previews, agents)].map((e): Edge => ({
+    const own = [...teamEdges(plans), ...edgesFrom(links, agents, changes), ...overlapEdges(overlaps, previews, assumptions, agents)].map((e): Edge => ({
       ...e,
       data: { ...e.data, live: e.type !== 'overlap' && e.type !== 'broken' && (working.has(e.source) || working.has(e.target)) },
     }));
     return [...own, ...subagentEdges(library.all)];
-  }, [agents, plans, links, changes, overlaps, previews, library.all]);
+  }, [agents, plans, links, changes, overlaps, previews, assumptions, library.all]);
   const shown = new Set(nodes.map((n) => n.id));
   const possible = all.filter((e) => shown.has(e.source) && shown.has(e.target));
   const off = layout.off ?? [];

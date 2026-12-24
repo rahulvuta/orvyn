@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { EdgeLabelRenderer, Handle, MarkerType, Position, useInternalNode, type Edge, type EdgeProps } from '@xyflow/react';
 import { Check, CircleQuestionMark, LoaderCircle, Unlink } from 'lucide-react';
-import { overlapText, previewText, type Overlap, type Preview } from '../shared/impact.ts';
+import { assumptionText, overlapText, previewText, type Assumption, type Overlap, type Preview } from '../shared/impact.ts';
 import type { Agent, Change, Link } from '../shared/types.ts';
 import { changeLabel } from './merge.tsx';
-import { bad, nameIn } from './notes.ts';
+import { lineTag, nameIn } from './notes.ts';
 
 /** Color means relationship, everywhere in Orvyn. The values match --chat, --review, --subagent, --wait and --bad in style.css. */
 export const LINES = {
@@ -58,23 +58,27 @@ export function edgesFrom(links: Link[], agents: Agent[], changes: Change[]): Ed
   return [...found.values()];
 }
 
-/** One line per pair whose unlanded edits meet, for as long as they do. It is broken if testing them together said so. */
-export function overlapEdges(overlaps: Overlap[], previews: Preview[], agents: Agent[]): Edge[] {
+/** One line per pair whose unlanded edits meet, for as long as they do. It is broken if testing them together or a stated assumption said so. */
+export function overlapEdges(overlaps: Overlap[], previews: Preview[], assumptions: Assumption[], agents: Agent[]): Edge[] {
   const pairs = Map.groupBy(overlaps, (o) => o.agents.toSorted().join(':'));
   return [...pairs].map(([pair, all]) => {
     const [source, target] = pair.split(':');
     const preview = previews.find((p) => p.agents.join(':') === pair);
     const meets = overlapText(all[0], nameIn(agents)) + (all.length > 1 ? `, and ${all.length - 1} more` : '');
-    const said = [preview && previewText(preview, nameIn(agents)), meets].filter(Boolean);
-    const type: Line = bad(preview) ? 'broken' : 'overlap';
-    return { id: `overlap:${pair}`, source, target, type, focusable: false, selectable: false, data: { label: said.join('\n'), preview }, ariaLabel: said.join('. ') };
+    const expected = assumptions.filter((a) => a.state === 'broken' && [a.by, a.of].sort().join(':') === pair).map((a) => assumptionText(a, nameIn(agents)));
+    const said = [preview && previewText(preview, nameIn(agents)), ...expected, meets].filter(Boolean);
+    const tag = lineTag(pair, { previews, assumptions });
+    const type: Line = tag ? 'broken' : 'overlap';
+    return { id: `overlap:${pair}`, source, target, type, focusable: false, selectable: false, data: { label: said.join('\n'), preview, tag }, ariaLabel: said.join('. ') };
   });
 }
 
+type Tag = ReturnType<typeof lineTag>;
+
 /** What testing the pair said, on its line: words for a break, else a small seal whose words show on pointing. */
-function Verdict({ preview: p, label, x, y, up }: { preview: Preview; label: string; x: number; y: number; up: boolean }) {
-  if (!bad(p)) {
-    if (p.state === 'waiting' && !p.testing) return null;
+function Verdict({ preview: p, tag, label, x, y, up }: { preview?: Preview; tag: Tag; label: string; x: number; y: number; up: boolean }) {
+  if (!tag) {
+    if (!p || (p.state === 'waiting' && !p.testing)) return null;
     return (
       <span className="wire-seal" data-up={up} data-state={p.testing ? 'testing' : p.state} style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }} aria-hidden>
         {p.testing ? <LoaderCircle /> : p.state === 'passes' ? <Check /> : <CircleQuestionMark />}
@@ -84,10 +88,10 @@ function Verdict({ preview: p, label, x, y, up }: { preview: Preview; label: str
   // A click reaches the line's own handler, which opens the chat where every name can be read.
   return (
     <button className="wire-tag nopan nodrag" data-up={up} style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }} aria-label={label} title={label}>
-      {p.testing ? <LoaderCircle className="spin" /> : <Unlink />}
-      <strong>{p.state === 'breaks' ? 'Breaks together' : 'Conflicts'}</strong>
-      <span>{p.names[0]}</span>
-      {p.names.length > 1 && <small>+{p.names.length - 1}</small>}
+      {tag.testing ? <LoaderCircle className="spin" /> : <Unlink />}
+      <strong>{tag.head}</strong>
+      <span>{tag.names[0]}</span>
+      {tag.names.length > 1 && <small>+{tag.names.length - 1}</small>}
     </button>
   );
 }
@@ -120,9 +124,9 @@ function Wire({ id, source, target, type, data, markerStart, markerEnd }: EdgePr
     ? `M${x1},${y1} C${x1},${y1 + sy * bend} ${x2},${y2 - sy * bend} ${x2},${y2}`
     : `M${x1},${y1} C${x1 + sx * bend},${y1} ${x2 - sx * bend},${y2} ${x2},${y2}`;
   let [mx, my] = [(x1 + x2) / 2, (y1 + y2) / 2];
-  const preview = data?.preview as Preview | undefined;
+  const preview = data?.preview as Preview | undefined, tag = data?.tag as Tag;
   // Two cards side by side leave no room for words between them, so a broken line hangs under both, tag and all.
-  if (bad(preview) && !upright) {
+  if (tag && !upright) {
     const [ya, yb] = [p.y + p.h - 5, q.y + q.h - 5];
     if (Math.abs(ya - yb) > 100) {
       // One is open: the tag goes under the closed card, where the chat does not cover it.
@@ -158,12 +162,12 @@ function Wire({ id, source, target, type, data, markerStart, markerEnd }: EdgePr
           style={{ offsetPath: `path("${path}")`, animationDirection: data.reverse ? 'reverse' : 'normal' }}
         />
       )}
-      {preview && (
+      {(preview || tag) && (
         <EdgeLabelRenderer>
-          <Verdict preview={preview} label={String(data!.label)} x={mx} y={my} up={up} />
+          <Verdict preview={preview} tag={tag} label={String(data!.label)} x={mx} y={my} up={up} />
         </EdgeLabelRenderer>
       )}
-      {over && !bad(preview) && (
+      {over && !tag && (
         <EdgeLabelRenderer>
           <div
             className="wire-label"
