@@ -58,7 +58,7 @@ test('two changes that break together are found and both told before either hand
   const before = [state(t.dir(a)), state(t.dir(b))];
   const found = await t.verdict('breaks');
   assert.deepEqual(found, { agents: [a, b].toSorted(), state: 'breaks', testing: false, names: [PRICE], why: '' });
-  assert.equal(previewText(found, t.name), `Together, the work of ${found.agents.map(t.name).join(' and ')} breaks: ${PRICE}`);
+  assert.equal(previewText(found, t.name), `Together, the work of ${found.agents.map(t.name).join(' and ')} fails this test: ${PRICE}`);
   assert.deepEqual((await t.engine.state()).previews, [found]);
   assert.ok(heard.some((p) => p[0]?.testing && p[0].state === 'waiting'), 'the user sees that it is being tested');
   assert.deepEqual(heard.at(-1), [found]);

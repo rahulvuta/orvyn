@@ -35,6 +35,7 @@ import type { Marks } from './impact.tsx';
 import { ChangesPage, MergeLine } from './merge.tsx';
 
 import type { News } from './news.ts';
+import { firstChange } from './notes.ts';
 import { needsYou, PlanPanel } from './plans.tsx';
 import { notify } from './notify.tsx';
 import { Inspector, NewAgent, OpenProject, overlapNotes } from './panels.tsx';
@@ -118,7 +119,7 @@ export function App() {
     // Keep the selected conversation or proposal stable when new work arrives.
     chooseHistory(undefined);
     if (id === undefined && show === 'sessions') id = state?.agents.at(-1)?.id;
-    if (id === undefined && show === 'git') id = state?.changes.findLast((c) => c.state !== 'canceled')?.id;
+    if (id === undefined && show === 'git') id = firstChange(state?.changes ?? [])?.id;
     const update = () => {
       setSearch(null);
       copy(undefined);

@@ -146,18 +146,24 @@ test('a person follows the demo in a browser, from the break on the canvas to th
     await page.open(link);
 
     await see(/Demo: the two agents are recorded\. The merging and testing are real\./);
-    await button(new RegExp(`Breaks together\\s+${TEST_NAME}`));
+    await button(new RegExp(`Together, this test fails\\s+${TEST_NAME}`));
     await click(/Integration queue/);
     await see(/When an Orvyn agent hands in work, it is tested here/);
 
-    await click(/Ready to land\s+Make cartTotal\(\) return whole cents/);
+    // Opened again, it shows the change that waits for you and not the newer one behind it.
+    await button(/Ready to land\s+Make cartTotal\(\) return whole cents/);
+    await button(/In line\s+Add shipping, free from \$50/);
+    await click(/^\s*Canvas\s*$/);
+    await click(/Integration queue/);
     await click(/^\s*Land it\s*$/);
     await click(/Blocked\s+Add shipping, free from \$50/);
     await see(/Why it is blocked/);
+    await see(/return cartTotal\(lines\) >= 50 \? 0 : 5;/, '.diff-body');
     await see(new RegExp(`Both together\\s+Failed[^]*${TEST_NAME}`), 'aside');
 
     await click(/Ready to land\s+Free shipping from \$50/);
     await see(/Both together\s+Passed/, 'aside');
+    await see(/return cartTotal\(lines\) >= 5000 \? 0 : 5;/, '.diff-body');
     await click(/^\s*Land it\s*$/);
     await button(/Landed\s+Free shipping from \$50/);
     await see(/orvyn\/integration\s+2 landed/);

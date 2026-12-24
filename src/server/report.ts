@@ -261,7 +261,7 @@ export function page(r: Report, secret: Private): string {
   const tagged = conflict ? v.conflicts : own.map(testName);
   const story = !combined ? '' : `<div class="story">
 ${r.only ? card('Landed first', met[0]) : `<div class="side"><small>Already there</small><strong>The landed code</strong><span class="who">${met.length ? `with ${met.map((s) => `#${s.id}`).join(', ')}` : ''}</span></div>`}
-<div class="wire"><div class="tag"><b>${conflict ? 'Conflicts' : 'Breaks together'}</b>${tagged.length ? `<span>${t(tagged[0], 120)}${tagged.length > 1 ? ` and ${tagged.length - 1} more` : ''}</span>` : ''}</div></div>
+<div class="wire"><div class="tag"><b>${conflict ? 'Conflicts' : !tagged.length ? 'Breaks together' : `Together, ${tagged.length === 1 ? 'this test fails' : 'these tests fail'}`}</b>${tagged.length ? `<span>${t(tagged[0], 120)}${tagged.length > 1 ? ` and ${tagged.length - 1} more` : ''}</span>` : ''}</div></div>
 ${card('Blocked', change)}
 ${fix ? `<div class="link"></div>${card(`Fixed and landed as ${short(fix.commit)}`, fix, ' fixed')}` : ''}
 </div>`;

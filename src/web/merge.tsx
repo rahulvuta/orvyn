@@ -247,12 +247,13 @@ function Parts({ file, parts, all }: { file: DiffFile; parts: Part[]; all: boole
   );
 }
 
-/** One change as tabs of files, with the picked one's lines below. Files sorted by risk come with their parts, and routine ones are folded. */
-function DiffPanel({ head, files: every, empty, children }: { head: ReactNode; files: (DiffFile & Partial<RiskFile>)[]; empty: ReactNode; children?: ReactNode }) {
+/** One change as tabs of files, with the picked one's lines below. Files sorted by risk come with their parts, and routine ones are folded unless `open`, or if there is nothing else to show. */
+function DiffPanel({ head, files: every, empty, open, children }: { head: ReactNode; files: (DiffFile & Partial<RiskFile>)[]; empty: ReactNode; open?: boolean; children?: ReactNode }) {
   const [shown, show] = useState('');
-  const [all, showAll] = useState(false);
+  const [chosen, showAll] = useState<boolean>();
   const [more, showMore] = useState(false);
   const vital = every.filter((f) => f.level !== 0), folded = every.length - vital.length;
+  const all = chosen ?? (open || !vital.length);
   const files = all || more || !vital.length ? every : vital;
   const at = Math.max(0, files.findIndex((f) => f.path === shown));
   const file = files[at];
@@ -402,6 +403,8 @@ function ChangePanel({ focus, change: c, agent, agents, onShow }: {focus(id:stri
         }
         files={files}
         empty={loading.error || (loading.busy ? 'Reading the change…' : 'No difference to show.')}
+        // New code that nothing uses yet counts as routine, and is often what does not fit.
+        open={c.state === 'blocked'}
       >
         {c.state === 'blocked' && (
           <div className="callout">

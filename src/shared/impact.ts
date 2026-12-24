@@ -84,7 +84,7 @@ export type Preview = {
 export function previewText({ agents, state, testing, names, why }: Preview, nameOf: (id: string) => string) {
   const [one, two] = agents.map(nameOf), list = `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`;
   if (state === 'passes') return `Together, the work of ${one} and ${two} passes the tests that cover it`;
-  if (state === 'breaks') return `Together, the work of ${one} and ${two} breaks: ${list}`;
+  if (state === 'breaks') return `Together, the work of ${one} and ${two} fails ${names.length === 1 ? 'this test' : 'these tests'}: ${list}`;
   if (state === 'conflicts') return `The work of ${one} and ${two} conflicts in ${list}`;
   if (state === 'none') return `The work of ${one} and ${two} together has no verdict. ${why}`;
   return testing ? `Testing the work of ${one} and ${two} together` : '';

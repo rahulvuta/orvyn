@@ -101,7 +101,7 @@ test('the demo pair: a report of the blocked change says what broke and, once it
   // 4: the failing test, and the three runs.
   const failing = part(html, 'The failing test');
   assert.match(failing, /a \$20 cart pays for shipping test\/shipping\.test\.ts:5:1 AssertionError .*0 !== 5/);
-  assert.match(read(html), /Breaks together a \$20 cart pays for shipping Blocked/);
+  assert.match(read(html), /Together, this test fails a \$20 cart pays for shipping Blocked/);
   assert.match(failing, /This change and the landed code together Failed, exit code 1 env .*This change by itself Passed, exit code 0 .*The landed code by itself Passed, exit code 0/);
   assert.doesNotMatch(failing, /worktrees/);
   // 5: the agent's own part of the fix, without the landed code that was merged in.

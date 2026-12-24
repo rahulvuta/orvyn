@@ -149,7 +149,7 @@ This depends on the agent writing a test that matters, so it does not catch ever
 
 Open a change in the merge line to see which functions it changes, what depends on them and which tests cover them. What the TypeScript compiler now rejects comes first, then code that may break because something it uses was removed or has a new signature, then code that still fits but may behave differently. **Show in graph** marks those places. When a change is blocked, you also see which landed code it relies on that changed since it was started.
 
-The diff is sorted by that. Lines that could break other code come first, each with the reason, such as "cartTotal: 3 places may break". Routine changes are folded behind their count and open with a click: code nothing else uses, new code, docs, tests and lock files. What the graph cannot judge, such as settings, SQL or CSS, always stays open. Without a prediction you see the plain diff.
+The diff is sorted by that. Lines that could break other code come first, each with the reason, such as "cartTotal: 3 places may break". Routine changes are folded behind their count and open with a click: code nothing else uses, new code, docs, tests and lock files. A blocked change opens in full, and so does one with only routine changes. What the graph cannot judge, such as settings, SQL or CSS, always stays open. Without a prediction you see the plain diff.
 
 The agent of a blocked change is sent only the tests that fail, their errors and the likely cause. This reads the output of `node --test`, Vitest, Jest, pytest and `tsc`; from other tools it gets the end of the output. You always see all of it.
 
