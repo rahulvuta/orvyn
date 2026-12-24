@@ -12,7 +12,7 @@ import type { Plan } from '../shared/plan.ts';
 import { asData } from './data.ts';
 import { canMove } from './status.ts';
 import { Loop } from './stuck.ts';
-import { changeWorktrees, addWorktree, commitAll, diff, git, isDirty, merge, removeIfUnchanged, repoRoot, runSetup, target, unresolved } from './worktrees.ts';
+import { changeWorktrees, addWorktree, commitAll, diff, git, isDirty, merge, removeIfUnchanged, repoRoot, runSetup, target, unresolved, withBoth } from './worktrees.ts';
 
 /** A problem to show the user as it is, not a fault in Orvyn. */
 export class UserError extends Error {}
@@ -366,9 +366,22 @@ export class Engine {
   setChange(id: number, to: { state?: Change['state']; review?: Change['review'] }, detail = '') {
     const now = { ...this.change(id), ...to };
     this.db.prepare('UPDATE changes SET state = ?, review = ?, detail = ?, at = ? WHERE id = ?').run(now.state, now.review, detail, Date.now(), id);
-    // What landed is no longer the agent's own difference.
-    if (to.state === 'landed') this.patch(now.agentId, { base: now.head });
     this.log(now.agentId, 'change', { id, ...to, detail });
+  }
+
+  async landed(id: number, detail: string) {
+    const { agentId, head } = this.change(id);
+    this.setChange(id, { state: 'landed' }, detail); // first, so that it cannot land twice
+    await this.notOwn(agentId, head);
+  }
+
+  /** From now on, what this commit holds does not count as the agent's own work. Its change can land while other landed code is merged into its worktree, so neither may undo the other. */
+  private async notOwn(agentId: string, commit: string) {
+    for (;;) {
+      const { base, project } = this.row(agentId);
+      const both = await withBoth(project, base, commit).catch((e) => { console.error(e); return commit; });
+      if (this.row(agentId).base === base) return this.patch(agentId, { base: both });
+    }
   }
 
   /** A better title for what an agent works on. Its name and task stay. */
@@ -416,14 +429,17 @@ export class Engine {
     if (signal.aborted) return;
     if (!existsSync(a.worktree)) throw new Error(`Its worktree is missing: ${a.worktree}`);
     if (a.bring_in) {
+      const landed = a.bring_in;
       if (a.access === 'read') { // a reader looks at exactly this commit, and has no work of its own to keep
         await git(a.worktree, ['reset', '-q', '--hard', a.bring_in]);
         await git(a.worktree, ['clean', '-fdq']);
+        this.patch(id, { base: landed });
       } else {
         await commitAll(a.worktree, 'Work in progress');
-        await merge(a.worktree, a.bring_in, 'Bring in the landed code');
+        await merge(a.worktree, landed, 'Bring in the landed code');
+        await this.notOwn(id, landed);
       }
-      this.patch(id, { base: a.bring_in, bring_in: null });
+      if (this.row(id).bring_in === landed) this.patch(id, { bring_in: null }); // else newer code landed meanwhile
     }
     const context = a.session ? '' : await this.firstMessage(toAgent(a));
     if (signal.aborted) return;

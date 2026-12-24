@@ -184,7 +184,7 @@ export class Queue {
     const now = await target(repo);
     if (now.commit !== v.target) return this.engine.setChange(id, { state: 'submitted' }, 'The landed code moved. Testing again.');
     try { await moveTarget(repo, v.merged, now.ref); } catch (e) { throw new UserError((e as Error).message); }
-    this.engine.setChange(id, { state: 'landed' }, `Landed as ${v.merged.slice(0, 7)}`);
+    await this.engine.landed(id, `Landed as ${v.merged.slice(0, 7)}`);
   }
 
   async cancel(id: number) {
@@ -216,7 +216,7 @@ export class Queue {
   private async details(id: number) {
     const change = this.engine.change(id);
     const repo = this.engine.project()?.path;
-    const diff = repo ? await diffText(repo, [`${change.base}...${change.head}`]) : '';
+    const diff = repo ? await diffText(repo, [`${change.base}..${change.head}`]) : '';
     return { validation: this.validation(id), diff, reports: reportsOf(this.db, id) };
   }
 

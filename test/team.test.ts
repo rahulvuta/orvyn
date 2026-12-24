@@ -365,3 +365,42 @@ test('a reviewer is told truthfully why it has no context pack', async () => {
   assert.equal(given.pack, null);
   assert.match(given.problem, /different version than the landed code/);
 });
+
+for (const first of ['the landed code reaches it', 'its own change lands']) test(`what landed is not an agent's own work any more, also if ${first} first`, async () => {
+  const t = await setup({ check: 'true' });
+  const other = await t.add('claude'), id = await t.add('codex');
+  const ready = (n: number) => until(`#${n} to pass`, () => t.engine.change(n).state === 'awaiting');
+  t.write(other, 'other\n', 'other.ts');
+  t.write(id, 'mine\n', 'mine.ts');
+  const theirs = await t.engine.submitChange(other, 'theirs'), mine = await t.engine.submitChange(id, 'mine');
+  await ready(theirs.id);
+  await t.queue.land(theirs.id);
+  const landed = git(t.repo, 'rev-parse', 'orvyn/integration').trim();
+  await ready(mine.id);
+  if (first === 'the landed code reaches it') {
+    t.finish(id);
+    await t.status(id, 'completed');
+    t.engine.tell(id, 'It changed.', landed);
+    await t.heard(id, 2);
+    await t.queue.land(mine.id);
+  } else {
+    t.engine.tell(id, 'It changed.', landed); // waits for the end of this turn
+    await t.queue.land(mine.id);
+    t.finish(id);
+    await t.heard(id, 2);
+  }
+  assert.equal(await t.engine.changes(id), '');
+  t.finish(id);
+  await t.status(id, 'completed');
+  await settle();
+  assert.equal(t.sent(id).length, 2, 'it is not asked to hand in again');
+  await assert.rejects(t.engine.submitChange(id, 'again'), /nothing to submit/);
+
+  t.write(id, 'more\n', 'more.ts');
+  const next = await t.engine.submitChange(id, 'more');
+  const { diff } = await t.queue.routes('GET', ['changes', String(next.id)], {}) as { diff: string };
+  assert.deepEqual([...diff.matchAll(/^diff --git a\/(\S+)/gm)].map((m) => m[1]), ['more.ts']);
+  await ready(next.id);
+  await t.queue.land(next.id);
+  assert.equal(await t.engine.changes(id), '');
+});

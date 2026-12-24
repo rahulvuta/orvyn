@@ -155,7 +155,7 @@ export class Reviews {
 
   private async lines(change: Change) {
     const repo = this.engine.project()!.path;
-    return readDiff(await diffText(repo, [`${change.base}...${change.head}`]));
+    return readDiff(await diffText(repo, [`${change.base}..${change.head}`]));
   }
 
   // --- the verdict ---

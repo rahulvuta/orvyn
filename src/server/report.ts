@@ -81,7 +81,7 @@ export async function gather({ db, engine }: { db: DatabaseSync; engine: Engine 
 
   const report: Report = {
     made: Date.now(), demo: engine.demo,
-    change: { ...side(change, 'blocked', ''), state: change.state, detail: event(change.agentId, id, 'blocked')!.detail, head: change.head, diff: await diffText(repo, [`${change.base}...${change.head}`]) },
+    change: { ...side(change, 'blocked', ''), state: change.state, detail: event(change.agentId, id, 'blocked')!.detail, head: change.head, diff: await diffText(repo, [`${change.base}..${change.head}`]) },
     validation, met: landed, only,
     relies: (relies?.changes ?? []).map((c) => ({ ...c, by: landed.findLast((s) => impactOf(s.id)?.changes.some((x) => x.id === c.id))?.id })),
     uses: relies?.affected ?? [],

@@ -108,6 +108,18 @@ export async function combine(repo: string, a: string, b: string): Promise<{ com
   return { commit: (await git(repo, [...await identity(repo), 'commit-tree', '--no-gpg-sign', '-p', a, '-p', b, '-m', 'Preview', tree])).trim(), conflicts };
 }
 
+/** The one of two commits that has the other in it, or else a new commit with what both hold. */
+export async function withBoth(repo: string, a: string, b: string) {
+  const has = (one: string, two: string) => git(repo, ['merge-base', '--is-ancestor', two, one]).then(() => true, () => false);
+  if (await has(b, a)) return b;
+  if (await has(a, b)) return a;
+  const { commit } = await combine(repo, a, b);
+  if (!commit) return b;
+  // It is on no branch, so without this Git would delete it after some weeks.
+  await git(repo, ['update-ref', `refs/orvyn/bases/${commit}`, commit]);
+  return commit;
+}
+
 /** Whether a new file cannot go there: something is there, in any letter case, or a link or a file stands where a folder has to be. */
 export async function taken(repo: string, commit: string, path: string) {
   const want = path.toLowerCase();
