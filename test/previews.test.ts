@@ -127,6 +127,31 @@ test('a removed export that the other imports is a break, though no test can be 
   assert.match(t.told(b)[0], /does not provide an export named 'products'/);
 });
 
+test('a new test of one agent counts, though what it imports has no link to it any more', async () => {
+  const t = await shop(), { a, b } = t;
+  t.edit(a, 'src/catalog.ts', 'export const products', 'const products');
+  t.write(b, "import { products } from './catalog.ts';\nexport const names = (): string[] => products.map((p) => p.name);\n", 'src/names.ts');
+  t.write(b, "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { names } from '../src/names.ts';\ntest('names', () => { assert.equal(names()[0], 'Mug'); });\n", 'test/names.test.ts');
+  t.used(b);
+  assert.deepEqual((await t.verdict('breaks')).names, ['test/names.test.ts']);
+});
+
+test('a pair is tested again without a new edit when the check command changes or other work lands', async () => {
+  const t = await shop(''), { a, b } = t;
+  t.edit(a, 'src/cart.ts', DOC, `${DOC}, before shipping`); t.shipping(b, t.counting);
+  await t.verdict('none', 'Set a check command to have it tested.');
+  await t.engine.openProject(t.repo, '', CHECK);
+  await t.verdict('passes');
+  assert.equal(t.count(), 1);
+  const c = await t.add('claude');
+  t.write(c, 'mine\n', 'notes.md');
+  const { id } = await t.engine.submitChange(c, 'Notes');
+  await until('ready', () => t.engine.change(id).state === 'awaiting');
+  await t.queue.land(id);
+  await until('it is tested on top of what landed', () => t.count() === 2 && !t.one()!.testing);
+  assert.equal(t.one()!.state, 'passes');
+});
+
 test('a text conflict is shown without running tests, and told only if no overlap already named it', async () => {
   const t = await shop(), { a, b } = t;
   t.write(a, 'yours\n', 'notes.md'); t.write(b, 'mine\n', 'notes.md'); t.used(a); t.used(b);

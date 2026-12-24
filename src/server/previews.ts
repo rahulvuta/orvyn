@@ -8,7 +8,7 @@ import { gitText } from './extract.ts';
 import { asTheAgentSees, failures, place, report } from './failures.ts';
 import type { Impacts } from './impacts.ts';
 import type { Queue } from './queue.ts';
-import { checkout, combine, filesAt, runChecked } from './worktrees.ts';
+import { checkout, combine, filesAt, git, runChecked } from './worktrees.ts';
 
 /** An agent's unlanded work at one moment. */
 type Work = { base: string; head: string; tree: string };
@@ -174,7 +174,9 @@ export class Previews {
     signal.throwIfAborted();
     if (!impact) return none('The code could not be read, so the tests that cover it are not known.');
     const inBoth = new Set((await filesAt(repo, both)).filter(tests.runs));
-    const picked = this.impacts.testFiles(impact, repo).filter((f) => inBoth.has(f));
+    // Their own tests always count: one that imports what the other removed has no link to it any more.
+    const edited = (await git(repo, ['diff', '--name-only', '-z', landed, both])).split('\0');
+    const picked = [...new Set([...this.impacts.testFiles(impact, repo), ...edited])].filter((f) => inBoth.has(f));
     if (!picked.length) return none('No test covers this code.');
 
     /** Null if this commit has none of the tests. */

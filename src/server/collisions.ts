@@ -38,12 +38,17 @@ export class Collisions {
       const { agent, event: { type, data }, change } = m;
       if (type === 'tool' && data.state !== 'started' && agent.access === 'write') {
         this.busy.add(agent.id);
-        // Free again only when the look begins, so at most one waits its turn.
-        this.timer ??= setTimeout(() => void this.impacts.next(() => this.look()), this.wait).unref();
+        this.soon();
       }
       if ((type === 'status' && agent.status === 'canceled') || (type === 'change' && change && ['landed', 'canceled'].includes(change.state))) this.end(agent.id);
     });
+    // Another check command may give a verdict where there was none.
+    const before = o.engine.onProject;
+    o.engine.onProject = () => { before(); this.last = ''; this.soon(); };
   }
+
+  /** Free again only when the look begins, so at most one waits its turn. */
+  private soon() { this.timer ??= setTimeout(() => void this.impacts.next(() => this.look()), this.wait).unref(); }
 
   private open(): Overlap[] {
     return (this.db.prepare('SELECT o.data FROM overlaps o JOIN agents a ON a.id = o.one WHERE o.open AND a.project = ? ORDER BY o.rowid').all(this.engine.project()?.path ?? '') as { data: string }[]).map((r) => JSON.parse(r.data));
@@ -51,9 +56,10 @@ export class Collisions {
 
   private announce() { this.engine.announce({ kind: 'overlaps', overlaps: this.open() }); }
 
-  /** Its work landed or is gone. If it goes on, the next look finds what is left. */
+  /** Its work landed or is gone. The next look finds what is left, for the others on top of what landed. */
   private end(agentId: string) {
     this.last = '';
+    this.soon();
     this.previews?.drop(agentId);
     if (this.db.prepare('UPDATE overlaps SET open = 0 WHERE open AND (one = ? OR two = ?)').run(agentId, agentId).changes) this.announce();
   }
