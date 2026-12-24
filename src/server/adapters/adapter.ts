@@ -26,8 +26,10 @@ export type OpenOptions = {
   forkId?: string;
   /** The role's own part, after INSTRUCTIONS. */
   instructions: string;
-  /** With `read`, every file edit is refused. A command the user allows can still write. */
+  /** With `read`, every file edit is refused. A command the user allows can still write with Codex, and with Claude only outside the worktree's files. */
   access: 'read' | 'write';
+  /** Folders with Orvyn's own tokens, which an agent must not read. Claude only. */
+  hidden?: string[];
   /** Orvyn's tool server, the only one an agent may load besides `outside`. The token says which agent is calling. */
   mcp?: { url: string; token: string; tools: string[] };
   /** Servers from outside, granted by the role. Every call to one asks the user. */

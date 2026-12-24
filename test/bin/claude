@@ -14,7 +14,7 @@ const status = [];
 let started;
 const start = ({ mcpServers = {}, disallowedTools }) => {
   if (mcpServers.orvyn) status.push({ name: 'orvyn', status: 'connected' });
-  note({ provider: 'claude', mcpServers, allowed: option('--allowedTools').split(','), denied: disallowedTools ?? option('--disallowedTools').split(','), strict: argv.includes('--strict-mcp-config') });
+  note({ provider: 'claude', mcpServers, allowed: option('--allowedTools').split(','), denied: disallowedTools ?? option('--disallowedTools').split(','), strict: argv.includes('--strict-mcp-config'), settings: JSON.parse(option('--settings') || 'null') });
   started = Promise.all(Object.entries(mcpServers).filter(([n]) => n !== 'orvyn').map(async ([name, s]) => {
     const env = { ...(process.env.CLAUDE_CODE_MCP_ALLOWLIST_ENV === '1' ? getDefaultEnvironment() : process.env), ...fill(s.env) };
     try { clients[name] = await connect({ ...s, env, headers: fill(s.headers) }); status.push({ name, status: 'connected' }); } catch (e) { status.push({ name, status: 'failed', error: e.message }); }
@@ -42,6 +42,11 @@ lines(async (m) => {
     const part = (event) => say({ type: 'stream_event', session_id, parent_tool_use_id: null, event });
     part({ type: 'message_start', message: { usage: { input_tokens: 6, ...cache, output_tokens: 1 } } });
     part({ type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens } });
+  }
+  const host = /reach (\S+\.test)/.exec(m.message.content)?.[1];
+  if (host) { // the sandbox asks about a host this way
+    const id = crypto.randomUUID();
+    await new Promise((ok) => { answers.set(id, ok); say({ type: 'control_request', request_id: id, request: { subtype: 'can_use_tool', tool_name: 'SandboxNetworkAccess', input: { host }, tool_use_id: id } }); });
   }
   const call = wanted(m.message.content);
   if (call) {

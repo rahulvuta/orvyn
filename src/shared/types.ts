@@ -63,7 +63,7 @@ export const pausedByOrvyn = (a: Agent) => a.status === 'waiting' && /^(Interrup
 export type Approval = {
   id: string;
   agentId: string;
-  kind: 'command' | 'files' | 'tool' | 'outside';
+  kind: 'command' | 'files' | 'tool' | 'outside' | 'network';
   /** The exact action. Shown to the user and never edited after it is asked. */
   action: string;
   cwd: string;

@@ -210,7 +210,7 @@ function Editor({ draft, tools, servers, onClose }: { draft: Draft; tools: ToolI
             <input type="radio" name="access" checked={d.access === 'write'} onChange={() => set({ access: 'write' })} />
             May edit files in its worktree
           </label>
-          {d.access === 'read' && <small>Orvyn refuses its file edits. A command you allow can still change files.</small>}
+          {d.access === 'read' && <small>Orvyn refuses its file edits. A Codex command you allow can still change files.</small>}
         </fieldset>
         <fieldset className="stack">
           <legend>Orvyn tools</legend>

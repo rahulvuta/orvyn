@@ -203,7 +203,7 @@ export function NewAgent({ role: first = 'worker', onDone }: { role?: string; on
         {role && (
           <small>
             {role.access === 'read'
-              ? 'Read-only: its file edits are refused. A command you allow can still change files.'
+              ? 'Read-only: its file edits are refused. A Codex command you allow can still change files.'
               : 'May edit files in its own worktree.'}
           </small>
         )}
@@ -272,7 +272,7 @@ export function NewAgent({ role: first = 'worker', onDone }: { role?: string; on
   );
 }
 
-const KIND = { command: 'wants to run', files: 'wants to change', tool: 'wants to use', outside: 'wants to use an outside tool' };
+const KIND = { command: 'wants to run', files: 'wants to change', tool: 'wants to use', outside: 'wants to use an outside tool', network: 'wants to reach' };
 
 /** What allowing it means, in words. */
 export function Consequence({ approval: p, agent }: { approval: Approval; agent?: Agent }) {
@@ -282,6 +282,13 @@ export function Consequence({ approval: p, agent }: { approval: Approval; agent?
           <>
             The tool runs outside Orvyn and can do whatever its server can.
             {agent?.access === 'read' && ' Its role is read-only, but that does not hold for an outside tool you allow.'}
+          </>
+        ) : p.kind === 'network' ? (
+          <>Its commands can reach this host until its session ends, and can send it anything they can read.</>
+        ) : p.kind === 'command' && agent?.provider === 'claude' ? (
+          <>
+            In <span className="code">{p.cwd}</span>, in a sandbox: it can write only {agent.access === 'read' ? 'in temporary folders, not here' : 'here and in temporary folders'}.
+            It can still read most of your files and reach servers running on this Mac.
           </>
         ) : (
           <>

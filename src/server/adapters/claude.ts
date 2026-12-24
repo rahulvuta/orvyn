@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { query, type Options, type Query, type SDKControlGetUsageResponse, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { Limit, Limits, ProviderInfo, Usage } from '../../shared/types.ts';
 import { launch, usable } from '../outside.ts';
-import { writesInside } from '../worktrees.ts';
+import { git, writesInside } from '../worktrees.ts';
 import { cheap, INSTRUCTIONS, offered, SMALL, type Adapter, type OpenOptions, type Session } from './adapter.ts';
 
 const run = promisify(execFile);
@@ -24,8 +25,37 @@ const HIDDEN = ['Agent', 'Task', 'AskUserQuestion', 'EnterPlanMode', 'ExitPlanMo
 const isolated: Options = {
   settingSources: [], strictMcpConfig: true, permissionMode: 'default', disallowedTools: HIDDEN,
   // Background tasks and timers would start work outside a turn you asked for.
-  env: { ...process.env, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1', CLAUDE_CODE_DISABLE_CRON: '1' },
+  // npm's look for its own updates would ask you for the network after every `npm test` in the sandbox.
+  // The last one makes it say why it did not start, such as a sandbox it cannot set up.
+  env: { ...process.env, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1', CLAUDE_CODE_DISABLE_CRON: '1', npm_config_update_notifier: 'false', CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1' },
 };
+
+/** Sign-in files no agent needs. Claude Code hides some of these by itself; naming them keeps them hidden. */
+const SECRETS = ['.ssh', '.aws', '.config/gh', '.config/gcloud', '.config/git/credentials', '.git-credentials', '.netrc', '.npmrc', '.pypirc',
+  '.kube', '.docker/config.json', '.claude.json', '.claude/.credentials.json', '.codex/auth.json', 'Library/Keychains'].map((path) => `~/${path}`);
+/** Variables that look like they hold a secret, by their name or as a password inside a URL. */
+const secretVars = () => Object.entries(process.env).filter(([name, value]) => /^[A-Za-z_]\w*$/.test(name)
+  && (/TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|APIKEY|(^|_)(KEY|PAT|AUTH)($|_)/i.test(name) || /:\/\/[^/\s]*:[^/\s]*@/.test(value!))).map(([name]) => name);
+
+/**
+ * Commands run inside Claude Code's sandbox, and each one is still asked about. They write in the worktree and in temp
+ * folders, never in Git's own files, which Orvyn later uses outside the sandbox. A read-only role cannot write in the
+ * worktree either. If the sandbox cannot start, Claude Code stops with an error and no command runs.
+ */
+async function sandbox(o: OpenOptions, keys: string[]): Promise<NonNullable<Options['sandbox']>> {
+  // A worktree's .git is a file that points into the main repository. Both can be read and not written.
+  const shared = await git(o.cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir']).then((s) => [s.trim()], () => []);
+  return {
+    enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
+    filesystem: { denyWrite: [join(o.cwd, '.git'), ...shared, ...(o.access === 'read' ? [o.cwd] : [])], denyRead: o.hidden ?? [] },
+    credentials: {
+      preset: 'standard', files: SECRETS.map((path) => ({ path, mode: 'deny' as const })),
+      envVars: [...new Set([TOKEN, ...keys.filter(Boolean), ...secretVars()])].map((name) => ({ name, mode: 'deny' as const })),
+    },
+    // Tests that start a server on localhost need this. Any other host is asked about.
+    network: { allowLocalBinding: true },
+  };
+}
 
 const describe = (name: string, input: Record<string, any>) =>
   name === 'Bash' ? `$ ${input.command}` : name.startsWith('mcp__') ? name.slice(5).replace('__', ': ') : `${name} ${input.file_path ?? input.notebook_path ?? input.pattern ?? input.path ?? input.url ?? input.query ?? ''}`.trim();
@@ -112,7 +142,10 @@ export const claude: Adapter = {
         cwd: o.cwd, model: o.model, ...(cheap() && { effort: 'low' }), resume: o.forkId ?? o.resumeId, ...(o.forkId && { forkSession: true }), includePartialMessages: true,
         pathToClaudeCodeExecutable: await findClaude(),
         systemPrompt: { type: 'preset', preset: 'claude_code', append: `${INSTRUCTIONS}\n\n${o.instructions}` },
-        disallowedTools: o.access === 'read' ? [...HIDDEN, ...EDITS] : HIDDEN,
+        sandbox: await sandbox(o, outside.map((s) => s.key)),
+        settingsDelivery: 'argv', // it holds paths and variable names, no secrets
+        // The sandbox holds commands only. These rules keep the file tools out of the same places.
+        disallowedTools: [...HIDDEN, ...(o.access === 'read' ? EDITS : []), ...[...SECRETS, ...(o.hidden ?? []).map((path) => `/${path}`)].flatMap((path) => [`Read(${path})`, `Read(${path}/**)`])],
         ...(o.mcp && {
           // Without the allowlist setting, an outside command would get every variable you have set.
           env: { ...isolated.env, [TOKEN]: o.mcp.token, CLAUDE_CODE_MCP_ALLOWLIST_ENV: '1' },
@@ -126,10 +159,12 @@ export const claude: Adapter = {
             // Edits inside the worktree are the job, edits outside never happen.
             return path && writesInside(o.cwd, path) ? { behavior: 'allow', updatedInput: toolInput } : { behavior: 'deny', message: 'Orvyn only allows edits inside your own worktree.' };
           }
+          // The sandbox asks here before a command reaches a new host. A yes lasts as long as the session.
+          const host = name === 'SandboxNetworkAccess' ? String(toolInput.host) : '';
           const from = outside.find((s) => name.startsWith(`mcp__${s.name}__`))?.name;
           const { allow, note } = await o.onApproval({
-            kind: name === 'Bash' ? 'command' : from ? 'outside' : 'tool',
-            action: name === 'Bash' ? String(toolInput.command) : from ? `${from}: ${name.slice(from.length + 7)} ${JSON.stringify(toolInput, null, 2)}` : `${name} ${JSON.stringify(toolInput, null, 2)}`,
+            kind: host ? 'network' : name === 'Bash' ? 'command' : from ? 'outside' : 'tool',
+            action: host ? host : name === 'Bash' ? String(toolInput.command) : from ? `${from}: ${name.slice(from.length + 7)} ${JSON.stringify(toolInput, null, 2)}` : `${name} ${JSON.stringify(toolInput, null, 2)}`,
             cwd: o.cwd,
             reason: String(toolInput.description ?? decisionReason ?? '') + (blockedPath ? ` (path: ${blockedPath})` : ''),
           });

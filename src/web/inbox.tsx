@@ -9,6 +9,7 @@ import {
   FileDiff as FileDiffIcon,
   GitBranch,
   GitMerge,
+  Globe,
   ListChecks,
   MessageSquare,
   Plug,
@@ -34,6 +35,7 @@ const APPROVAL = {
   files: { title: 'Change files', asks: 'wants to change files', Icon: FileDiffIcon, hue: '#5aa2ff' },
   tool: { title: 'Use a tool', asks: 'wants to use a tool', Icon: Wrench, hue: '#a78bfa' },
   outside: { title: 'Use an outside tool', asks: 'wants to use an outside tool', Icon: Plug, hue: '#4fd08a' },
+  network: { title: 'Reach the network', asks: 'wants to reach the network', Icon: Globe, hue: '#5aa2ff' },
 };
 /** What can turn up here, for when nothing has. */
 const ASKS = [
@@ -366,7 +368,7 @@ function Permission({ approval: p, agent }: { approval: Approval; agent?: Agent 
   return (
     <>
       <dl className="facts">
-        <Fact icon={<SquareTerminal />} name={p.kind === 'files' ? 'Files' : p.kind === 'command' ? 'Command' : 'Call'}>
+        <Fact icon={<SquareTerminal />} name={p.kind === 'files' ? 'Files' : p.kind === 'command' ? 'Command' : p.kind === 'network' ? 'Host' : 'Call'}>
           <span className="command">
             <code>{p.action}</code>
             <button

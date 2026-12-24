@@ -438,6 +438,7 @@ export class Engine {
     const current = () => !closed && (session ? this.sessions.get(a.id) === session : this.turns.has(a.id));
     session = await this.adapters[a.provider as Provider].open({
       cwd: a.worktree, model: a.model, resumeId: a.session ?? undefined, forkId: a.session ? undefined : a.fork_source ?? undefined, access: a.access, ...this.equip(toAgent(a)),
+      hidden: [join(this.home, 'guests')],
       onEvent: (e) => {
         if (!current()) return;
         if (e.type === 'closed') closed = true;
