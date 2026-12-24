@@ -211,7 +211,7 @@ test('a path that is not a new test file of the project is refused, and so is a 
 });
 
 /** A test that notes its process and then waits for a file. */
-const hang = (t: Awaited<ReturnType<typeof shop>>) => stated(`writeFileSync(${JSON.stringify(t.file('pid'))}, String(process.pid)); while (!existsSync(${JSON.stringify(t.file('go'))})) await new Promise((r) => setTimeout(r, 20));`);
+const hang = (t: Awaited<ReturnType<typeof shop>>) => stated(`writeFileSync(${JSON.stringify(t.file('pid'))}, String(process.pid)); for (const end = Date.now() + 60_000; Date.now() < end && !existsSync(${JSON.stringify(t.file('go'))});) await new Promise((r) => setTimeout(r, 20));`);
 const running = async (t: Awaited<ReturnType<typeof shop>>) => {
   await until('the test', () => existsSync(t.file('pid')) && readFileSync(t.file('pid'), 'utf8'));
   const pid = Number(readFileSync(t.file('pid'), 'utf8'));
@@ -232,7 +232,7 @@ test('a hanging assumption is stopped when its overlap ends and on close, and th
   pid = await running(t);
 
   const c = await t.add('claude');
-  writeFileSync(join(t.dir(c), 'test/slow.test.ts'), `import { existsSync } from 'node:fs';\nimport { test } from 'node:test';\ntest('slow', async () => { while (!existsSync(${JSON.stringify(t.file('line'))})) await new Promise((r) => setTimeout(r, 20)); });\n`);
+  writeFileSync(join(t.dir(c), 'test/slow.test.ts'), `import { existsSync } from 'node:fs';\nimport { test } from 'node:test';\ntest('slow', async () => { for (const end = Date.now() + 60_000; Date.now() < end && !existsSync(${JSON.stringify(t.file('line'))});) await new Promise((r) => setTimeout(r, 20)); });\n`);
   const change = await t.engine.submitChange(c, 'Slow');
   await until('the assumption to stop', () => !alive(pid));
   await sleep(1000);

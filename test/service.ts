@@ -27,7 +27,8 @@ import { tempRepo } from '../spikes/shared.ts';
 import { fakeAdapter } from './fake.ts';
 
 export const until = async (what: string, ok: () => unknown) => {
-  for (let i = 0; i < 1000; i++) { if (await ok()) return; await new Promise((r) => setTimeout(r, 10)); }
+  // Long, for a machine that is busy with other tests. It only bounds what would never happen.
+  for (let i = 0; i < 3000; i++) { if (await ok()) return; await new Promise((r) => setTimeout(r, 10)); }
   throw new Error(`timed out waiting for ${what}`);
 };
 export const settle = () => new Promise((r) => setTimeout(r, 150));

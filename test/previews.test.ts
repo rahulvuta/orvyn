@@ -177,7 +177,7 @@ test('without a check command that can be narrowed there is no verdict, and noth
 });
 
 /** A test that notes its process and then waits for a file. */
-const hang = (t: Awaited<ReturnType<typeof shop>>, id: string) => t.shipping(id, '', `writeFileSync(${JSON.stringify(t.file('pid'))}, String(process.pid)); while (!existsSync(${JSON.stringify(t.file('go'))})) await new Promise((r) => setTimeout(r, 20));`);
+const hang = (t: Awaited<ReturnType<typeof shop>>, id: string) => t.shipping(id, '', `writeFileSync(${JSON.stringify(t.file('pid'))}, String(process.pid)); for (const end = Date.now() + 60_000; Date.now() < end && !existsSync(${JSON.stringify(t.file('go'))});) await new Promise((r) => setTimeout(r, 20));`);
 const running = async (t: Awaited<ReturnType<typeof shop>>) => {
   await until('the test', () => existsSync(t.file('pid')) && readFileSync(t.file('pid'), 'utf8'));
   const pid = Number(readFileSync(t.file('pid'), 'utf8'));
@@ -210,7 +210,7 @@ test('the merge line goes first, and the pair is tested afterwards', async () =>
   t.edit(a, 'src/cart.ts', DOC, `${DOC}, before shipping`); hang(t, b);
   const pid = await running(t);
   const c = await t.add('claude');
-  t.write(c, `import { existsSync } from 'node:fs';\nimport { test } from 'node:test';\ntest('slow', async () => { while (!existsSync(${JSON.stringify(t.file('line'))})) await new Promise((r) => setTimeout(r, 20)); });\n`, 'test/slow.test.ts');
+  t.write(c, `import { existsSync } from 'node:fs';\nimport { test } from 'node:test';\ntest('slow', async () => { for (const end = Date.now() + 60_000; Date.now() < end && !existsSync(${JSON.stringify(t.file('line'))});) await new Promise((r) => setTimeout(r, 20)); });\n`, 'test/slow.test.ts');
   const change = await t.engine.submitChange(c, 'Slow');
   await until('the preview to stop', () => !alive(pid));
   await sleep(1000);
