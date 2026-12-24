@@ -141,7 +141,7 @@ This decides nothing. The merge line stays the only gate, it always goes first, 
 
 ### When no test covers it
 
-A test has to exist to fail. So when an agent uses code that another is changing, it is also asked to state what it needs from that code, as one tiny test: for example, that `cartTotal()` returns dollars. Orvyn, not a model, runs that test on the landed code first and drops it if it already fails there. Then it runs it with the other agent's unlanded work. If it fails there twice, both agents are told once and you see it on the line. If the change is meant, the agent replaces or withdraws what it stated. The test never becomes part of a change.
+A test has to exist to fail. So when an agent uses code that another is changing, it is also asked to state what it relies on in that code today, as one tiny test: for example, that `cartTotal()` returns dollars. If it already writes for the other's change, there is nothing to state. Orvyn, not a model, runs that test on the landed code first and drops it if it already fails there. Then it runs it with the other agent's unlanded work. If it fails there twice, both agents are told once and you see it on the line. If the change is meant, the agent replaces or withdraws what it stated. The test never becomes part of a change.
 
 This depends on the agent writing a test that matters, so it does not catch everything. A change inside a function that touches neither its signature nor its description is no overlap, so then nobody is asked.
 

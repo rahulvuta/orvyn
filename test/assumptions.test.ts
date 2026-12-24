@@ -61,7 +61,7 @@ async function shop(o: { check?: string; role?: string; prepare?: (repo: string)
 test('an assumption finds what no test of either covers, tells both once, and lands nowhere', async () => {
   const t = await shop(), { a, b } = t;
   const [toA, toB] = await t.overlapped();
-  assert.match(toB, /state it with state_assumption[^]*src\/cart\.ts#cartTotal/);
+  assert.match(toB, /state that with state_assumption[^]*already written for their change, skip this[^]*src\/cart\.ts#cartTotal/);
   assert.doesNotMatch(toA, /state_assumption/);
   await until('the preview, which no test breaks', () => ['passes', 'none'].includes(t.engine.previews()[0]?.state ?? '') && !t.engine.previews()[0].testing);
   const heard: Assumption[][] = [];
@@ -88,7 +88,7 @@ test('an assumption finds what no test of either covers, tells both once, and la
   assert.equal(git(t.repo, 'log', '--branches', '--tags', '--oneline', '--', PATH), '', 'the commit with it is on no branch');
   const asked = (await t.call(b, 'check_change', {})).text;
   assert.match(asked, /returns dollars/);
-  assert.doesNotMatch(asked, /state it with state_assumption/, 'it is not asked for what it stated');
+  assert.doesNotMatch(asked, /state that with state_assumption/, 'it is not asked for what it stated');
 
   await t.previews!.close();
   const again = t.start();

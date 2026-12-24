@@ -21,7 +21,7 @@ export type Stated = { about: string; path?: string; test?: string; withdraw?: b
 
 export const assumptionTools = (engine: Engine): Record<string, Tool> => ({
   [TOOL]: tool({
-    description: 'When Orvyn says that your code uses what another agent is changing: state what you need from that code as it is now, for example the unit it returns, as one tiny test. Use only code that existed before either of you began, not your own new code. Orvyn runs it in the background, on the code as it was and with the other\'s unlanded work, and you hear of it only if it breaks or cannot be used. Call it again to replace it. Withdraw it if the change is meant and you adapt.',
+    description: 'When Orvyn says that your code uses what another agent is changing: if your code relies on how that code works today, before their change, state it as one tiny test, for example of the unit it returns. The test has to pass on the code as it was before either of you began, so do not test their change or your own new code. If your code is already written for their change, state nothing. Orvyn runs it in the background, on the code as it was and with the other\'s unlanded work, and you hear of it only if it breaks or cannot be used. Call it again to replace it. Withdraw it if the change is meant and you adapt.',
     input: {
       about: z.string().min(1).max(500).describe('The id, or the unique name, of what the overlap says you use'),
       path: z.string().optional().describe('Where the test file would live, since its imports are relative to it. A new test file, from the root of the repository'),
@@ -77,7 +77,7 @@ export class Assumptions {
     const open = overlaps.filter((o) => o.how === 'uses' && o.agents[0] === agentId && !this.db.prepare('SELECT 1 FROM assumptions WHERE by_agent = ? AND of_agent = ? AND id = ?').get(...o.agents, o.id));
     // Only if the tool would take it.
     if (!open.length || !landed || !project?.checkCommand || !this.engine.allows(this.engine.agent(agentId), TOOL) || !narrowed(project.path, landed, project.checkCommand)) return '';
-    return `\n\nSo that Orvyn can test what your code needs against the other's work, state it with ${TOOL}: one tiny test for each of these.\n\n${asData('What your code uses', [...new Set(open.map((o) => o.id))].slice(0, 8).join('\n'))}`;
+    return `\n\nDoes your code rely on how these work today, before the other's change? Then state that with ${TOOL}, as one tiny test for each that passes on the code as it was, and Orvyn runs it against the other's work. If your code is already written for their change, skip this.\n\n${asData('What your code uses', [...new Set(open.map((o) => o.id))].slice(0, 8).join('\n'))}`;
   }
 
   /** Marks what is shown with these pairs, and gives for each pair the tests that have to run. */
