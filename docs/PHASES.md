@@ -337,6 +337,9 @@ After phases 1, 2 and 5A, this must work live without help: *two providers, two 
 - [x] Highlight the affected area in the graph and on the merge line
 - [x] Added later: warn two agents and you while their unlanded edits overlap
 - [x] Added later: `check_change`, so an agent sees what its edits could break before it submits
+- [x] Added later: while two agents overlap, test their unlanded work together and tell both and you what breaks, before either hands in
+- [x] Added later: `state_assumption`, one tiny test of what an agent needs from code another is changing, for breaks that no test covers. Proven with scripted agents; that real models write useful ones is not
+- [x] Added later: export a blocked change, its evidence and its fix as one HTML file
 - [x] Added later: sort a change's diff by risk and fold the routine lines
 
 **Tests**
@@ -419,6 +422,9 @@ Also fixed: stopping a background read while it loaded could take the whole serv
 - [x] Redesign: chats open in place on the canvas, one Sessions page, plans inside Tasks, line colors for chat, review and subagents, a force-directed knowledge graph, page transitions. Fixed: every card vanished while one was dragged
 - [x] Security pass against PLAN.md section 6. Found: no limit on a turn that never ends (added)
 - [x] Fresh clone on a clean folder, following the README
+- [x] GitHub Actions runs the type check, the offline tests, the build and one browser test on Ubuntu and macOS for every push
+- [x] `npm run demo`: the whole path with two recorded agents, without an account or a model. The browser test follows it
+- [x] Claude agents' commands run in Claude Code's sandbox, checked live on macOS. Codex is unchanged, and the README says what that means
 
 **Tasks: submission**
 - [x] README: what it does, setup, sign-in, architecture, limits, credits, AI disclosure

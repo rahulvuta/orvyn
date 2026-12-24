@@ -7,7 +7,7 @@ Run Claude Code and Codex agents side by side on one repository. Each agent work
 Several agents can each do good work that breaks when it comes together, and Git won't notice: one changes what a function returns, another builds on the old meaning, and both merge without a conflict. Orvyn runs the combined code before it lands, shows which change broke which, and sends the agent the evidence.
 
 - **Plan** with a manager, change the plan, and approve it before anything starts.
-- **Work** in parallel, with Claude and Codex reviewing each other's changes.
+- **Work** in parallel, with Claude and Codex reviewing each other's changes. If their unfinished work breaks together, you and they know before either hands in.
 - **Land** only what passes together and what you approve, on a branch of its own.
 
 The plan and the state of every phase are in [docs/PHASES.md](docs/PHASES.md).
@@ -133,6 +133,18 @@ Orvyn compares the unlanded edits of your agents while they work. If two change 
 
 A change inside a function that the other only calls is no overlap, nor is code that merely has the same name. The message starts no extra turn: a working agent gets it with the answer of `check_change` or `submit_change`, and otherwise with its next turn.
 
+### Testing both before either hands in
+
+Orvyn also combines what the two have right now, in a private worktree, and runs the tests that cover it. If tests fail together that pass for each side alone, and fail again when repeated, the line between the cards turns red and dashed and names the failing test. Both agents are told once, with the failure. A Git conflict is shown without running tests. The red line goes away when the break is fixed.
+
+This decides nothing. The merge line stays the only gate, it always goes first, and it tests everything again. It needs a check command that Orvyn can narrow to some test files, as described under [The merge line](#the-merge-line); without one, the note above the chat says why nothing was tested.
+
+### When no test covers it
+
+A test has to exist to fail. So when an agent uses code that another is changing, it is also asked to state what it needs from that code, as one tiny test: for example, that `cartTotal()` returns dollars. Orvyn, not a model, runs that test on the landed code first and drops it if it already fails there. Then it runs it with the other agent's unlanded work. If it fails there twice, both agents are told once and you see it on the line. If the change is meant, the agent replaces or withdraws what it stated. The test never becomes part of a change.
+
+This depends on the agent writing a test that matters, so it does not catch everything. A change inside a function that touches neither its signature nor its description is no overlap, so then nobody is asked.
+
 ## What a change affects
 
 Open a change in the merge line to see which functions it changes, what depends on them and which tests cover them. What the TypeScript compiler now rejects comes first, then code that may break because something it uses was removed or has a new signature, then code that still fits but may behave differently. **Show in graph** marks those places. When a change is blocked, you also see which landed code it relies on that changed since it was started.
@@ -200,7 +212,7 @@ Orvyn reads the folder as it is on your disk, and picks up a change the next tim
 - A plan has at most eight tasks. What it says about connected code covers only the files the tasks name, direct links and landed code. For new files and those the code graph does not read, it says that it cannot tell.
 - After a restart a running plan is paused until you continue it.
 - Agents start from the landed code, or from your last commit if nothing extra has landed. Uncommitted edits are not included.
-- The check command runs code your agents wrote, on your machine, with your access.
+- The check command runs code your agents wrote, on your machine, with your access. When two agents overlap, Orvyn also runs their tests, and the tiny tests they state, before they hand in and without asking. None of that is in Claude's sandbox. Without a check command nothing is run.
 - Checks keep ignored files such as `node_modules` between runs, so a check that trusts old build output can be fooled.
 - Agents don't get your personal tool servers, plugins or settings. They are told to read `CLAUDE.md` or `AGENTS.md`. Codex can still see that you have skills in `~/.agents`, and asks before it reads one.
 - If Orvyn closes while agents work, they show as disconnected and nothing runs again by itself. Send a message to continue the same conversation.
@@ -220,8 +232,8 @@ Orvyn reads the folder as it is on your disk, and picks up a change the next tim
 - Folders named `dist`, `build`, `out`, `coverage` or `vendor` outside `src` are left out, and so are generated files.
 - A very large repository takes a while to read the first time: about 11 seconds and 1 GB of memory for 2,400 files. Orvyn stays usable meanwhile.
 - An agent that waited in the queue while other work landed starts without context, because the graph no longer matches its files. Its Context tab says so.
-- Overlaps are looked for about 15 seconds after an agent used a tool, and only between agents whose work has not landed. Links matched by name are left out.
-- Tested on macOS only.
+- Overlaps are looked for about 15 seconds after an agent used a tool, and only between agents whose work has not landed. Links matched by name are left out. A setup command runs again before each of these tests, and a test is stopped and started over when the work changes.
+- Tested on macOS. On Linux only the offline tests and the demo have run, in GitHub's Ubuntu, and never with real agents. Windows is not tested.
 
 Data and worktrees live in `~/.orvyn`. Set `ORVYN_HOME` or `ORVYN_PORT` to change the folder or the port (4317).
 
