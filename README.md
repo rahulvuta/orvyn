@@ -176,8 +176,9 @@ Orvyn reads the folder as it is on your disk, and picks up a change the next tim
 
 ## What to know before you use it
 
-- **A command you allow is not confined.** File edits outside an agent's worktree are refused, but a shell command you allow can reach anything you can. Read it first. Use Orvyn on repositories you trust.
-- **Read-only holds for file edits, not for commands.** Orvyn refuses every file edit of a read-only role. A command you allow for it can still write.
+- **Claude's commands run in a sandbox.** File edits outside an agent's worktree are refused, and you are asked about each command. On macOS, a command you allow can write in that worktree and in a few temporary and log folders, and not to Git's own files. It cannot read the usual places for your SSH, cloud, GitHub, npm and Git sign-ins, your keychain, Orvyn's tokens, or environment variables whose names look like secrets. You are asked before it reaches a new host. It can still read your other files, `.env` files too, and reach any server running on your Mac. On Linux it needs `bubblewrap` and `socat`, which is not tested.
+- **Codex's commands are not confined.** Codex starts a command you allow in its own sandbox. If that blocks something, Codex 0.164 runs the command again without it and without asking. Codex can also ask to run a command without the sandbox from the start, and the request does not say so. Commands that your own Codex rules allow run without asking. Read each command first, and use Orvyn on repositories you trust.
+- **Read-only roles.** Orvyn refuses every file edit of a read-only role. A Claude command you allow for it cannot write in the worktree either. A Codex command you allow can still write.
 - Reviews need both providers. With only one, each change waits for you to let it through, unless you turn reviews off.
 - Roles cannot be deleted yet.
 - A plan has at most eight tasks. What it says about connected code covers only the files the tasks name, direct links and landed code. For new files and those the code graph does not read, it says that it cannot tell.
