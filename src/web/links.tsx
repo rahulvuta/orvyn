@@ -1,15 +1,18 @@
 import { useState } from 'react';
 import { EdgeLabelRenderer, Handle, MarkerType, Position, useInternalNode, type Edge, type EdgeProps } from '@xyflow/react';
-import { overlapText, type Overlap } from '../shared/impact.ts';
+import { Check, CircleQuestionMark, LoaderCircle, Unlink } from 'lucide-react';
+import { overlapText, previewText, type Overlap, type Preview } from '../shared/impact.ts';
 import type { Agent, Change, Link } from '../shared/types.ts';
 import { changeLabel } from './merge.tsx';
+import { bad, nameIn } from './notes.ts';
 
-/** Color means relationship, everywhere in Orvyn. The values match --chat, --review, --subagent and --wait in style.css. */
+/** Color means relationship, everywhere in Orvyn. The values match --chat, --review, --subagent, --wait and --bad in style.css. */
 export const LINES = {
   message: { name: 'Chat', color: '#5aa2ff' },
   review: { name: 'Review', color: '#ff9a4d' },
   team: { name: 'Subagent', color: '#4fd08a' },
   overlap: { name: 'Overlap', color: '#ffc857' },
+  broken: { name: 'Break', color: '#ff7a78' },
 } as const;
 export type Line = keyof typeof LINES;
 
@@ -55,14 +58,38 @@ export function edgesFrom(links: Link[], agents: Agent[], changes: Change[]): Ed
   return [...found.values()];
 }
 
-/** One line per pair whose unlanded edits meet, for as long as they do. */
-export function overlapEdges(overlaps: Overlap[], agents: Agent[]): Edge[] {
+/** One line per pair whose unlanded edits meet, for as long as they do. It is broken if testing them together said so. */
+export function overlapEdges(overlaps: Overlap[], previews: Preview[], agents: Agent[]): Edge[] {
   const pairs = Map.groupBy(overlaps, (o) => o.agents.toSorted().join(':'));
   return [...pairs].map(([pair, all]) => {
     const [source, target] = pair.split(':');
-    const label = overlapText(all[0], (id) => agents.find((a) => a.id === id)?.name ?? 'Another agent') + (all.length > 1 ? `, and ${all.length - 1} more` : '');
-    return { id: `overlap:${pair}`, source, target, type: 'overlap', focusable: false, selectable: false, data: { label }, ariaLabel: label };
+    const preview = previews.find((p) => p.agents.join(':') === pair);
+    const meets = overlapText(all[0], nameIn(agents)) + (all.length > 1 ? `, and ${all.length - 1} more` : '');
+    const said = [preview && previewText(preview, nameIn(agents)), meets].filter(Boolean);
+    const type: Line = bad(preview) ? 'broken' : 'overlap';
+    return { id: `overlap:${pair}`, source, target, type, focusable: false, selectable: false, data: { label: said.join('\n'), preview }, ariaLabel: said.join('. ') };
   });
+}
+
+/** What testing the pair said, on its line: words for a break, else a small seal whose words show on pointing. */
+function Verdict({ preview: p, label, x, y, up }: { preview: Preview; label: string; x: number; y: number; up: boolean }) {
+  if (!bad(p)) {
+    if (p.state === 'waiting' && !p.testing) return null;
+    return (
+      <span className="wire-seal" data-up={up} data-state={p.testing ? 'testing' : p.state} style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }} aria-hidden>
+        {p.testing ? <LoaderCircle /> : p.state === 'passes' ? <Check /> : <CircleQuestionMark />}
+      </span>
+    );
+  }
+  // A click reaches the line's own handler, which opens the chat where every name can be read.
+  return (
+    <button className="wire-tag nopan nodrag" data-up={up} style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }} aria-label={label} title={label}>
+      {p.testing ? <LoaderCircle className="spin" /> : <Unlink />}
+      <strong>{p.state === 'breaks' ? 'Breaks together' : 'Conflicts'}</strong>
+      <span>{p.names[0]}</span>
+      {p.names.length > 1 && <small>+{p.names.length - 1}</small>}
+    </button>
+  );
 }
 
 /** A wire from the side of one card to the facing side of the other. A pair with chat and review gets two, side by side. */
@@ -83,19 +110,42 @@ function Wire({ id, source, target, type, data, markerStart, markerEnd }: EdgePr
   const above = Math.abs(dy) - p.h - q.h;
   // A team hangs below its lead, so its lines never leave from the side and run behind a teammate.
   const upright = above > (kind === 'team' ? 40 : Math.abs(dx) - p.w - q.w);
-  const side = kind === 'message' ? -18 : kind === 'review' ? 18 : kind === 'overlap' ? 34 : 0;
+  const side = kind === 'message' ? -18 : kind === 'review' ? 18 : kind === 'overlap' || kind === 'broken' ? 34 : 0;
   const [sx, sy] = [Math.sign(dx) || 1, Math.sign(dy) || 1];
-  const [x1, y1, x2, y2] = upright
+  let [x1, y1, x2, y2] = upright
     ? [p.x + side, p.y + sy * p.h, q.x + side, q.y - sy * q.h]
     : [p.x + sx * p.w, p.y + side, q.x - sx * q.w, q.y + side];
   const bend = Math.max(26, (upright ? Math.abs(y2 - y1) : Math.abs(x2 - x1)) / 2);
-  const path = upright
+  let path = upright
     ? `M${x1},${y1} C${x1},${y1 + sy * bend} ${x2},${y2 - sy * bend} ${x2},${y2}`
     : `M${x1},${y1} C${x1 + sx * bend},${y1} ${x2 - sx * bend},${y2} ${x2},${y2}`;
+  let [mx, my] = [(x1 + x2) / 2, (y1 + y2) / 2];
+  const preview = data?.preview as Preview | undefined;
+  // Two cards side by side leave no room for words between them, so a broken line hangs under both, tag and all.
+  if (bad(preview) && !upright) {
+    const [ya, yb] = [p.y + p.h - 5, q.y + q.h - 5];
+    if (Math.abs(ya - yb) > 100) {
+      // One is open: the tag goes under the closed card, where the chat does not cover it.
+      const [short, tall, to] = ya < yb ? [p, q, -sx] : [q, p, sx];
+      [x1, y1, x2, y2] = [tall.x - to * (tall.w - 5), Math.min(ya, yb) + 36, short.x, Math.min(ya, yb)];
+      [mx, my] = [x2, y1];
+      path = `M${x1},${y1} H${x2} V${y2}`;
+    } else {
+      // Past a card in between it dips deeper, so that its tag does not sit on the tags of the neighbors.
+      my = Math.max(ya, yb) + (Math.abs(dx) > 500 ? 82 : 30);
+      [x1, y1, x2, y2] = [p.x - sx * 40, ya, q.x + sx * 40, yb];
+      mx = (x1 + x2) / 2;
+      const low = (8 * my - y1 - y2) / 6;
+      path = `M${x1},${y1} C${x1},${low} ${x2},${low} ${x2},${y2}`;
+    }
+  }
+  // React Flow draws the lines of a chosen card above the others, so what stands on them has to go up with them.
+  const up = !!(a.selected || b.selected);
   return (
     <g className="wire" data-kind={kind} data-over={over} onMouseEnter={() => hover(true)} onMouseLeave={() => hover(false)}>
       <path className="wire-glow" d={path} />
-      <path className="wire-core" d={path} pathLength={1} markerStart={markerStart} markerEnd={markerEnd} />
+      {/* The dashes of a broken line are measured in pixels, not in shares of the path. */}
+      <path className="wire-core" d={path} pathLength={kind === 'broken' ? undefined : 1} markerStart={markerStart} markerEnd={markerEnd} />
       {!!data?.live && <path className="wire-flow" d={path} />}
       {!markerStart && <circle className="wire-port" cx={x1} cy={y1} r={3.5} />}
       {!markerEnd && <circle className="wire-port" cx={x2} cy={y2} r={3.5} />}
@@ -108,12 +158,17 @@ function Wire({ id, source, target, type, data, markerStart, markerEnd }: EdgePr
           style={{ offsetPath: `path("${path}")`, animationDirection: data.reverse ? 'reverse' : 'normal' }}
         />
       )}
-      {over && (
+      {preview && (
+        <EdgeLabelRenderer>
+          <Verdict preview={preview} label={String(data!.label)} x={mx} y={my} up={up} />
+        </EdgeLabelRenderer>
+      )}
+      {over && !bad(preview) && (
         <EdgeLabelRenderer>
           <div
             className="wire-label"
             data-kind={kind}
-            style={{ transform: `translate(-50%, -50%) translate(${(x1 + x2) / 2}px, ${(y1 + y2) / 2}px)` }}
+            style={{ transform: `translate(-50%, -50%) translate(${mx}px, ${my}px)` }}
           >
             {String(data?.label ?? LINES[kind].name)}
           </div>
@@ -123,4 +178,4 @@ function Wire({ id, source, target, type, data, markerStart, markerEnd }: EdgePr
   );
 }
 
-export const edgeTypes = { message: Wire, review: Wire, team: Wire, overlap: Wire };
+export const edgeTypes = { message: Wire, review: Wire, team: Wire, overlap: Wire, broken: Wire };
