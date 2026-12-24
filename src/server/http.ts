@@ -144,6 +144,7 @@ export function createServer(o: { engine: Engine; adapters: Record<Provider, Ada
       if (area === 'agents' && action === 'interrupt') return await engine.interrupt(id), {};
       if (area === 'agents' && action === 'budget') return engine.setBudget(id, asBudget(b.budget)), {};
       if (area === 'agents' && action === 'stop') return engine.stop(id), {};
+      if (area === 'agents' && action === 'name') return engine.setName(id, text(b.name, 'Name')), {};
       if (area === 'agents' && action === 'position') return engine.place(id, number(b.x, 'x'), number(b.y, 'y')), {};
       if (area === 'approvals' && id && !action) {
         if (typeof b.allow !== 'boolean') throw new UserError('Choose allow or decline.');

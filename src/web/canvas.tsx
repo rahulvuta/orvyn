@@ -14,7 +14,7 @@ import {
   type Viewport,
 } from '@xyflow/react';
 import { useState, useRef, useEffect, useMemo, memo, createContext, useContext, type KeyboardEvent, type MouseEvent } from 'react';
-import { ChevronDown, CircleCheck, CircleX, Gauge, Inbox, Maximize2, Plus, LayoutGrid, Pencil, Waypoints, ChevronUp, Eye, EyeOff, GitCompare, Search, LayoutDashboard, Unlink } from 'lucide-react';
+import { ChevronDown, CircleCheck, CircleX, Gauge, Inbox, Maximize2, Plus, LayoutGrid, Pencil, Waypoints, ChevronUp, Eye, EyeOff, GitCompare, Search, LayoutDashboard, TextCursorInput, Unlink } from 'lucide-react';
 import type { Agent, State, LogEvent } from '../shared/types.ts';
 import type { SavedSession, Subagent } from '../shared/sessions.ts';
 import { label, type Label } from './App.tsx';
@@ -73,6 +73,8 @@ type CardData = {
   sub?: Subagent;
   tag: Label;
   open: boolean;
+  /** Its name is being typed. */
+  renaming?: boolean;
   team: number;
   folded: boolean;
   /** The exact action it waits for your answer on. */
@@ -93,6 +95,8 @@ type Hands = {
   resize(id: string, width: number, height: number): void;
   open(id: string): void;
   continued(from: string, id: string): void;
+  /** Takes the typed name, or none to keep the old one. */
+  rename(id: string, name?: string): void;
 };
 const Hands = createContext<Hands>(null!);
 
@@ -137,7 +141,7 @@ function OutsideChat({ id, session, sub }: { id: string; session: SavedSession; 
 /** One card for every session, whether Orvyn started it or not. Closed it says what is going on; open it is the chat. */
 const Card = memo(function Card({ id, selected, data }: NodeProps<SessionNode>) {
   const { agent: a, session: s, sub, tag, open, team, folded, ask, broken, overlap, overlaps } = data;
-  const { toggle, fold, resize, open: full } = useContext(Hands);
+  const { toggle, fold, resize, open: full, rename } = useContext(Hands);
   const provider = (a ?? s)!.provider,
     name = a?.name ?? (sub ? 'Subagent' : NAMES[provider]);
   return (
@@ -145,8 +149,25 @@ const Card = memo(function Card({ id, selected, data }: NodeProps<SessionNode>) 
       <div className="session column" data-provider={provider} data-tone={tag.tone} data-open={open}>
         <header className="session-title">
           <Mark provider={provider} />
-          <strong>{name}</strong>
-          {!sub && <small>{a?.role ?? s!.origin}</small>}
+          {data.renaming ? (
+            <input
+              className="rename nodrag"
+              aria-label={`New name for ${name}`}
+              autoFocus
+              maxLength={40}
+              defaultValue={name}
+              onFocus={(e) => e.currentTarget.select()}
+              onBlur={(e) => rename(id, e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' && e.key !== 'Escape') return;
+                e.preventDefault();
+                rename(id, e.key === 'Enter' ? e.currentTarget.value : undefined);
+              }}
+            />
+          ) : (
+            <strong>{name}</strong>
+          )}
+          {!sub && !data.renaming && <small>{a?.role ?? s!.origin}</small>}
           <span className="grow" />
           <span className="status" data-tone={tag.tone}>
             {tag.text}
@@ -337,6 +358,7 @@ function Board(props: Props & { storage: string; tab?: Tab; newView(): void; chi
   const { agents, plans, links, approvals, changes, overlaps, previews, assumptions } = state;
   const [layout, set] = useSaved<Layout>(props.storage, { positions: {}, sizes: {}, expanded: [], folded: [] });
   const [selected, pick] = useState('');
+  const [naming, setNaming] = useState('');
   const flow = useReactFlow<Item>();
   const [far, setFar] = useState((layout.camera?.zoom ?? 1) < 0.52);
   const desk = useRef<HTMLElement>(null);
@@ -381,6 +403,7 @@ function Board(props: Props & { storage: string; tab?: Tab; newView(): void; chi
           session: undefined,
           tag,
           open: layout.expanded.includes(agent.id),
+          renaming: naming === agent.id,
           team: tab ? 0 : teamOf(agent.id, plans, links).size,
           folded: layout.folded.includes(agent.id),
           ask: approvals.find((p) => p.agentId === agent.id)?.action,
@@ -445,7 +468,7 @@ function Board(props: Props & { storage: string; tab?: Tab; newView(): void; chi
       }
     }
     return items;
-  }, [state, library, layout.expanded, layout.sizes, layout.folded, selected, tab]);
+  }, [state, library, layout.expanded, layout.sizes, layout.folded, selected, tab, naming]);
 
   // React Flow keeps its own copy, because it stores each card's measured size there. Handing it fresh objects on every
   // move threw that size away, and a card without a size is hidden: dragging one made all of them disappear.
@@ -592,6 +615,15 @@ function Board(props: Props & { storage: string; tab?: Tab; newView(): void; chi
       set((l) => ({ ...l, folded: l.folded.includes(id) ? l.folded.filter((x) => x !== id) : [...l.folded, id] })),
     resize: (id, width, height) => set((l) => ({ ...l, sizes: { ...l.sizes, [id]: { width, height } } })),
     open: (id) => focus(id.replace(/^external:/, '').split('/')[0]),
+    rename: (id, name) => {
+      // Enter closes the field, which then also loses focus: only the first of the two counts.
+      if (naming !== id) return;
+      setNaming('');
+      const next = name?.trim();
+      if (next && next !== agents.find((a) => a.id === id)?.name) post(`agents/${id}/name`, { name: next }).catch((e: Error) => warn(e.message));
+      // Back to the card, unless you left the field by clicking elsewhere.
+      if (document.activeElement?.matches('input.rename')) desk.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)?.focus();
+    },
     /** The agent takes over the place and the open chat of the session it continues. */
     continued: (from, id) => {
       const place = placeOf(from, layout);
@@ -607,6 +639,7 @@ function Board(props: Props & { storage: string; tab?: Tab; newView(): void; chi
       resize: (...a) => now.current.resize(...a),
       open: (id) => now.current.open(id),
       continued: (...a) => now.current.continued(...a),
+      rename: (...a) => now.current.rename(...a),
     }),
     [],
   );
@@ -647,6 +680,7 @@ function Board(props: Props & { storage: string; tab?: Tab; newView(): void; chi
         [open ? <ChevronUp /> : <ChevronDown />, open ? 'Close chat' : 'Open chat', () => toggle(node.id)],
         [<Maximize2 />, 'Open as a page', () => hands.open(node.id)],
       ];
+      if (a) items.push([<TextCursorInput />, 'Rename', () => setNaming(a.id)]);
       if (change) items.push([<GitCompare />, 'View changes', () => git(change.id)]);
       if (team) items.push([folded ? <Eye /> : <EyeOff />, folded ? 'Show its agents' : 'Hide its agents', () => hands.fold(node.id)]);
       return { label: a?.name ?? 'Session', items };

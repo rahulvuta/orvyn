@@ -306,3 +306,14 @@ test('writes cannot leave the worktree', () => {
   for (const ok of ['src/a.ts', 'src/new/deep/b.ts', join(root, 'c.ts'), 'src/../d.ts', '..odd-name', '.github/x.yml']) assert(writesInside(root, ok), ok);
   for (const no of ['', '.', '..', '../x', '/etc/hosts', 'src/../../x', 'link/x', 'link', 'dangling', '.git', '.git/config', '.GIT/config', `${root}-sibling/x`]) assert(!writesInside(root, no), no);
 });
+
+test('an agent can be renamed, to a name no other agent has', async () => {
+  const { engine, create } = await setup();
+  const first = await create(), second = await create('codex');
+  engine.setName(first, '  Claude   2 ');
+  assert.equal(engine.agent(first).name, 'Claude 2');
+  assert.throws(() => engine.setName(second, 'claude 2'), /already taken/);
+  assert.throws(() => engine.setName(second, 'orvyn'), /already taken/);
+  assert.throws(() => engine.setName(second, '   '), /1 to 40/);
+  assert.equal(engine.agent(await create()).name, 'Claude 3', 'a new agent does not take a name you gave away');
+});

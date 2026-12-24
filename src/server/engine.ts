@@ -195,10 +195,13 @@ export class Engine {
     const role = o.role ?? { id: 'worker', version: 1, name: 'Worker', access: 'write' };
     const base = o.base ?? (await target(project.path).catch((e) => { throw new UserError(e.message); })).commit;
     if (this.project()?.path !== project.path) throw new UserError('The project changed.');
-    const count = (this.db.prepare('SELECT count(*) AS n FROM agents WHERE project = ? AND provider = ?').get(project.path, o.provider) as Row).n + 1;
+    let count = (this.db.prepare('SELECT count(*) AS n FROM agents WHERE project = ? AND provider = ?').get(project.path, o.provider) as Row).n + 1;
+    const kind = o.provider === 'claude' ? 'Claude' : 'Codex';
+    const names = new Set(this.agents().map((a) => a.name.toLowerCase()));
+    while (names.has(`${kind} ${count}`.toLowerCase())) count++; // you may have given that name to another agent
     const { x, y } = o.at ?? this.freeSpot(o.near);
     const id = randomUUID();
-    const name = `${o.provider === 'claude' ? 'Claude' : 'Codex'} ${count}`;
+    const name = `${kind} ${count}`;
     this.db.prepare("INSERT INTO agents (id, project, name, provider, model, task, status, activity, branch, base, x, y, role, role_version, role_name, access, fork_source, title, chosen, budget) VALUES (?, ?, ?, ?, ?, ?, 'queued', 'Starting', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(id, project.path, name, o.provider, o.model, o.task.trim(), `orvyn/${o.provider}-${count}-${randomBytes(3).toString('hex')}`, base, x, y, role.id, role.version, role.name, role.access, o.forkId ?? null, headline(o.task), o.chosen ?? '', o.budget ?? null);
     this.log(id, 'task', { text: o.task.trim(), ...(!o.message && { typed: true }) });
@@ -387,6 +390,16 @@ export class Engine {
   /** A better title for what an agent works on. Its name and task stay. */
   rename(agentId: string, title: string) {
     this.patch(agentId, { title });
+    this.announce({ kind: 'agent', agent: this.agent(agentId) });
+  }
+
+  /** What you call an agent. Agents write to each other by this name, so no two share it. */
+  setName(agentId: string, name: string) {
+    const to = name.replace(/\s+/g, ' ').trim();
+    if (!to || to.length > 40) throw new UserError('Give a name of 1 to 40 characters.');
+    const taken = [{ id: '', name: 'Orvyn' }, ...this.agents()].some((a) => a.id !== agentId && a.name.toLowerCase() === to.toLowerCase());
+    if (taken) throw new UserError(`${to} is already taken.`);
+    this.patch(agentId, { name: to });
     this.announce({ kind: 'agent', agent: this.agent(agentId) });
   }
 

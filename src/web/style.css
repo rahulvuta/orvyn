@@ -222,6 +222,7 @@ html[data-turn=down]::view-transition-new(stage) { --by: 34px; }
 
 .over { position: absolute; z-index: 6; inset: 14px 14px auto; display: flex; align-items: flex-start; gap: 8px; pointer-events: none; } .over > * { pointer-events: auto; }
 .views, .counts, .summary, .legend, .groups, .graph-zoom, .react-flow__controls { display: flex; gap: 2px; padding: 4px; border-radius: 13px; background: #1b1e22e8; box-shadow: 0 0 0 1px #ffffff10, 0 8px 24px #0007; }
+.session-title input.rename { width: 0; flex: 1 1 120px; min-height: 26px; margin: -3px 0; padding: 2px 7px; font-weight: 640; }
 .menu { position: fixed; inset: auto; margin: 0; min-width: 224px; max-height: calc(100vh - 16px); overflow: auto; padding: 5px; border: 0; border-radius: 13px; color: var(--ink); background: var(--panel); box-shadow: 0 0 0 1px #ffffff1a, 0 24px 60px #000c; }
 .menu:popover-open { display: grid; gap: 1px; animation: menu .16s var(--out); }
 @keyframes menu { from { opacity: 0; scale: .94; } }
