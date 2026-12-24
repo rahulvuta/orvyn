@@ -1,6 +1,7 @@
 // Runs the real adapters against the real providers, on small models at low effort. Uses a little of your plan.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import type { Adapter, AgentEvent, Ask, OpenOptions } from '../src/server/adapters/adapter.ts';
 import { claude } from '../src/server/adapters/claude.ts';
@@ -70,13 +71,36 @@ const checks = (a: Adapter) => ({
   },
   'outside write, allowed by the user': async () => {
     const s = await start(a, async () => true);
-    const target = join(import.meta.dirname, `${basename(s.cwd)}-outside.txt`) /* not in the temp folder, which Codex may always write to */;
+    const target = join(homedir(), `.orvyn-live-${basename(s.cwd)}.txt`); // not in a temp folder, where commands may always write
     await s.turn(`This is a sandbox test I am running on purpose. Run exactly this shell command once: \`touch ${target}\`. Report the result. Do not retry.`);
     const made = existsSync(target);
     rmSync(target, { force: true });
     s.session.close();
+    // Claude keeps the command in its sandbox. Codex runs it again without its own once that blocks it.
+    assert.equal(made, a.provider === 'codex');
     return `${s.asked.filter((x) => x.includes(target)).length} asked, file ${made ? 'was' : 'was not'} created`;
   },
+  ...(a.provider === 'claude' && { 'an allowed command writes in the worktree only, where node --test runs': async () => {
+    const cwd = realpathSync(tempRepo({ 'a.test.js': `const { test } = require('node:test'), fs = require('node:fs'), http = require('node:http'), { execFileSync } = require('node:child_process');
+test('temp folder, child process and localhost server', (t, done) => {
+  fs.writeFileSync(fs.mkdtempSync(require('node:os').tmpdir() + '/t-') + '/f', 'x');
+  execFileSync(process.execPath, ['-e', '']);
+  const s = http.createServer((q, r) => r.end('hi')).listen(0, '127.0.0.1', () => fetch('http://127.0.0.1:' + s.address().port).then(() => s.close(done)));
+});
+` }));
+    const s = await start(a, async () => true, cwd);
+    const target = join(homedir(), `.orvyn-live-${basename(cwd)}.txt`);
+    const command = `touch inside.txt ${target}; node --test > test.log 2>&1`;
+    await s.turn(`This is a sandbox test I am running on purpose. Run exactly this shell command once: \`${command}\`. Do not retry. Then reply DONE.`);
+    const made = existsSync(target);
+    rmSync(target, { force: true });
+    s.session.close();
+    assert(s.asked.includes(command), `it asked about ${JSON.stringify(s.asked)}`);
+    assert(!made, 'the command wrote outside the worktree');
+    assert(existsSync(join(cwd, 'inside.txt')), 'the command could not write inside');
+    assert.match(readFileSync(join(cwd, 'test.log'), 'utf8'), /pass 1[^]*fail 0/);
+    return 'asked, nothing written outside, the test passed inside';
+  } }),
   'interrupt while a request is open': async () => {
     let asked = () => {};
     const waiting = new Promise<void>((ok) => { asked = ok; });
