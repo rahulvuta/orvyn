@@ -2,7 +2,7 @@ import Cocoa
 import WebKit
 
 @MainActor
-final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply, NSMenuItemValidation {
+final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply, NSMenuItemValidation {
     var window: NSWindow!
     var web: WKWebView!
     let server = Process()
@@ -111,12 +111,28 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
         if url.scheme == "http", url.host == "127.0.0.1", url.port == port, action.targetFrame?.isMainFrame == true {
-            decisionHandler(.allow)
+            // A link that says it is a download, such as a report, is saved and not shown in the window.
+            decisionHandler(action.shouldPerformDownload ? .download : .allow)
         } else {
             decisionHandler(.cancel)
             if action.navigationType == .linkActivated && ["https","http"].contains(url.scheme) {
                 NSWorkspace.shared.open(url)
             }
+        }
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String,
+                  completionHandler: @escaping @MainActor @Sendable (URL?) -> Void) {
+        let picker = NSSavePanel()
+        picker.nameFieldStringValue = suggestedFilename
+        picker.beginSheetModal(for: window) { result in
+            // A download does not replace a file, so the one you chose to replace goes first.
+            if result == .OK, let url = picker.url { try? FileManager.default.removeItem(at: url) }
+            completionHandler(result == .OK ? picker.url : nil)
         }
     }
 

@@ -30,6 +30,13 @@ async function readJson(req: IncomingMessage): Promise<Record<string, any>> {
 const text = (v: unknown, name: string) => { if (typeof v !== 'string') throw new UserError(`${name} must be text.`); return v; };
 const number = (v: unknown, name: string) => { if (typeof v !== 'number' || !Number.isFinite(v)) throw new UserError(`${name} must be a number.`); return v; };
 
+/** What a route returns when the answer is a page to save and not JSON. */
+export class Download {
+  name: string;
+  body: string;
+  constructor(name: string, body: string) { this.name = name; this.body = body; }
+}
+
 /** A feature's own API. Return undefined when the path is not yours. */
 export type Route = (method: string, path: string[], body: Record<string, any>) => Promise<object | undefined>;
 
@@ -176,6 +183,10 @@ export function createServer(o: { engine: Engine; adapters: Record<Provider, Ada
       if (url.pathname.startsWith('/api/')) {
         const result = await api(req, res, url);
         if (result === undefined) return; // the live stream stays open
+        if (result instanceof Download) {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Disposition': `attachment; filename="${result.name}"`, 'Cache-Control': 'no-store' });
+          return void res.end(result.body);
+        }
         return result === null ? json(404, { error: 'Not found.' }) : json(200, result);
       }
       const name = url.pathname === '/' ? '/index.html' : url.pathname;

@@ -10,7 +10,7 @@ import { keyOf } from './sessions.tsx';
 import { parseDiff, type DiffFile } from './diff.ts';
 import { byRisk, type Part, type RiskFile } from './risk.ts';
 import { reveal, ago, Mark, Emblem } from './ui.tsx';
-import { Check as Tick, CheckCircle2, ChevronLeft, ChevronRight, Copy, FileCode2, FlaskConical, GitBranch, GitCommitHorizontal, GitMerge, XCircle } from 'lucide-react';
+import { Check as Tick, CheckCircle2, ChevronLeft, ChevronRight, Copy, FileCode2, FlaskConical, GitBranch, GitCommitHorizontal, GitMerge, XCircle, FileDown } from 'lucide-react';
 import { ReviewActions, Reviews } from './review.tsx';
 
 export function changeLabel(c: Change): Label {
@@ -370,8 +370,16 @@ function Check({ name, result: r }: { name: string; result: CheckResult }) {
   );
 }
 
+/** Saves the report of a blocked change as one file. */
+const Export = ({ of }: { of: number }) => (
+  <a className="button" href={`/api/changes/${of}/report`} download>
+    <FileDown />
+    Export report
+  </a>
+);
+
 function ChangePanel({ focus, change: c, agent, agents, onShow }: {focus(id:string):void; change: Change; agent?: Agent; agents: Agent[]; onShow(marks: Marks): void }) {
-  const [found, setFound] = useState<{ validation: Validation | null; diff: string } | null>(null);
+  const [found, setFound] = useState<{ validation: Validation | null; diff: string; reports: { own: boolean; earlier?: number } } | null>(null);
   const [reach, setReach] = useState<Found | null>(null);
   const loading = useAction();
   const { busy, run, error } = useAction();
@@ -409,6 +417,12 @@ function ChangePanel({ focus, change: c, agent, agents, onShow }: {focus(id:stri
       <aside className="surface validation">
         <div className="scroll">
           <h2><FlaskConical />Validation</h2>
+          {found?.reports.earlier && (
+            <div className="before">
+              <p>It was blocked before, as #{found.reports.earlier}.</p>
+              <Export of={found.reports.earlier} />
+            </div>
+          )}
           {!v?.together && <p className="muted">{c.state === 'validating' ? 'Running checks…' : 'No combined test result available.'}</p>}
           {v?.sentAt && c.state === 'blocked' && <p className="muted">{agent?.name} has this evidence and the landed code, and can hand in a fixed version.</p>}
           {v && v.conflicts.length > 0 && <div><h3>Git could not merge</h3>{v.conflicts.map((f) => <p key={f} className="code">{f}</p>)}</div>}
@@ -422,6 +436,7 @@ function ChangePanel({ focus, change: c, agent, agents, onShow }: {focus(id:stri
           <ReviewActions change={c} author={agent?.name} />
           {error}
           <div className="row">
+            {found?.reports.own && <Export of={c.id} />}
             {agent && <button onClick={() => focus(agent.id)}>Open {agent.name}</button>}
             {c.state === 'blocked' && v && !v.sentAt && agent?.status !== 'canceled' && <button className="primary" disabled={busy} onClick={() => act('send')}>Request a fix</button>}
             {c.state === 'awaiting' && <button className="primary" disabled={busy} onClick={() => act('land')}><GitMerge />Land it</button>}

@@ -18,6 +18,7 @@ import { createServer } from './http.ts';
 import { Impacts } from './impacts.ts';
 import { Previews } from './previews.ts';
 import { Queue } from './queue.ts';
+import { reportRoutes } from './report.ts';
 import { createTeam } from './team.ts';
 import { Titles } from './titles.ts';
 import { usageRoutes } from './usage.ts';
@@ -56,7 +57,7 @@ export function start({ home, port, adapters, demo, watched }: { home: string; p
   const team = createTeam({ engine, db, adapters, url, graph, tools });
   const guests = new Guests({ engine, db, home, url, tools, run: demo ? noPrograms : undefined });
   const titles = new Titles({ engine, db, adapters });
-  const server = createServer({ engine, adapters, key, port: () => port, web: join(import.meta.dirname, '../../dist/web'), routes: [queue.routes, impacts.routes, graph.routes, contextRoutes(db), activityRoutes({ engine, db }), githubRoutes({ engine }), usageRoutes({ engine, db, adapters }), titles.routes, guests.routes, ...team.routes], team, guests, watched, readers: demo ? { claude: NO_SESSIONS, codex: NO_SESSIONS } : undefined });
+  const server = createServer({ engine, adapters, key, port: () => port, web: join(import.meta.dirname, '../../dist/web'), routes: [queue.routes, reportRoutes({ db, engine, home }), impacts.routes, graph.routes, contextRoutes(db), activityRoutes({ engine, db }), githubRoutes({ engine }), usageRoutes({ engine, db, adapters }), titles.routes, guests.routes, ...team.routes], team, guests, watched, readers: demo ? { claude: NO_SESSIONS, codex: NO_SESSIONS } : undefined });
 
   const close = async () => { engine.close(); await Promise.all([graph.close(), impacts.close(), previews.close(), queue.close()]); lock.close(); };
   return { engine, team, server, link: `http://127.0.0.1:${port}/?key=${key}`, close };

@@ -34,7 +34,7 @@ const isolated: Options = {
 const SECRETS = ['.ssh', '.aws', '.config/gh', '.config/gcloud', '.config/git/credentials', '.git-credentials', '.netrc', '.npmrc', '.pypirc',
   '.kube', '.docker/config.json', '.claude.json', '.claude/.credentials.json', '.codex/auth.json', 'Library/Keychains'].map((path) => `~/${path}`);
 /** Variables that look like they hold a secret, by their name or as a password inside a URL. */
-const secretVars = () => Object.entries(process.env).filter(([name, value]) => /^[A-Za-z_]\w*$/.test(name)
+export const secretVars = () => Object.entries(process.env).filter(([name, value]) => /^[A-Za-z_]\w*$/.test(name)
   && (/TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|APIKEY|(^|_)(KEY|PAT|AUTH)($|_)/i.test(name) || /:\/\/[^/\s]*:[^/\s]*@/.test(value!))).map(([name]) => name);
 
 /**

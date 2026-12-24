@@ -107,6 +107,8 @@ Unless your check is known to pass in under 10 seconds, Orvyn first runs only th
 
 The **Integration queue** shows every change with its diff, test results and what it could affect, and below them the recent commits of your repository.
 
+For a change that is or was blocked, **Export report** saves one HTML file with what each side changed, the failing test and the fix if it landed. Keys and folders of your computer are taken out, but read it before you share it.
+
 To see it, make the demo shop and open it with the check command `npm test`:
 
 ```bash

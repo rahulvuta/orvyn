@@ -8,6 +8,7 @@ import { earlyRun } from './early.ts';
 import { UserError, type Engine } from './engine.ts';
 import { failures, report } from './failures.ts';
 import type { Route } from './http.ts';
+import { reportsOf } from './report.ts';
 import { checkout, diffText, filesAt, git, head, isDirty, merge, moveTarget, runChecked, target } from './worktrees.ts';
 
 /** How often a blocked change goes back to its agent before the user has to step in. */
@@ -216,7 +217,7 @@ export class Queue {
     const change = this.engine.change(id);
     const repo = this.engine.project()?.path;
     const diff = repo ? await diffText(repo, [`${change.base}...${change.head}`]) : '';
-    return { validation: this.validation(id), diff };
+    return { validation: this.validation(id), diff, reports: reportsOf(this.db, id) };
   }
 
   /** Stops a running test. It starts again next time. */

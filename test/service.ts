@@ -19,6 +19,7 @@ import { createServer } from '../src/server/http.ts';
 import { Impacts } from '../src/server/impacts.ts';
 import { Previews } from '../src/server/previews.ts';
 import { Queue } from '../src/server/queue.ts';
+import { reportRoutes } from '../src/server/report.ts';
 import { claude } from '../src/server/adapters/claude.ts';
 import { codex } from '../src/server/adapters/codex.ts';
 import { createTeam } from '../src/server/team.ts';
@@ -66,7 +67,7 @@ export async function setup(o: { patience?: number; reviews?: boolean; check?: s
   };
   const { engine, team, queue, graph, impacts, previews } = start();
   const guests = new Guests({ engine, db, home, url, tools: graphTools({ graph, db }), run: o.cli ?? (async () => { throw Object.assign(new Error('not installed'), { code: 'ENOENT' }); }) });
-  const server = createServer({ engine, adapters, key: 'k', port: () => port, web: join(home, 'none'), team, guests, routes: [...team.routes, guests.routes, usageRoutes({ engine, db, adapters })] });
+  const server = createServer({ engine, adapters, key: 'k', port: () => port, web: join(home, 'none'), team, guests, routes: [...team.routes, reportRoutes({ db, engine, home }), guests.routes, usageRoutes({ engine, db, adapters })] });
   servers.push(server);
   await new Promise<void>((ok) => server.listen(port, '127.0.0.1', ok));
   if (!o.reviews) await team.reviews.routes('POST', ['reviewer'], { role: null });
