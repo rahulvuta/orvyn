@@ -54,7 +54,7 @@ function watch(engine: Engine) {
     if (m.kind !== 'event') return;
     last = Date.now();
     const { event: { type, data }, agent, approval } = m;
-    const what = type === 'tool' ? (data.state === 'started' ? '' : `${data.state}: ${data.summary}`) : type === 'text' || type === 'user' ? data.text : type === 'message' ? `to ${data.to}: ${data.text}` : JSON.stringify(data);
+    const what = type === 'tool' ? (data.state === 'started' ? '' : `${data.state}: ${data.summary}${data.state === 'failed' ? `\n${data.output}` : ''}`) : type === 'text' || type === 'user' ? data.text : type === 'message' ? `to ${data.to}: ${data.text}` : JSON.stringify(data);
     if (what) lines.push(`${at()}s ${agent.name} ${type} ${what}`);
     if (approval?.state !== 'pending' || data.state !== 'pending') return;
     const allow = approval.kind === 'command' && allowed(approval.action, agent.worktree!);

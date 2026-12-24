@@ -55,4 +55,28 @@ On a small example whose dependencies were worked out by hand: 10 correct, 0 mis
 
 Every run is in [together](together), with the code that landed and what the agents said.
 
-There are no runs yet.
+**claude, haiku, low effort, 2.1.356 (Claude Code)**
+
+### Pairs that break each other
+
+|  | Works | Broken code landed | Stopped for a person |
+| --- | --- | --- | --- |
+| Git alone | 0 of 1 | 1 | 0 |
+| Git and tests | 0 of 1 | 0 | 1 |
+| Orvyn | 1 of 1 | 0 | 0 |
+
+### Pairs that go well together
+
+|  | Works | Broken code landed | Stopped for a person |
+| --- | --- | --- | --- |
+| Git alone | 0 of 0 | 0 | 0 |
+| Git and tests | 0 of 0 | 0 | 0 |
+| Orvyn | 0 of 0 | 0 | 0 |
+
+### Every run
+
+| Pair |  | Run | Result | Each right alone | First warning | Blocked | Messages | New tokens in | Tokens out | Seconds | Declined commands |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| cents | Git alone | 1 | broken: its own tests and the hidden ones fail | yes | - | - | - | 81,671 | 5,451 | 15 | 1 |
+| cents | Git and tests | 1 | stopped: npm test fails after merging Claude 1 | yes | - | - | - | 81,671 | 5,451 | 15 | 1 |
+| cents | Orvyn | 1 | works | - | - | 1 | 0 | 93,643 | 7,109 | 29 | 1 |
