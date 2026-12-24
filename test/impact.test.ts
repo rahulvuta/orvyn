@@ -144,6 +144,22 @@ test('an agent in the middle of its work hears once what changed under it, with 
   assert.deepEqual((await t.predicted(shipping)).relies.changes, [], 'it was written on top of the new code');
 });
 
+test('a change that passes before its turn to be predicted still is, so that landing it alerts who relies on it', async () => {
+  const t = await shop();
+  const [a, b] = [await t.add('claude'), await t.add('codex')];
+  t.apply(a, 'cents'); t.apply(b, 'shipping');
+  let free = () => {};
+  void t.impacts!.next(() => new Promise((ok) => { free = ok; }));
+  const cents = await t.submit(a, 'Use whole cents');
+  t.finish(a);
+  await t.reach(cents, 'awaiting');
+  free();
+  await t.predicted(cents);
+  await t.queue.land(cents);
+  await until('the alert', async () => (await t.of(cents)).alerts.length);
+  assert.deepEqual((await t.of(cents)).alerts.map((x: any) => x.agentId), [b]);
+});
+
 test('an agent whose own edit fails is told only what fails and which of its edits that runs', async () => {
   const t = await shop();
   const a = await t.add('claude');

@@ -64,7 +64,8 @@ export class Impacts {
     const repo = this.engine.project()?.path;
     if (!repo) return;
     const { commit } = await target(repo);
-    if (this.get(change.id)?.target === commit || !['submitted', 'validating'].includes(this.engine.change(change.id).state)) return;
+    // It may have passed or failed its check while others were ahead of it here. Whoever looks at it, or relies on it once it lands, still needs this.
+    if (this.get(change.id)?.target === commit || !['submitted', 'validating', 'awaiting', 'blocked'].includes(this.engine.change(change.id).state)) return;
     const found = await this.ask<Impact>('predict', { repo, base: change.base, target: commit, head: change.head })
       .catch((e): Impact => ({ target: commit, changes: [], affected: [], tests: [], uncertain: [], relies: { changes: [], affected: [] }, problem: (e as Error).message }));
     if (this.closed) return;
