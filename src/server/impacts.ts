@@ -72,11 +72,13 @@ export class Impacts {
     this.engine.announce({ kind: 'change', change: this.engine.change(change.id) });
   }
 
-  /** Has the worker look something up. Only from a job given to `next`. */
-  ask<T>(what: 'predict' | 'uses' | 'collide', input: object) {
+  /** Has the worker look something up. Only from a job given to `next`. The signal stops it, so that it holds nobody up. */
+  ask<T>(what: 'predict' | 'uses' | 'collide', input: object, signal?: AbortSignal) {
     const { job, answer } = askPredictor(what, { ...input, graph: this.graph });
     this.job = job;
-    return (answer as Promise<T>).finally(() => { this.job = null; });
+    const stop = () => void job.stop();
+    signal?.addEventListener('abort', stop, { once: true });
+    return (answer as Promise<T>).finally(() => { this.job = null; signal?.removeEventListener('abort', stop); });
   }
 
   /** A few words for the merge line. */

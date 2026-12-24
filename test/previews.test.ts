@@ -239,3 +239,10 @@ test('after a restart a break is still shown, and neither tested nor told again'
   assert.deepEqual(again.engine.previews(), [found]);
   assert.deepEqual([testing, t.told(a).length, t.told(b).length], [[], 1, 1]);
 });
+
+test('a stopped preview does not keep the merge line waiting for its predictions', async () => {
+  const t = await shop(), head = git(t.repo, 'rev-parse', 'HEAD').trim(), abort = new AbortController();
+  const asked = t.impacts!.ask('predict', { repo: t.repo, base: head, target: head, head }, abort.signal);
+  abort.abort();
+  await assert.rejects(asked, /was stopped/);
+});

@@ -170,7 +170,8 @@ export class Previews {
     }
 
     let impact: Impact | undefined;
-    await this.impacts.next(async () => { if (!signal.aborted) impact = await this.impacts.ask<Impact>('predict', { repo, base: landed, target: landed, head: both }); });
+    // Stopped with the test, since the merge line waits for its own predictions in the same line.
+    await this.impacts.next(async () => { if (!signal.aborted) impact = await this.impacts.ask<Impact>('predict', { repo, base: landed, target: landed, head: both }, signal).catch((e) => { if (!signal.aborted) throw e; return undefined; }); });
     signal.throwIfAborted();
     if (!impact) return none('The code could not be read, so the tests that cover it are not known.');
     const inBoth = new Set((await filesAt(repo, both)).filter(tests.runs));
