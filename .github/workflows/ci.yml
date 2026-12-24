@@ -25,3 +25,6 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npx vite build
+      # The demo in a real browser. Both systems come with Chrome, and the page was built just above.
+      - run: node --test 'test/browser/*.test.ts'
+        timeout-minutes: 8

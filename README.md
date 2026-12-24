@@ -233,6 +233,8 @@ npm run typecheck
 npm test
 ```
 
+`npm run test:browser` follows the demo in your Chrome or Chromium, headless and with a profile of its own.
+
 `npm run bench:check` proves the benchmark tasks without running a model. What the benchmark measures is in [bench/README.md](bench/README.md).
 
 `npm run test:live` drives the real Claude and Codex and uses a little of your plan. It runs on small models at low effort. To try the whole app that way, start it with `ORVYN_CHEAP=1 npm start`.

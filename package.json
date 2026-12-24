@@ -13,6 +13,7 @@
     "start:app": "vite build --logLevel error && sh desktop/build.sh && open dist/Orvyn.app",
     "typecheck": "tsc",
     "test": "node --test 'spikes/*.test.ts' 'test/*.test.ts'",
+    "test:browser": "vite build --logLevel error && node --test 'test/browser/*.test.ts'",
     "test:live": "node test/live.ts",
     "bench:check": "node bench/check.ts",
     "bench:report": "node bench/report.ts",
