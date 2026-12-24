@@ -165,7 +165,7 @@ export type GitHub = { problem: string } | {
 /** Something that really happened between two agents, read from the event log. */
 export type Link = { from: string; to: string; kind: 'message' | 'review' };
 
-export type State = { project: Project | null; dirty: boolean; agents: Agent[]; approvals: Approval[]; changes: Change[]; links: Link[]; plans: Plan[]; overlaps: Overlap[]; previews: Preview[]; assumptions: Assumption[]; target: Target | null; lastEvent: number };
+export type State = { project: Project | null; dirty: boolean; agents: Agent[]; approvals: Approval[]; changes: Change[]; links: Link[]; plans: Plan[]; overlaps: Overlap[]; previews: Preview[]; assumptions: Assumption[]; target: Target | null; lastEvent: number; /** Set when the agents are recordings. */ demo?: boolean };
 
 /** What the live stream carries. `delta` is unsaved partial text; the finished text follows as a saved event. */
 export type LiveMessage =

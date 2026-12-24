@@ -37,9 +37,9 @@ export type Route = (method: string, path: string[], body: Record<string, any>) 
  * Only this machine's browser, holding this launch's key, may talk to the service.
  * The key arrives once in the opening link and is kept in a cookie scripts cannot read.
  */
-export function createServer(o: { engine: Engine; adapters: Record<Provider, Adapter>; key: string; port: () => number; web: string; routes?: Route[]; team?: Team; guests?: Guests }) {
+export function createServer(o: { engine: Engine; adapters: Record<Provider, Adapter>; key: string; port: () => number; web: string; routes?: Route[]; team?: Team; guests?: Guests; /** Called when a browser opens the live stream. */ watched?: () => void; /** Stands in for reading the user's own sessions. */ readers?: Parameters<typeof sessionLibrary>[1] }) {
   const { engine } = o;
-  const lookup = sessionLibrary(engine);
+  const lookup = sessionLibrary(engine, o.readers);
   const files = new Map<string, Buffer>();
   if (existsSync(o.web)) for (const f of readdirSync(o.web, { recursive: true, withFileTypes: true })) {
     if (f.isFile()) { const p = join(f.parentPath, f.name); files.set(p.slice(o.web.length), readFileSync(p)); }
@@ -71,6 +71,7 @@ export function createServer(o: { engine: Engine; adapters: Record<Provider, Ada
     const stop = engine.subscribe(send);
     const beat = setInterval(() => res.write(': \n\n'), 20_000);
     res.on('close', () => { stop(); clearInterval(beat); });
+    o.watched?.();
   }
 
   async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise<unknown> {

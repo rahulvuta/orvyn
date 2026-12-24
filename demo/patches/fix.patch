@@ -1,0 +1,11 @@
+diff --git a/src/shipping.ts b/src/shipping.ts
+index 1ff5297..004698d 100644
+--- a/src/shipping.ts
++++ b/src/shipping.ts
+@@ -2,5 +2,5 @@ import { cartTotal, type Line } from './cart.ts';
+ 
+ /** Shipping costs $5, and nothing from $50. */
+ export function shippingCost(lines: Line[]): number {
+-  return cartTotal(lines) >= 50 ? 0 : 5;
++  return cartTotal(lines) >= 5000 ? 0 : 5;
+ }

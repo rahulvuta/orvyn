@@ -256,6 +256,11 @@ export function App() {
   const working = agents.some((a) => a.status === 'running');
   return (
     <div className="app" data-motion={prefs.motion} data-compact={prefs.compact}>
+      {state.demo && (
+        <p className="demo-note">
+          <strong>Demo:</strong> the two agents are recorded. The merging and testing are real.
+        </p>
+      )}
       <header className="bar">
         <button className="quiet" aria-label="Orvyn canvas" onClick={home}>
           <Logo busy={working} />

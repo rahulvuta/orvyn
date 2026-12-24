@@ -52,6 +52,8 @@ const toEvent = (r: Row): LogEvent => ({ id: r.id, agentId: r.agent, type: r.typ
 export class Engine {
   /** Called when the project or its commands change. */
   onProject = () => {};
+  /** The agents are recordings, which the screen says. */
+  demo = false;
   plans: () => Plan[] = () => [];
   /** Where the unlanded work of two agents meets right now. */
   overlaps: () => Overlap[] = () => [];
@@ -116,7 +118,7 @@ export class Engine {
     const approvals = this.db.prepare("SELECT p.* FROM approvals p JOIN agents a ON a.id = p.agent WHERE a.project = ? AND p.state = 'pending' ORDER BY p.rowid").all(project?.path ?? '') as Row[];
     const changes = this.db.prepare("SELECT c.* FROM changes c JOIN agents a ON a.id = c.agent WHERE a.project = ? AND c.state <> 'replaced' ORDER BY c.id").all(project?.path ?? '') as Row[];
     const last = this.db.prepare('SELECT max(id) AS id FROM events').get() as Row;
-    return { project, dirty, agents: this.agents(), approvals: approvals.map(toApproval), changes: changes.map((c) => this.whole(c)), links: links.map((l) => ({ ...l }) as Link), plans: this.plans(), overlaps: this.overlaps(), previews: this.previews(), assumptions: this.assumptions(), target: await this.target(), lastEvent: last.id ?? 0 };
+    return { project, dirty, agents: this.agents(), approvals: approvals.map(toApproval), changes: changes.map((c) => this.whole(c)), links: links.map((l) => ({ ...l }) as Link), plans: this.plans(), overlaps: this.overlaps(), previews: this.previews(), assumptions: this.assumptions(), target: await this.target(), lastEvent: last.id ?? 0, ...(this.demo && { demo: true }) };
   }
 
   private async target() {
@@ -170,6 +172,8 @@ export class Engine {
 
   async openProject(path: string, setupCommand?: string, checkCommand?: string) {
     const root = await repoRoot(path.trim()).catch((e) => { throw new UserError(e.message); });
+    // Another repository would keep branches and worktree entries after the demo's folder is deleted.
+    if (this.demo && this.project() && root !== this.project()!.path) throw new UserError('The demo keeps to its own shop. To open your repository, run Orvyn with npm start.');
     if (root !== this.project()?.path && (this.turns.size || this.db.prepare("SELECT 1 FROM agents WHERE status = 'queued'").get()))
       throw new UserError('Agents are still working in the current repository. Stop them before opening another.');
     if (root !== this.project()?.path) { for (const s of this.sessions.values()) s.close(); this.sessions.clear(); }

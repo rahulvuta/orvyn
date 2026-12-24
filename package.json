@@ -9,6 +9,7 @@
   },
   "scripts": {
     "start": "vite build --logLevel error && node src/server/main.ts",
+    "demo": "vite build --logLevel error && node demo/main.ts",
     "start:app": "vite build --logLevel error && sh desktop/build.sh && open dist/Orvyn.app",
     "typecheck": "tsc",
     "test": "node --test 'spikes/*.test.ts' 'test/*.test.ts'",

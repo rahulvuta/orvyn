@@ -82,6 +82,9 @@ kbd { font: inherit; font-size: 12.5px; color: var(--faint); }
 
 /* --- shell --- */
 .app { height: 100%; display: flex; flex-direction: column; }
+/* A strip of its own, so that it covers no control. The two dots are the two recorded agents. */
+.demo-note { flex: none; padding: 7px 16px; background: var(--raised); color: var(--soft); font-size: 13px; line-height: 1.4; text-align: center; text-wrap: balance; } .demo-note strong { color: var(--ink); }
+.demo-note::before { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 15px 1px 0; border-radius: 50%; background: var(--claude); box-shadow: 7px 0 var(--codex); }
 .bar { height: 58px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 16px 0 10px; view-transition-name: bar; }
 .brand { display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 660; letter-spacing: -.03em; line-height: 1; }
 .bar .quiet:first-child { padding-inline: 8px; }

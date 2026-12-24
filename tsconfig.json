@@ -19,6 +19,7 @@
   },
   "include": [
     "bench/*.ts",
+    "demo/*.ts",
     "spikes",
     "src",
     "test"
