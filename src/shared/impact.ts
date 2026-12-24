@@ -68,6 +68,28 @@ export function overlapText({ agents, how, name, at: [a, b], change }: Overlap, 
   return `${one} uses ${name} at ${a}, and ${two} ${change === 'removed' ? 'removes it' : `changes its ${change === 'doc' ? 'description' : 'signature'}`} at ${b}`;
 }
 
+/** What came out when the unlanded work of two agents was combined and tested, before either handed in. It decides nothing. */
+export type Preview = {
+  agents: [string, string];            // sorted
+  state: 'waiting' | 'passes' | 'breaks' | 'conflicts' | 'none';
+  /** It is being tested right now; `state` is then still the last verdict. */
+  testing: boolean;
+  /** `breaks`: names of the failing tests. `conflicts`: files. */
+  names: string[];
+  /** Why there is no verdict (`none`), in a sentence for the user. */
+  why: string;
+};
+
+/** The verdict for the user. Empty while there is nothing to say yet. */
+export function previewText({ agents, state, testing, names, why }: Preview, nameOf: (id: string) => string) {
+  const [one, two] = agents.map(nameOf), list = `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`;
+  if (state === 'passes') return `Together, ${one} and ${two} pass the tests that cover their work`;
+  if (state === 'breaks') return `Together, ${one} and ${two} break: ${list}`;
+  if (state === 'conflicts') return `Together, ${one} and ${two} conflict in ${list}`;
+  if (state === 'none') return `${one} and ${two} together have no verdict. ${why}`;
+  return testing ? `Testing the work of ${one} and ${two} together` : '';
+}
+
 /** Who was told about a landed change, and why. */
 export type Alert = { agentId: string; reason: string };
 

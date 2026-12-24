@@ -5,6 +5,7 @@ import type { Agent } from '../shared/types.ts';
 import { asData } from './data.ts';
 import type { Engine } from './engine.ts';
 import type { Impacts } from './impacts.ts';
+import type { Pair, Previews } from './previews.ts';
 import { git, snapshot, target } from './worktrees.ts';
 
 /** How long edits are gathered before they are compared. */
@@ -18,6 +19,7 @@ export class Collisions {
   private engine: Engine;
   private db: DatabaseSync;
   private impacts: Impacts;
+  private previews?: Previews;
   private wait: number;
   private timer: NodeJS.Timeout | null = null;
   /** Agents that used a tool since the last look. */
@@ -25,8 +27,8 @@ export class Collisions {
   private seen = new Map<string, Seen>();
   private last = '';
 
-  constructor(o: { engine: Engine; db: DatabaseSync; impacts: Impacts; wait?: number }) {
-    this.engine = o.engine; this.db = o.db; this.impacts = o.impacts; this.wait = o.wait ?? WAIT_MS;
+  constructor(o: { engine: Engine; db: DatabaseSync; impacts: Impacts; /** Tests together the work of those that overlap. */ previews?: Previews; wait?: number }) {
+    this.engine = o.engine; this.db = o.db; this.impacts = o.impacts; this.previews = o.previews; this.wait = o.wait ?? WAIT_MS;
     // A row stays after its overlap ends, so nobody is told twice, also after a restart.
     this.db.exec('CREATE TABLE IF NOT EXISTS overlaps (one TEXT NOT NULL REFERENCES agents(id), two TEXT NOT NULL REFERENCES agents(id), id TEXT NOT NULL, data TEXT NOT NULL, open INTEGER NOT NULL, PRIMARY KEY (one, two, id))');
     o.engine.overlaps = () => this.open();
@@ -52,6 +54,7 @@ export class Collisions {
   /** Its work landed or is gone. If it goes on, the next look finds what is left. */
   private end(agentId: string) {
     this.last = '';
+    this.previews?.drop(agentId);
     if (this.db.prepare('UPDATE overlaps SET open = 0 WHERE open AND (one = ? OR two = ?)').run(agentId, agentId).changes) this.announce();
   }
 
@@ -73,12 +76,17 @@ export class Collisions {
     const work = agents.flatMap(({ id, base }) => { const s = this.seen.get(id); return s?.edited && s.base === base ? [{ agent: id, ...s }] : []; });
     const now = work.map((w) => `${w.agent} ${w.base} ${w.tree}`).join('\n');
     if (now === this.last) return;
-    const found = work.length < 2 ? [] : await this.impacts.ask<Overlap[]>('collide', { repo, target: (await target(repo)).commit, work });
+    const landed = work.length < 2 ? '' : (await target(repo)).commit;
+    const found = work.length < 2 ? [] : await this.impacts.ask<Overlap[]>('collide', { repo, target: landed, work });
     if (this.engine.project()?.path !== repo) return;
     this.last = now;
     // That took a while, and one of them may have landed or stopped since.
     const still = new Set(work.filter((w) => { const a = this.engine.agent(w.agent); return this.editing(a) && a.base === w.base; }).map((w) => w.agent));
     this.keep(repo, found.filter((o) => o.agents.every((id) => still.has(id))));
+    this.previews?.look(landed, [...Map.groupBy(this.open(), (o) => o.agents.toSorted().join()).values()].map((overlaps): Pair => {
+      const agents = overlaps[0].agents.toSorted() as [string, string];
+      return { agents, work: [this.seen.get(agents[0])!, this.seen.get(agents[1])!], overlaps };
+    }));
   }
 
   /** Makes these the open ones, and tells both agents about each that is new. */
@@ -105,6 +113,6 @@ export class Collisions {
   /** What is still open for this agent. */
   private aside(id: string) {
     const mine = this.open().filter((o) => o.agents.includes(id));
-    return mine.length ? this.words(id, mine) : '';
+    return [mine.length ? this.words(id, mine) : '', this.previews?.words(id)].filter(Boolean).join('\n\n');
   }
 }

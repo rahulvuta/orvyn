@@ -1,4 +1,4 @@
-import type { Overlap } from './impact.ts';
+import type { Overlap, Preview } from './impact.ts';
 import type { Plan } from './plan.ts';
 
 export type Provider = 'claude' | 'codex';
@@ -165,13 +165,14 @@ export type GitHub = { problem: string } | {
 /** Something that really happened between two agents, read from the event log. */
 export type Link = { from: string; to: string; kind: 'message' | 'review' };
 
-export type State = { project: Project | null; dirty: boolean; agents: Agent[]; approvals: Approval[]; changes: Change[]; links: Link[]; plans: Plan[]; overlaps: Overlap[]; target: Target | null; lastEvent: number };
+export type State = { project: Project | null; dirty: boolean; agents: Agent[]; approvals: Approval[]; changes: Change[]; links: Link[]; plans: Plan[]; overlaps: Overlap[]; previews: Preview[]; target: Target | null; lastEvent: number };
 
 /** What the live stream carries. `delta` is unsaved partial text; the finished text follows as a saved event. */
 export type LiveMessage =
   | { kind: 'event'; event: LogEvent; agent: Agent; approval?: Approval; change?: Change }
   | { kind: 'plans'; plans: Plan[] }
   | { kind: 'overlaps'; overlaps: Overlap[] }
+  | { kind: 'previews'; previews: Preview[] }
   | { kind: 'change'; change: Change }
   | { kind: 'agent'; agent: Agent }
   | { kind: 'delta'; agentId: string; text: string };

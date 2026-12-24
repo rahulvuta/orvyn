@@ -17,6 +17,7 @@ import { graphTools } from '../src/server/graph-tools.ts';
 import { Guests } from '../src/server/guests.ts';
 import { createServer } from '../src/server/http.ts';
 import { Impacts } from '../src/server/impacts.ts';
+import { Previews } from '../src/server/previews.ts';
 import { Queue } from '../src/server/queue.ts';
 import { claude } from '../src/server/adapters/claude.ts';
 import { codex } from '../src/server/adapters/codex.ts';
@@ -56,11 +57,13 @@ export async function setup(o: { patience?: number; reviews?: boolean; check?: s
     giveContext({ engine, graph, db });
     const impacts = o.impact ? new Impacts({ engine, db, queue, graph: graph.file }) : null;
     after(() => impacts?.close());
-    if (impacts) new Collisions({ engine, db, impacts, wait: o.collide });
+    const previews = impacts ? new Previews({ engine, db, home, queue, impacts }) : undefined;
+    after(() => previews?.close());
+    if (impacts) new Collisions({ engine, db, impacts, previews, wait: o.collide });
     const team = createTeam({ engine, db, adapters, url, patience: o.patience, graph, tools: graphTools({ graph, db }) });
-    return { engine, team, queue, graph, impacts };
+    return { engine, team, queue, graph, impacts, previews };
   };
-  const { engine, team, queue, graph, impacts } = start();
+  const { engine, team, queue, graph, impacts, previews } = start();
   const guests = new Guests({ engine, db, home, url, tools: graphTools({ graph, db }), run: o.cli ?? (async () => { throw Object.assign(new Error('not installed'), { code: 'ENOENT' }); }) });
   const server = createServer({ engine, adapters, key: 'k', port: () => port, web: join(home, 'none'), team, guests, routes: [...team.routes, guests.routes, usageRoutes({ engine, db, adapters })] });
   servers.push(server);
@@ -94,5 +97,5 @@ export async function setup(o: { patience?: number; reviews?: boolean; check?: s
   const write = (id: string, body: string, file = 'a.ts') => writeFileSync(join(engine.agent(id).worktree!, file), body);
   const change = async () => (await engine.state()).changes.at(-1)!;
   const reviewerOf = async () => { await until('a reviewer', () => engine.agents().some((a) => a.role === 'Reviewer')); const id = engine.agents().find((a) => a.role === 'Reviewer')!.id; await heard(id, 1); return id; };
-  return { repo, home, server, guests, db, engine, team, queue, graph, impacts, start, url, port: () => port, fakes, add, call, connect, token, write, finish, sent, heard, status, session, change, reviewerOf };
+  return { repo, home, server, guests, db, engine, team, queue, graph, impacts, previews, start, url, port: () => port, fakes, add, call, connect, token, write, finish, sent, heard, status, session, change, reviewerOf };
 }
