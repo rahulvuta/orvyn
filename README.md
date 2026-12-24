@@ -14,7 +14,19 @@ The plan and the state of every phase are in [docs/PHASES.md](docs/PHASES.md).
 
 ## Run it
 
-You need Node 24 or newer (tested on 26), Git, and at least one of these, signed in:
+To see what Orvyn does, run the demo. It needs only Node 24 or newer and Git, with no account and no model:
+
+```bash
+npm install
+```
+
+```bash
+npm run demo
+```
+
+Your browser opens on a small shop with two agents. The agents are recorded and everything else is real: the edits in Git worktrees, the overlap warning, the tests of the combined work and the merge line. One agent changes what `cartTotal()` returns, the other builds on the old meaning. Orvyn finds that the two break together before either hands in, and after the first one lands it blocks the second with the failing test, which the agent then fixes. When Orvyn says it needs you, open that and press **Land it**. It takes a minute or two. Press Ctrl-C to end it; its temporary folder is deleted.
+
+To work with your own agents, you also need at least one of these, signed in:
 
 - [Claude Code](https://code.claude.com/docs): `claude auth login`, or set `ANTHROPIC_API_KEY`
 - [Codex](https://developers.openai.com/codex): `codex login`
