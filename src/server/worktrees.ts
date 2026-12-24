@@ -108,6 +108,31 @@ export async function combine(repo: string, a: string, b: string): Promise<{ com
   return { commit: (await git(repo, [...await identity(repo), 'commit-tree', '--no-gpg-sign', '-p', a, '-p', b, '-m', 'Preview', tree])).trim(), conflicts };
 }
 
+/** Whether a new file cannot go there: something is there, in any letter case, or a link or a file stands where a folder has to be. */
+export async function taken(repo: string, commit: string, path: string) {
+  const want = path.toLowerCase();
+  return (await git(repo, ['ls-tree', '-r', '-t', '-z', commit])).split('\0').filter(Boolean).some((entry) => {
+    const name = entry.slice(entry.indexOf('\t') + 1), low = name.toLowerCase();
+    return low === want || (want.startsWith(`${low}/`) && (!entry.startsWith('040000 ') || !path.startsWith(`${name}/`)));
+  });
+}
+
+/** A commit with one more file, built in a private index, so that Orvyn never writes to disk by a name an agent chose. '' if the path is taken. */
+export async function addFile(repo: string, commit: string, path: string, text: string) {
+  if (await taken(repo, commit, path)) return '';
+  const dir = await mkdtemp(join(tmpdir(), 'orvyn-index-'));
+  const env = { GIT_INDEX_FILE: join(dir, 'index') };
+  try {
+    const hashing = run('git', ['hash-object', '-w', '--stdin'], { cwd: repo });
+    hashing.child.stdin!.on('error', () => {}).end(text); // if Git is gone early, its exit says why
+    const blob = (await hashing).stdout.trim();
+    await git(repo, ['read-tree', commit], env);
+    await git(repo, ['update-index', '--add', '--cacheinfo', `100644,${blob},${path}`], env);
+    const tree = (await git(repo, ['write-tree'], env)).trim();
+    return (await git(repo, [...await identity(repo), 'commit-tree', '--no-gpg-sign', '-p', commit, '-m', 'Assumption', tree])).trim();
+  } finally { await rm(dir, { recursive: true, force: true }); }
+}
+
 /** Every file in a commit. */
 export const filesAt = async (repo: string, commit: string) => (await git(repo, ['ls-tree', '-r', '-z', '--name-only', commit])).split('\0').filter(Boolean);
 
@@ -215,6 +240,9 @@ export async function runChecked(place: string, setup: string, command: string, 
   signal.throwIfAborted();
   return result;
 }
+
+/** Why a run of `runChecked` says nothing about the tests, or ''. */
+export const unusable = (r: CheckResult, setup: string) => (setup && r.command === setup && r.code !== 0 ? 'The setup command failed.' : r.code === null ? 'The tests were stopped before they finished.' : '');
 
 export async function runSetup(command: string, cwd: string, signal: AbortSignal) {
   const { code, output } = await runCommand(command, cwd, signal);

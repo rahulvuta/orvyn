@@ -50,6 +50,9 @@ export function failures(output: string): Failure[] {
 /** A test's name without its line, which moves when code is merged. */
 export const place = (name: string) => name.replace(/:\d+(:\d+)?\)?$/, '');
 
+/** A test's name alone, without the file that `place` leaves behind it. */
+export const bare = (name: string) => name.replace(/ \([^()]*$/, '');
+
 /** Paths as the agent has them, not as they are where Orvyn tested. */
 export const asTheAgentSees = (text: string) => text.replace(/(file:\/\/)?\/\S*?\/worktrees\/(integration|preview)-\w+\//g, '');
 
