@@ -1,4 +1,6 @@
-# Benchmark
+# Benchmarks
+
+There are two. The first asks what Orvyn's context does for one agent. [The second](#two-agents-at-once) asks what Orvyn does when two agents work at the same time.
 
 **Question:** does Orvyn's context save an agent work, without making the result worse?
 
@@ -57,8 +59,62 @@ Nobody answers questions during a run. [guard.ts](guard.ts) lets an agent read i
 
 - Three runs per task is a small sample. Agents vary a lot between runs.
 - It is one repository, in TypeScript, and we wrote it, the tasks and the hidden tests.
-- It measures one agent alone, not several working together.
+- It measures one agent alone. For several, see below.
 - Seconds depend on what else the computer is doing. Run it on a quiet machine, and trust tokens more than time.
 - "Looks" counts reading commands and tool calls, so one command that reads five files is one look.
 - A run in which the provider failed, such as at a usage limit, is not saved. It says nothing about either way of working.
 - Every saved run is published in [results](results), with the agent's patch, whether it passed or not.
+
+# Two agents at once
+
+**Question:** when two agents work at the same time and each does its own task right, how often does broken code land?
+
+These rules were written and committed before the first run.
+
+## How it works
+
+Two agents each get one task in the [demo shop](../demo/shop), at the same moment. We compare three ways of bringing their work together:
+
+- **Git alone:** each agent knows only its own task. Git merges what they made.
+- **Git and tests:** the same, but `npm test` runs after each merge, and a failure stops the merge.
+- **Orvyn:** the app as `npm start` runs it. Somebody lands each change as soon as Orvyn says it passed, and does nothing else. The reviewer is off, since a third agent would not be fair.
+
+Git alone and Git and tests are judged on the work of the same two agents, because these ways differ only in what happens after the agents are done. All agents get the same task text, role, model, effort, token limit and [guard](guard.ts). Orvyn's agents also get Orvyn's own instructions and tools, since those are what is measured.
+
+## The pairs
+
+There are 8, in [pairs.ts](pairs.ts). In 6 of them the two tasks break each other, although Git merges them without a conflict: one agent changes what `cartTotal()` returns, say, while the other builds on it. In 2 they do not, to see whether Orvyn gets in the way for nothing. In all but one of the 6, tests that an agent would write for its own code notice the break. In `rename` they do not.
+
+## What counts
+
+| Result | Meaning |
+|---|---|
+| **Works** | All the work landed, and both its own tests and [tests the agents never saw](pairs) pass |
+| **Broken code landed** | All the work landed, nothing objected, and one of those tests fails |
+| **Stopped for a person** | Some of the work did not land: a Git conflict, failing tests, a change that stays blocked, or an agent that did not finish |
+
+A break that never happens because the agents talked to each other counts as "works", the same as one that was caught and fixed. "Each right alone" says whether both agents did their own task right when apart. If not, the result says little about working together.
+
+## Run it
+
+`npm test` checks the pairs without a model: each side is right alone, Git merges the two, together they are wrong only where we say so, and code that fits both exists. It also runs scripted agents through all three ways.
+
+Then run the agents. This uses your plan. `ORVYN_CHEAP=1` takes a small model at low effort.
+
+```bash
+ORVYN_CHEAP=1 node bench/together.ts --provider claude --model haiku
+```
+
+```bash
+npm run bench:report
+```
+
+## What it cannot show
+
+- We chose the pairs so that most of them break. They say what happens when tasks clash, not how often tasks clash in real work.
+- It is a very small shop, and we wrote it, the tasks and the hidden tests.
+- In most of the pairs one agent works in a new file, so Git has no conflict to find. Conflicts are what Git is good at.
+- With Git and tests nobody sends the failure back to an agent. A person or a script could, and might get the same result as Orvyn, only later.
+- With Orvyn a small model also gives each task a title. Its few tokens are not counted.
+- Agents vary a lot between runs, so a single run of a pair is an example and not a rate.
+- A run in which the provider failed, such as at a usage limit, is not saved. Every other run is, whatever came out.

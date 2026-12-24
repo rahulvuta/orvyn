@@ -50,3 +50,9 @@ Orvyn's own cost, not in the seconds above: 0.8 s to read the code once, and abo
 ## Impact prediction
 
 On a small example whose dependencies were worked out by hand: 10 correct, 0 missed, 0 wrong. The case is in [test/impact.test.ts](../test/impact.test.ts).
+
+## Two agents at once
+
+Every run is in [together](together), with the code that landed and what the agents said.
+
+There are no runs yet.

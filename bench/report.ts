@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Benchmark, Medians } from '../src/shared/savings.ts';
 import type { Arm, Result } from './run.ts';
+import type { Run, Way } from './together.ts';
 
 const middle = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b), n = s.length; return n ? (s[(n - 1) >> 1] + s[n >> 1]) / 2 : NaN; };
 const show = (n: number) => Number.isNaN(n) ? '-' : Math.round(n).toLocaleString('en-US');
@@ -21,7 +22,32 @@ export const numbers = (results: Result[]): Benchmark[] => [...Map.groupBy(resul
   return { kind, provider: mine[0].provider, model: mine[0].model, runs: { plain: runs('plain'), orvyn: runs('orvyn') }, passed: { plain: passed('plain'), orvyn: passed('orvyn') }, tasks: Object.fromEntries([...Map.groupBy(mine, (r) => r.task)].sort(([a], [b]) => (a < b ? -1 : 1)).map(([task, rs]) => [task, arm(rs)])) };
 });
 
-export function report(results: Result[], impact: string): string {
+const WAYS: Record<Way, string> = { git: 'Git alone', tests: 'Git and tests', orvyn: 'Orvyn' };
+const ways = Object.keys(WAYS) as Way[];
+
+/** Two agents at the same time, apart and with Orvyn. */
+export function together(runs: Run[]): string {
+  if (!runs.length) return 'There are no runs yet.';
+  return [...Map.groupBy(runs, (r) => `${r.provider}, ${r.model}, ${r.effort} effort, ${r.version}`)].sort(([a], [b]) => (a < b ? -1 : 1)).map(([kind, mine]) => {
+    const counts = (clash: boolean) => table(['', 'Works', 'Broken code landed', 'Stopped for a person'], ways.map((w) => {
+      const got = mine.filter((r) => r.clash === clash).flatMap((r) => r.outcomes[w] ?? []), n = (is: string) => got.filter((o) => o.is === is).length;
+      return [WAYS[w], `${n('works')} of ${got.length}`, n('broken'), n('stopped')];
+    }));
+    const rows = mine.flatMap((r) => ways.filter((w) => r.outcomes[w]).map((w) => ({ r, w, o: r.outcomes[w]! }))).sort((a, b) => a.r.pair.localeCompare(b.r.pair) || a.r.repeat - b.r.repeat || ways.indexOf(a.w) - ways.indexOf(b.w));
+    return [
+      `**${kind}**`,
+      '### Pairs that break each other', counts(true),
+      '### Pairs that go well together', counts(false),
+      '### Every run',
+      table(['Pair', '', 'Run', 'Result', 'Each right alone', 'First warning', 'Blocked', 'Messages', 'New tokens in', 'Tokens out', 'Seconds', 'Declined commands'], rows.map(({ r, w, o }) => [
+        r.pair, WAYS[w], r.repeat, o.why ? `${o.is}: ${o.why}` : o.is, r.alone ? (r.alone.a && r.alone.b ? 'yes' : 'no') : '-',
+        r.orvyn?.warned ? `after ${r.orvyn.warned.seconds} s, ${r.orvyn.warned.handedIn} of 2 handed in` : '-', r.orvyn?.blocked ?? '-', r.orvyn?.messages ?? '-',
+        show(r.usage.input - r.usage.cached), show(r.usage.output), r.seconds, r.declined.length])),
+    ].join('\n\n');
+  }).join('\n\n');
+}
+
+export function report(results: Result[], impact: string, runs: Run[] = []): string {
   if (!results.length) return '# Benchmark results\n\nThere are no runs yet. See [README.md](README.md).\n';
   const kinds = [...new Set(results.map(kindOf))].sort();
   const line = (rs: Result[]) => [
@@ -45,15 +71,15 @@ export function report(results: Result[], impact: string): string {
           show(r.usage?.input ?? NaN), show(r.usage?.cached ?? NaN), show(r.usage?.output ?? NaN), r.seconds, r.looks, r.files, r.graphCalls, r.declined.length])),
     ].join('\n\n');
   });
-  return `${['# Benchmark results', 'Made by `npm run bench:report` from the files in [results](results). How it works and what it cannot show: [README.md](README.md).', ...parts, '## Impact prediction', impact].join('\n\n')}\n`;
+  return `${['# Benchmark results', 'Made by `npm run bench:report` from the files in [results](results). How it works and what it cannot show: [README.md](README.md).', ...parts, '## Impact prediction', impact, '## Two agents at once', 'Every run is in [together](together), with the code that landed and what the agents said.', together(runs)].join('\n\n')}\n`;
 }
 
 if (import.meta.main) {
-  const folder = join(import.meta.dirname, 'results');
-  const results = existsSync(folder) ? readdirSync(folder).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(join(folder, f), 'utf8')) as Result) : [];
+  const saved = <T>(name: string): T[] => { const folder = join(import.meta.dirname, name); return existsSync(folder) ? readdirSync(folder).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(join(folder, f), 'utf8'))) : []; };
+  const results = saved<Result>('results');
   const said = execFileSync(process.execPath, ['--test', '--test-name-pattern', 'prediction for known code', 'test/impact.test.ts'], { cwd: join(import.meta.dirname, '..'), encoding: 'utf8' });
   const impact = /impact on known code: (.*)/.exec(said)![1];
-  writeFileSync(join(import.meta.dirname, 'RESULTS.md'), report(results, `On a small example whose dependencies were worked out by hand: ${impact}. The case is in [test/impact.test.ts](../test/impact.test.ts).`));
+  writeFileSync(join(import.meta.dirname, 'RESULTS.md'), report(results, `On a small example whose dependencies were worked out by hand: ${impact}. The case is in [test/impact.test.ts](../test/impact.test.ts).`, saved<Run>('together')));
   writeFileSync(join(import.meta.dirname, '../src/shared/benchmark.json'), `${JSON.stringify(numbers(results), null, 2)}\n`);
   console.log(`Wrote bench/RESULTS.md and src/shared/benchmark.json from ${results.length} runs.`);
 }

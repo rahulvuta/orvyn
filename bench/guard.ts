@@ -2,7 +2,7 @@ import { isAbsolute, normalize, relative } from 'node:path';
 
 const READ = new Set(['ls', 'cat', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'nl', 'grep', 'rg', 'pwd', 'echo', 'true', 'sed', 'find', 'git']);
 const GIT = new Set(['status', 'diff', 'log', 'show', 'ls-files', 'grep', 'blame']);
-const CHECKS = [/^npm (test|run typecheck)( |$)/, /^npx tsc( |$)/, /^node --test( |$)/];
+const CHECKS = [/^npm (test|run typecheck)( |$)/, /^npx tsc( |$)/, /^node --test( |$)/, /^node (--version|-v)$/];
 /** Options that make a reading command write or start something. */
 const UNSAFE = /^(-o|--output|--pre|--hostname-bin|--exec|--open-files|--ext-diff|--textconv|--compress-program|-exec|-execdir|-ok|-okdir|-delete|-f?print0?f|-fls|-O)/;
 
