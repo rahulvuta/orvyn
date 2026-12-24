@@ -169,6 +169,8 @@ test('a person follows the demo in a browser, from the break on the canvas to th
 
   await clean();
   assert.equal(existsSync(base), false);
-  const running = execFileSync('ps', ['-A', '-ww', '-o', 'command=']).toString();
-  assert.equal(running.includes(base), false, 'a process of the demo or the browser is left');
+  // A browser's helpers end a moment after it does. One that stays is a leak.
+  const left = () => execFileSync('ps', ['-A', '-ww', '-o', 'command=']).toString().split('\n').filter((command) => command.includes(base));
+  for (const by = Date.now() + 20_000; left().length && Date.now() < by;) await new Promise((r) => setTimeout(r, 200));
+  assert.deepEqual(left(), [], 'a process of the demo or the browser is left');
 });
