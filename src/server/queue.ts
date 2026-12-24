@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Change, CheckResult, Validation } from '../shared/types.ts';
@@ -9,7 +8,7 @@ import { earlyRun } from './early.ts';
 import { UserError, type Engine } from './engine.ts';
 import { failures, report } from './failures.ts';
 import type { Route } from './http.ts';
-import { changeWorktrees, git, head, isDirty, merge, moveTarget, runCommand, target, diffText } from './worktrees.ts';
+import { checkout, diffText, filesAt, git, head, isDirty, merge, moveTarget, runChecked, target } from './worktrees.ts';
 
 /** How often a blocked change goes back to its agent before the user has to step in. */
 const AUTOMATIC_ROUNDS = 2;
@@ -32,6 +31,8 @@ export class Queue {
   cause: (id: number, failing: string[]) => Promise<string> = async () => '';
   /** Set by whoever can say which test files a change affects on top of this landed commit. Empty if that is not known soon. It must not throw. */
   affected: (id: number, target: string) => Promise<string[]> = async () => [];
+  /** Called when the line starts a test, and when it stops with none to follow. */
+  onTesting = (_on: boolean) => {};
   private closed = false;
   private current: { id: number; abort: AbortController; done: Promise<void> } | null = null;
   /** Finds out what each test runs while the line waits for the user. It uses the same worktree, so it stops as soon as that is needed. */
@@ -54,6 +55,9 @@ export class Queue {
     this.pump();
   }
 
+  /** The line goes first: nothing else should test while this is true. */
+  get testing() { return !!this.current; }
+
   /** Takes the next change, unless one is being tested or is waiting for the user: later ones must be tested on top of it. */
   pump() {
     const project = this.engine.project();
@@ -64,9 +68,10 @@ export class Queue {
     const abort = new AbortController();
     const run = { id: next.id, abort, done: Promise.resolve() };
     this.current = run;
+    this.onTesting(true);
     run.done = this.validate(next.id, abort.signal).catch((e) => {
       if (!abort.signal.aborted) this.engine.setChange(next.id, { state: 'blocked' }, `Orvyn could not test this: ${e.message}`);
-    }).finally(() => { this.current = null; this.pump(); });
+    }).finally(() => { this.current = null; this.pump(); if (!this.current) this.onTesting(false); });
   }
 
   private async validate(id: number, signal: AbortSignal) {
@@ -108,7 +113,7 @@ export class Queue {
   private async early(change: Change, v: Validation, repo: string, place: string, setup: string, command: string, signal: AbortSignal, step: (detail: string) => void): Promise<{ why?: string; ready?: boolean }> {
     const tests = earlyRun(command, (f) => { try { return readFileSync(join(place, f), 'utf8'); } catch { return ''; } });
     if (!tests || await this.fast(repo, v.target, command)) return {};
-    const filesOf = async (commit: string) => new Set((await git(repo, ['ls-tree', '-r', '-z', '--name-only', commit])).split('\0').filter(tests.runs));
+    const filesOf = async (commit: string) => new Set((await filesAt(repo, commit)).filter(tests.runs));
     const all = await filesOf(v.merged!);
     const picked = (await this.affected(change.id, v.target)).filter((f) => all.has(f));
     if (!picked.length || picked.length > all.size * MOST) return {};
@@ -116,7 +121,7 @@ export class Queue {
     /** Null if this commit has none of the tests. */
     const run = async (commit: string) => {
       const has = await filesOf(commit), files = picked.filter((f) => has.has(f));
-      return files.length ? this.run(await this.checkout(repo, commit), setup, tests.command(files), signal) : null;
+      return files.length ? runChecked(await this.checkout(repo, commit), setup, tests.command(files), signal) : null;
     };
     // A test must have failed. A runner that found no tests or did not start says nothing about the change.
     const fails = (r: CheckResult | null) => !!r?.code && !(setup && r.command === setup) && failures(r.output).length > 0;
@@ -145,18 +150,7 @@ export class Queue {
 
   private stopLearning() { this.learning.abort.abort(); return this.learning.done; }
 
-  /** Orvyn's private worktree for this repository, set to exactly one commit. */
-  private async checkout(repo: string, commit: string) {
-    const place = join(this.home, 'worktrees', `integration-${createHash('sha256').update(repo).digest('hex').slice(0, 12)}`);
-    if (!existsSync(place)) {
-      await changeWorktrees(repo, ['prune']);
-      await changeWorktrees(repo, ['add', '-q', '--detach', place, commit]);
-    }
-    await git(place, ['reset', '-q', '--hard', commit]);
-    // shortcut: ignored files such as node_modules stay for speed, so a check that trusts stale build output could be fooled. Use `clean -x` if that happens.
-    await git(place, ['clean', '-fdq']);
-    return place;
-  }
+  private checkout(repo: string, commit: string) { return checkout(this.home, 'integration', repo, commit); }
 
   /** A commit that passed is not tested again. A failure is, since it may have been a timeout or a flaky test. `ready`: the setup command has just run. */
   private async check(place: string, commit: string, setup: string, command: string, signal: AbortSignal, ready = false): Promise<CheckResult> {
@@ -164,17 +158,8 @@ export class Queue {
     const key = `${setup}\n${command}`;
     const known = this.db.prepare('SELECT data FROM checks WHERE commit_id = ? AND command = ?').get(commit, key) as { data: string } | undefined;
     if (known) return JSON.parse(known.data);
-    const result = await this.run(place, ready ? '' : setup, command, signal);
+    const result = await runChecked(place, ready ? '' : setup, command, signal);
     if (result.code === 0) this.db.prepare('INSERT INTO checks VALUES (?, ?, ?)').run(commit, key, JSON.stringify(result));
-    return result;
-  }
-
-  private async run(place: string, setup: string, command: string, signal: AbortSignal): Promise<CheckResult> {
-    signal.throwIfAborted();
-    let result: CheckResult | undefined;
-    if (setup) result = await runCommand(setup, place, signal);
-    if (!result || result.code === 0) result = await runCommand(command, place, signal);
-    signal.throwIfAborted();
     return result;
   }
 

@@ -98,7 +98,11 @@ export class Impacts {
   private async testsOf(id: number, target: string): Promise<string[]> {
     if (this.get(id)?.target !== target) await this.wait(TESTS_WAIT_MS);
     const i = this.get(id), repo = this.engine.project()?.path;
-    if (!i || i.problem || !repo) return [];
+    return !i || i.problem || !repo ? [] : this.testFiles(i, repo);
+  }
+
+  /** The test files that a prediction names, also those that only a run has shown to cover the code. */
+  testFiles(i: Impact, repo: string) {
     return [...new Set([...i.tests, ...moreTests(this.db, repo, i.changes, i.tests), ...i.relies.affected.filter((a) => a.kind === 'test')].map((a) => a.file))];
   }
 

@@ -47,10 +47,15 @@ export function failures(output: string): Failure[] {
   return [...new Map(found.map((f) => [f.name, f])).values()];
 }
 
+/** A test's name without its line, which moves when code is merged. */
+export const place = (name: string) => name.replace(/:\d+(:\d+)?\)?$/, '');
+
+/** Paths as the agent has them, not as they are where Orvyn tested. */
+export const asTheAgentSees = (text: string) => text.replace(/(file:\/\/)?\/\S*?\/worktrees\/(integration|preview)-\w+\//g, '');
+
 /** The failures in as few words as an agent needs. `known` fail without its change, too. Empty if `found` is. */
 export function report(found: Failure[], known: string[] = []): string {
-  // Lines move when code is merged.
-  const place = (name: string) => name.replace(/:\d+(:\d+)?\)?$/, ''), before = new Set(known.map(place));
+  const before = new Set(known.map(place));
   const own = found.filter((f) => !before.has(place(f.name))), old = found.length - own.length;
   const shown: string[] = [];
   let size = 0;
@@ -61,9 +66,9 @@ export function report(found: Failure[], known: string[] = []): string {
     size += text.length;
   }
   const more = own.slice(shown.length).map((f) => f.name);
-  return [
+  return asTheAgentSees([
     ...shown,
     more.length ? `${more.length} more fail:\n${more.slice(0, MAX_NAMES).join('\n')}${more.length > MAX_NAMES ? '\n...' : ''}` : '',
     old ? `${old} more fail in the landed code without your change, too.` : '',
-  ].filter(Boolean).join('\n\n').replace(/(file:\/\/)?\/\S*?\/worktrees\/integration-\w+\//g, ''); // where Orvyn tested it, which is not where the agent works
+  ].filter(Boolean).join('\n\n'));
 }

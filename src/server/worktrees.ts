@@ -1,4 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -98,6 +99,31 @@ export async function merge(cwd: string, commit: string, message: string): Promi
   }
 }
 
+/** Git's own merge of two commits as a new commit, made without a worktree. `commit` is missing if these files conflict. */
+export async function combine(repo: string, a: string, b: string): Promise<{ commit?: string; conflicts: string[] }> {
+  let clean = true;
+  const out = await git(repo, ['merge-tree', '--write-tree', '-z', '--name-only', '--no-messages', a, b]).catch((e) => { if (e.code !== 1) throw e; clean = false; return e.stdout as string; });
+  const [tree, ...conflicts] = out.split('\0').filter(Boolean);
+  if (!clean) return { conflicts };
+  return { commit: (await git(repo, [...await identity(repo), 'commit-tree', '--no-gpg-sign', '-p', a, '-p', b, '-m', 'Preview', tree])).trim(), conflicts };
+}
+
+/** Every file in a commit. */
+export const filesAt = async (repo: string, commit: string) => (await git(repo, ['ls-tree', '-r', '-z', '--name-only', commit])).split('\0').filter(Boolean);
+
+/** One of Orvyn's private worktrees for this repository, set to exactly one commit. */
+export async function checkout(home: string, kind: 'integration' | 'preview', repo: string, commit: string) {
+  const place = join(home, 'worktrees', `${kind}-${createHash('sha256').update(repo).digest('hex').slice(0, 12)}`);
+  if (!existsSync(place)) {
+    await changeWorktrees(repo, ['prune']);
+    await changeWorktrees(repo, ['add', '-q', '--detach', place, commit]);
+  }
+  await git(place, ['reset', '-q', '--hard', commit]);
+  // shortcut: ignored files such as node_modules stay for speed, so a check that trusts stale build output could be fooled. Use `clean -x` if that happens.
+  await git(place, ['clean', '-fdq']);
+  return place;
+}
+
 /** Files still holding conflict markers from a merge that Orvyn started. */
 export async function unresolved(worktree: string) {
   if (!await git(worktree, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).catch(() => '')) return [];
@@ -179,6 +205,16 @@ export const runCommand = (command: string, cwd: string, signal: AbortSignal, en
     ok({ command, code, output: output.trim(), ms: Date.now() - started });
   }, 50));
 });
+
+/** The setup command, if there is one, and then the command, unless the setup fails. The result is that of whichever ran last. */
+export async function runChecked(place: string, setup: string, command: string, signal: AbortSignal): Promise<CheckResult> {
+  signal.throwIfAborted();
+  let result: CheckResult | undefined;
+  if (setup) result = await runCommand(setup, place, signal);
+  if (!result || result.code === 0) result = await runCommand(command, place, signal);
+  signal.throwIfAborted();
+  return result;
+}
 
 export async function runSetup(command: string, cwd: string, signal: AbortSignal) {
   const { code, output } = await runCommand(command, cwd, signal);
