@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { Provider } from '../shared/types.ts';
 import type { Adapter } from './adapters/adapter.ts';
+import { assumptionTools } from './assumptions.ts';
 import { Auto } from './auto.ts';
 import { Duties } from './duties.ts';
 import type { Engine } from './engine.ts';
@@ -29,9 +30,10 @@ export function createTeam(o: { engine: Engine; db: DatabaseSync; adapters: Reco
   const duties = new Duties({ engine, allowed: (a) => mcp.allowed(a), owed: (a) => reviews.owed(a), waitingFor: (id) => plans.waiting(id) ?? messages.waitingFor(id), tasked: (id) => plans.tasked(id), delegated: (id) => plans.delegated(id) });
   // After the duties, which decide first whether an agent that stopped is really done.
   const plans = new Plans({ engine, db, roles, adapters, auto, graph: o.graph, reviewersOf: (id) => reviews.reviewersOf(id) });
-  Object.assign(tools, messages.tools, duties.tools, reviews.tools, plans.tools, o.tools);
+  Object.assign(tools, messages.tools, duties.tools, reviews.tools, plans.tools, assumptionTools(engine), o.tools);
   known.all = Object.keys(tools);
   known.writing = known.all.filter((t) => tools[t].writes);
+  engine.allows = (a, name) => mcp.allowed(a).includes(name);
   engine.brief = (a) => mcp.allowed(a).includes('send_message') ? messages.brief(a) : '';
 
   const roleRoutes: Route = async (method, [area, id], body) => {

@@ -1,28 +1,31 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { Impact, Overlap, Preview } from '../shared/impact.ts';
 import type { CheckResult } from '../shared/types.ts';
+import { Assumptions } from './assumptions.ts';
 import { asData } from './data.ts';
 import { earlyRun } from './early.ts';
 import type { Engine } from './engine.ts';
 import { gitText } from './extract.ts';
-import { asTheAgentSees, failures, place, report } from './failures.ts';
+import { asTheAgentSees, bare, failures, place, report } from './failures.ts';
 import type { Impacts } from './impacts.ts';
 import type { Queue } from './queue.ts';
-import { checkout, combine, filesAt, git, runChecked } from './worktrees.ts';
+import { checkout, combine, filesAt, git, runChecked, unusable } from './worktrees.ts';
 
 /** An agent's unlanded work at one moment. */
 type Work = { base: string; head: string; tree: string };
 /** Two agents whose unlanded edits meet, in the order of their ids. */
 export type Pair = { agents: [string, string]; work: [Work, Work]; overlaps: Overlap[] };
 /** A pair to test, with everything its verdict depends on. */
-type Job = Pair & { id: string; key: string; repo: string; landed: string; setup: string; command: string };
+type Test = Pair & { id: string; key: string; repo: string; landed: string; setup: string; command: string };
+/** Something to run in the preview worktree. `run` gives what stores the verdict, which is not called if the run was stopped. */
+export type Job = { id: string; key: string; agents: [string, string]; run(signal: AbortSignal): Promise<() => void> };
 /** What the agents are told about a break or a conflict. */
 type Evidence = { command?: string; report?: string; files?: string[] };
 /** `news` names what broke, so that it is told only once. */
 type Verdict = Pick<Preview, 'state' | 'names' | 'why'> & { evidence?: Evidence; news?: string[] };
 
 const none = (why: string): Verdict => ({ state: 'none', names: [], why });
-const FLAKY = 'It failed once and passed when repeated, so it may be flaky.';
+export const FLAKY = 'It failed once and passed when repeated, so it may be flaky.';
 const ALREADY = 'These tests already fail without the combination.';
 /** A line with which a test runner says that something failed. */
 const FAILING = /✖|✗|×|\bFAIL|^\s*not ok\b|^test at /;
@@ -30,6 +33,7 @@ const FAILING = /✖|✗|×|\bFAIL|^\s*not ok\b|^test at /;
 /**
  * Combines the unlanded work of two agents whose edits overlap and runs the tests that cover it, before either hands in.
  * It decides nothing: it tells the two and shows the user. The merge line goes first.
+ * The same single line runs what one of them said its code needs, in `Assumptions`.
  */
 export class Previews {
   private engine: Engine;
@@ -37,6 +41,9 @@ export class Previews {
   private home: string;
   private queue: Queue;
   private impacts: Impacts;
+  private assumptions: Assumptions;
+  /** What the last look was about, to plan again when an assumption is stated. */
+  private seen?: { repo: string; landed: string; pairs: Pair[] };
   private todo: Job[] = [];
   private current: { job: Job; abort: AbortController; done: Promise<void> } | null = null;
   private closed = false;
@@ -49,6 +56,11 @@ export class Previews {
       CREATE TABLE IF NOT EXISTS previews (one TEXT NOT NULL REFERENCES agents(id), two TEXT NOT NULL REFERENCES agents(id), key TEXT NOT NULL, data TEXT NOT NULL, evidence TEXT NOT NULL, open INTEGER NOT NULL, PRIMARY KEY (one, two));
       CREATE TABLE IF NOT EXISTS preview_told (one TEXT NOT NULL REFERENCES agents(id), two TEXT NOT NULL REFERENCES agents(id), what TEXT NOT NULL, PRIMARY KEY (one, two, what));
     `);
+    this.assumptions = new Assumptions({
+      engine: o.engine, db: o.db, home: o.home,
+      running: () => (this.current && !this.current.abort.signal.aborted ? this.current.job.id : ''),
+      changed: () => (this.seen && this.seen.repo === this.engine.project()?.path ? this.look(this.seen.landed, this.seen.pairs) : this.announce()),
+    });
     o.engine.previews = () => this.open();
     o.queue.onTesting = (on) => {
       if (!on) return this.pump();
@@ -63,15 +75,20 @@ export class Previews {
     const project = this.engine.project();
     if (!project || this.closed) return;
     const { path: repo, setupCommand: setup, checkCommand: command } = project;
+    this.seen = { repo, landed, pairs };
+    const held = this.assumptions.look(repo, landed, setup, command, pairs);
+    const keep = (job: Job) => this.todo.find((j) => j.id === job.id && j.key === job.key) ?? job;
     const before = new Map((this.db.prepare('SELECT one, two, key, open FROM previews').all() as { one: string; two: string; key: string; open: number }[]).map((r) => [`${r.one},${r.two}`, r]));
     this.db.prepare('UPDATE previews SET open = 0 WHERE one IN (SELECT id FROM agents WHERE project = ?)').run(repo);
     const todo: Job[] = [];
-    for (const pair of pairs) {
+    for (const [i, pair] of pairs.entries()) {
       const id = pair.agents.join(), key = JSON.stringify([landed, pair.work[0].tree, pair.work[1].tree, setup, command]);
       const row = before.get(id), tested = row?.key === key;
       const waiting: Preview = { agents: pair.agents, state: 'waiting', testing: false, names: [], why: '' };
       this.db.prepare("INSERT INTO previews VALUES (?, ?, '', ?, '', 1) ON CONFLICT(one, two) DO UPDATE SET open = ?").run(...pair.agents, JSON.stringify(waiting), !row || tested || row.open === 1 ? 1 : 2);
-      if (!tested) todo.push(this.todo.find((j) => j.id === id && j.key === key) ?? { ...pair, id, key, repo, landed, setup, command });
+      // Its verdict first, then what one said it needs.
+      if (!tested) todo.push(keep(this.job({ ...pair, id, key, repo, landed, setup, command })));
+      todo.push(...held[i].map(keep));
     }
     this.todo = todo;
     if (this.current && !todo.includes(this.current.job)) this.current.abort.abort();
@@ -84,14 +101,20 @@ export class Previews {
     this.todo = this.todo.filter((j) => !j.agents.includes(agentId));
     if (this.current?.job.agents.includes(agentId)) this.current.abort.abort();
     this.db.prepare('UPDATE previews SET open = 0 WHERE one = ? OR two = ?').run(agentId, agentId);
+    if (this.seen) this.seen.pairs = this.seen.pairs.filter((p) => !p.agents.includes(agentId));
+    this.assumptions.drop(agentId);
     this.announce();
   }
 
   /** What is broken for this agent right now. */
   words(agentId: string) {
-    return (this.db.prepare("SELECT data, evidence FROM previews WHERE open = 1 AND evidence <> '' AND (one = ? OR two = ?) ORDER BY rowid").all(agentId, agentId) as { data: string; evidence: string }[])
-      .map((r) => this.message(agentId, (JSON.parse(r.data) as Preview).agents, JSON.parse(r.evidence))).join('\n\n');
+    const broken = (this.db.prepare("SELECT data, evidence FROM previews WHERE open = 1 AND evidence <> '' AND (one = ? OR two = ?) ORDER BY rowid").all(agentId, agentId) as { data: string; evidence: string }[])
+      .map((r) => this.message(agentId, (JSON.parse(r.data) as Preview).agents, JSON.parse(r.evidence)));
+    return [...broken, ...this.assumptions.words(agentId)].join('\n\n');
   }
+
+  /** What the message about an overlap asks of the agent that relies on the other. */
+  ask(agentId: string, overlaps: Overlap[], landed: string) { return this.assumptions.ask(agentId, overlaps, landed); }
 
   /** Stops a running test and waits until nothing it started is left. */
   async close() {
@@ -111,6 +134,7 @@ export class Previews {
   }
 
   private announce() {
+    this.assumptions.announce();
     const previews = this.open(), now = JSON.stringify(previews);
     if (now === this.said) return;
     this.said = now;
@@ -124,16 +148,21 @@ export class Previews {
     const run = { job, abort, done: Promise.resolve() };
     this.current = run;
     this.announce();
-    run.done = this.judge(job, abort.signal)
-      .catch((e) => none(`Orvyn could not test this: ${e.message}`))
+    run.done = job.run(abort.signal)
       // Stopped is no verdict: it stays to do, unless it is no longer wanted.
-      .then((verdict) => { if (!abort.signal.aborted) this.save(job, verdict); })
+      .then((save) => { if (abort.signal.aborted) return; this.todo = this.todo.filter((j) => j !== job); save(); })
       .catch((e) => console.error(e))
       .finally(() => { this.current = null; this.announce(); this.pump(); });
   }
 
-  private save(job: Job, { state, names, why, evidence, news }: Verdict) {
-    this.todo = this.todo.filter((j) => j !== job);
+  private job(test: Test): Job {
+    return {
+      id: test.id, key: test.key, agents: test.agents,
+      run: (signal) => this.judge(test, signal).catch((e) => none(`Orvyn could not test this: ${e.message}`)).then((verdict) => () => this.save(test, verdict)),
+    };
+  }
+
+  private save(job: Test, { state, names, why, evidence, news }: Verdict) {
     const found: Preview = { agents: job.agents, state, testing: false, names, why };
     this.db.prepare('UPDATE previews SET key = ?, data = ?, evidence = ?, open = 1 WHERE one = ? AND two = ?').run(job.key, JSON.stringify(found), evidence ? JSON.stringify(evidence) : '', ...job.agents);
     const fresh = (news ?? []).filter((what) => this.db.prepare('INSERT OR IGNORE INTO preview_told VALUES (?, ?, ?)').run(...job.agents, what).changes);
@@ -150,7 +179,7 @@ export class Previews {
     return `${what}\n\nOrvyn tried this on what you both have now. Nothing is blocked and nothing was handed in. Agree with ${other.name} through send_message, if you have that tool, on who adapts. If their change is what makes yours wrong and you can already write code that fits both, do. Do not weaken or delete tests. Whoever lands second is tested with the other's code.`;
   }
 
-  private async judge({ repo, landed, setup, command, agents, work, overlaps }: Job, signal: AbortSignal): Promise<Verdict> {
+  private async judge({ repo, landed, setup, command, agents, work, overlaps }: Test, signal: AbortSignal): Promise<Verdict> {
     if (!command) return none('Set a check command to have it tested.');
     // Read from the landed code: an agent's own package.json must not change what command runs.
     const tests = earlyRun(command, (f) => { try { return gitText(repo, landed, f); } catch { return ''; } });
@@ -187,15 +216,13 @@ export class Previews {
       signal.throwIfAborted();
       return runChecked(await checkout(this.home, 'preview', repo, commit), setup, tests.command(files), signal);
     };
-    /** Why a run says nothing about the tests, or ''. */
-    const unusable = (r: CheckResult) => (setup && r.command === setup && r.code !== 0 ? 'The setup command failed.' : r.code === null ? 'The tests were stopped before they finished.' : '');
 
     const first = (await run(both))!;
     if (first.code === 0) return { state: 'passes', names: [], why: '' };
-    if (unusable(first)) return none(unusable(first));
+    if (unusable(first, setup)) return none(unusable(first, setup));
     const alone = [await run(sides[0]), await run(sides[1])].filter((r) => r !== null);
     const again = (await run(both))!;
-    const bad = [...alone, again].map(unusable).find(Boolean);
+    const bad = [...alone, again].map((r) => unusable(r, setup)).find(Boolean);
     if (bad) return none(bad);
     if (again.code === 0) return none(FLAKY);
 
@@ -209,8 +236,7 @@ export class Previews {
       const own = twice.filter((name) => !before.has(name));
       if (!own.length) return none(ALREADY);
       return {
-        // Without the file that `place` leaves in front of the line.
-        state: 'breaks', names: [...new Set(own.map((name) => name.replace(/ \([^()]*$/, '')))], why: '',
+        state: 'breaks', names: [...new Set(own.map(bare))], why: '',
         evidence: { command: again.command, report: report(own.map((name) => two.get(name)!)) }, news: own.map((name) => `test:${name}`),
       };
     }

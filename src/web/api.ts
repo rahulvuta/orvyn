@@ -44,6 +44,7 @@ export function useOrvyn(onNews: (n: News) => void) {
         if (m.kind === 'plans') return setState((old) => old && { ...old, plans: m.plans });
         if (m.kind === 'overlaps') return setState((old) => old && { ...old, overlaps: m.overlaps });
         if (m.kind === 'previews') return setState((old) => old && { ...old, previews: m.previews });
+        if (m.kind === 'assumptions') return setState((old) => old && { ...old, assumptions: m.assumptions });
         if (m.kind === 'change') return setState((old) => old && { ...old, changes: old.changes.map((c) => (c.id === m.change.id ? m.change : c)) });
         if (m.kind === 'agent') return setState((old) => old && { ...old, agents: old.agents.map((a) => (a.id === m.agent.id ? m.agent : a)) });
         const { event, agent, approval, change } = m;

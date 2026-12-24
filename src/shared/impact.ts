@@ -90,6 +90,36 @@ export function previewText({ agents, state, testing, names, why }: Preview, nam
   return testing ? `Testing the work of ${one} and ${two} together` : '';
 }
 
+/**
+ * What the code of one agent needs from a symbol that another is changing, as one tiny test the first wrote.
+ * `broken`: it passes on the landed code and fails with the other's work. `discarded`: it cannot be used. It decides nothing.
+ */
+export type Assumption = {
+  /** The agent that relies and the one that changes. */
+  by: string; of: string;
+  /** The symbol. */
+  id: string; name: string;
+  state: 'waiting' | 'holds' | 'broken' | 'discarded' | 'none';
+  /** It is being tested right now; `state` is then still the last verdict. */
+  testing: boolean;
+  /** `broken`: names of the failing tests, or the test file if the runner cannot name them. */
+  names: string[];
+  /** Why it is `discarded` or has no verdict, in a sentence for the user. */
+  why: string;
+  path: string;
+  test: string;
+};
+
+/** The verdict for the user. Empty while there is nothing to say yet. */
+export function assumptionText({ by, of, name, state, testing, names, why }: Assumption, nameOf: (id: string) => string) {
+  const [one, two] = [nameOf(by), nameOf(of)];
+  if (state === 'broken') return `${one} expects something of ${name} that ${two} changes: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`;
+  if (state === 'holds') return `What ${one} expects of ${name} still holds with the work of ${two}`;
+  if (state === 'discarded') return `What ${one} expects of ${name} cannot be tested. ${why}`;
+  if (state === 'none') return `What ${one} expects of ${name} has no verdict. ${why}`;
+  return testing ? `Testing what ${one} expects of ${name} with the work of ${two}` : '';
+}
+
 /** Who was told about a landed change, and why. */
 export type Alert = { agentId: string; reason: string };
 

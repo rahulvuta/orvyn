@@ -26,6 +26,7 @@ export class Collisions {
   private busy = new Set<string>();
   private seen = new Map<string, Seen>();
   private last = '';
+  private landed = '';
 
   constructor(o: { engine: Engine; db: DatabaseSync; impacts: Impacts; /** Tests together the work of those that overlap. */ previews?: Previews; wait?: number }) {
     this.engine = o.engine; this.db = o.db; this.impacts = o.impacts; this.previews = o.previews; this.wait = o.wait ?? WAIT_MS;
@@ -86,6 +87,7 @@ export class Collisions {
     const found = work.length < 2 ? [] : await this.impacts.ask<Overlap[]>('collide', { repo, target: landed, work });
     if (this.engine.project()?.path !== repo) return;
     this.last = now;
+    this.landed = landed;
     // That took a while, and one of them may have landed or stopped since.
     const still = new Set(work.filter((w) => { const a = this.engine.agent(w.agent); return this.editing(a) && a.base === w.base; }).map((w) => w.agent));
     this.keep(repo, found.filter((o) => o.agents.every((id) => still.has(id))));
@@ -113,7 +115,7 @@ export class Collisions {
     const names = new Map(this.engine.agents().map((a) => [a.id, a])), others = [...new Set(all.flatMap((o) => o.agents).filter((id) => id !== me))].map((id) => names.get(id)!);
     const lines = [...others.map((a) => `${a.name} works on: ${a.title}`), ...all.slice(0, 8).map((o) => `- ${overlapText(o, (id) => names.get(id)!.name)}`), all.length > 8 ? `${all.length - 8} more are not shown.` : ''];
     const who = others.map((a) => a.name).join(' and ');
-    return `Your edits overlap with unlanded work of ${who}. You are ${names.get(me)!.name}.\n\n${asData('What overlaps', lines.filter(Boolean).join('\n'))}\n\nKeep to your own part, and do not undo or repeat the other's work. If it is not clear who does what, agree on it with ${who} through send_message if you have that tool. Whoever lands second is tested with the other's code.`;
+    return `Your edits overlap with unlanded work of ${who}. You are ${names.get(me)!.name}.\n\n${asData('What overlaps', lines.filter(Boolean).join('\n'))}\n\nKeep to your own part, and do not undo or repeat the other's work. If it is not clear who does what, agree on it with ${who} through send_message if you have that tool. Whoever lands second is tested with the other's code.${this.previews?.ask(me, all, this.landed) ?? ''}`;
   }
 
   /** What is still open for this agent. */

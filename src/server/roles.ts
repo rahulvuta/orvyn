@@ -4,7 +4,7 @@ import type { Role } from '../shared/types.ts';
 import { UserError } from './engine.ts';
 
 const EVERYONE = ['send_message', 'report_blocker', 'query_graph', 'get_impact', 'get_context', 'record_note'];
-const WRITER = [...EVERYONE, 'check_change', 'submit_change'];
+const WRITER = [...EVERYONE, 'check_change', 'state_assumption', 'submit_change'];
 const REVIEWER = [...EVERYONE, 'submit_review'];
 
 const role = (id: string, name: string, access: Role['access'], tools: string[], instructions: string): Role =>

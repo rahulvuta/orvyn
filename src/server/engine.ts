@@ -6,7 +6,8 @@ import type { Agent, Approval, Change, Link, LiveMessage, LogEvent, Project, Pro
 import { spent } from '../shared/budget.ts';
 import { headline } from '../shared/title.ts';
 import type { Adapter, AgentEvent, Ask, OpenOptions, Session } from './adapters/adapter.ts';
-import type { Overlap, Preview } from '../shared/impact.ts';
+import type { Stated } from './assumptions.ts';
+import type { Assumption, Overlap, Preview } from '../shared/impact.ts';
 import type { Plan } from '../shared/plan.ts';
 import { asData } from './data.ts';
 import { canMove } from './status.ts';
@@ -56,6 +57,12 @@ export class Engine {
   overlaps: () => Overlap[] = () => [];
   /** How the unlanded work of two agents does when it is combined and tested. */
   previews: () => Preview[] = () => [];
+  /** What one agent says its code needs from code another is changing, and whether that still holds. */
+  assumptions: () => Assumption[] = () => [];
+  /** What the tool `state_assumption` does, set by whoever can run such a test. */
+  assume: (a: Agent, stated: Stated) => Promise<string> = async () => { throw new UserError('Orvyn cannot run such a test here, so go on without it.'); };
+  /** Whether its role gives it this tool of Orvyn's. */
+  allows: (a: Agent, tool: string) => boolean = () => false;
   /** Added to the answer of a tool that is about the agent's own edits. */
   aside: (a: Agent) => string = () => '';
   /** What a change is predicted to affect, in a few words. */
@@ -109,7 +116,7 @@ export class Engine {
     const approvals = this.db.prepare("SELECT p.* FROM approvals p JOIN agents a ON a.id = p.agent WHERE a.project = ? AND p.state = 'pending' ORDER BY p.rowid").all(project?.path ?? '') as Row[];
     const changes = this.db.prepare("SELECT c.* FROM changes c JOIN agents a ON a.id = c.agent WHERE a.project = ? AND c.state <> 'replaced' ORDER BY c.id").all(project?.path ?? '') as Row[];
     const last = this.db.prepare('SELECT max(id) AS id FROM events').get() as Row;
-    return { project, dirty, agents: this.agents(), approvals: approvals.map(toApproval), changes: changes.map((c) => this.whole(c)), links: links.map((l) => ({ ...l }) as Link), plans: this.plans(), overlaps: this.overlaps(), previews: this.previews(), target: await this.target(), lastEvent: last.id ?? 0 };
+    return { project, dirty, agents: this.agents(), approvals: approvals.map(toApproval), changes: changes.map((c) => this.whole(c)), links: links.map((l) => ({ ...l }) as Link), plans: this.plans(), overlaps: this.overlaps(), previews: this.previews(), assumptions: this.assumptions(), target: await this.target(), lastEvent: last.id ?? 0 };
   }
 
   private async target() {
