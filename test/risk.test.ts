@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { tempRepo } from '../spikes/shared.ts';
+import { git, tempRepo } from '../spikes/shared.ts';
 import { predict } from '../src/server/impact.ts';
 import { diffText, head } from '../src/server/worktrees.ts';
 import type { Impact } from '../src/shared/impact.ts';
@@ -22,7 +21,7 @@ async function change(edits: Record<string, string>) {
   const repo = tempRepo({ 'x.txt': '' });
   const commit = (files: Record<string, string>) => {
     for (const [f, body] of Object.entries(files)) { mkdirSync(dirname(join(repo, f)), { recursive: true }); writeFileSync(join(repo, f), body); }
-    execFileSync('git', ['add', '-A'], { cwd: repo }); execFileSync('git', ['commit', '-qm', 'x'], { cwd: repo });
+    git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'x');
     return head(repo);
   };
   const base = await commit(before), now = await commit(edits);
