@@ -1,6 +1,8 @@
 # Orvyn: implementation plan
 
-Status: **awaiting approval** · GenHacks, AI / Agentic Systems / Cybersecurity / Dev Tools track
+Status: **built** · GenHacks, AI / Agentic Systems / Cybersecurity / Dev Tools track
+
+This plan was written before the build. Where the code went another way, the text says **now** and keeps what was planned.
 
 The build steps are in [PHASES.md](PHASES.md). This file holds what they rely on: scope, evidence, architecture, contracts, UX, safety, testing, demo and decisions.
 
@@ -14,7 +16,7 @@ One sentence for judges: *Git tells you when two agents edited the same line. Or
 
 ### The slice that must work
 
-1. Open a real TypeScript repository. Orvyn indexes it into a source-linked graph.
+1. Open a real repository. Orvyn indexes it into a source-linked graph. (Planned for TypeScript; **now** TypeScript, JavaScript and Python.)
 2. Ask a manager agent for a feature. It returns a plan, and you approve it.
 3. Claude and Codex workers run in separate Git worktrees, each given a small context pack from the graph.
 4. One provider reviews the other's real diff.
@@ -31,6 +33,8 @@ Everything else is secondary to this path.
 | **P1, high value** | Incremental graph updates, impact highlighting, event triggers, stale-context alerts, usage panel, activity search |
 | **P2, stretch** | Architecture debate, GitHub status, third-party MCP registry, native subagent display, saved team templates, command palette |
 | **P3, after the hackathon** | More providers and languages, competing implementations, attaching to outside IDE sessions, desktop packaging, multi-user, cloud sync, Obsidian export |
+
+**Now:** P0 and P1 are built, with one event trigger (change submitted → review). Of P2, GitHub status, outside MCP servers and a Ctrl/Cmd+K search over pages, agents and changes are built; subagents are shown only for your own Claude Code chats, and Orvyn's agents run with them off. Architecture debate and saved team templates are not built. Of P3, JavaScript and Python, listing and continuing your own local sessions, and a Mac app window are built; the rest is not.
 
 Moved up from the spec: the **approval inbox** is P0, because an agent waiting on an approval nobody can see simply hangs.
 
@@ -81,9 +85,9 @@ What this means:
 | Approve or deny | Both work; a declined command did not run **[ran]** | Both work through `canUseTool`; a declined command did not run **[ran]** | Read-only role |
 | Call Orvyn's tools | Works over local HTTP, caller identified by token **[ran]** | Works over local HTTP, caller identified by token **[ran]** | Structured final message |
 | Token usage | Per thread, cached tokens separate **[ran]** | On result messages, totalled over the turn **[ran]**; cost is a local estimate [docs] | Show "unavailable" |
-| Plan limits | Used %, window and reset time **[ran]** | Not confirmed | Show "unavailable" |
+| Plan limits | Used %, window and reset time **[ran]** | Not confirmed when planned; **now** read through a call the SDK marks as experimental | Show "unavailable" |
 | Pick a model | `model/list` **[ran]** | `model` option [docs] | Provider default |
-| Native subagents | `collabAgentToolCall`, `subAgentActivity` items [docs] | `parent_tool_use_id`, SubagentStart/Stop hooks [docs] | Not shown |
+| Native subagents | `collabAgentToolCall`, `subAgentActivity` items [docs] | `parent_tool_use_id`, SubagentStart/Stop hooks [docs]; **now** turned off for Orvyn's agents, so no work happens out of sight | Not shown |
 
 Findings that shape the code:
 
@@ -115,14 +119,14 @@ OpenAI's pages likewise don't state a policy on third-party local clients using 
 ### Choice: a local Node service with a browser UI
 
 ```
-Browser UI (React + React Flow)
+Browser UI, or a Mac app window (React + React Flow)
    │  commands: POST          ▲  live events: SSE
    ▼                          │
 Orvyn service: one Node process, bound to 127.0.0.1
    ├─ Orchestrator     tasks, plans, scheduling, limits
    ├─ Event log        append-only; everything on screen comes from it
    ├─ Policy           who may do what; approval inbox
-   ├─ Graph + context  TypeScript extractor, search, context packs
+   ├─ Graph + context  TypeScript, JavaScript and Python, search, context packs
    ├─ Integrator       worktrees, queue, checks, landing
    ├─ MCP endpoint     /mcp; a token identifies each agent
    └─ Adapters ─┬─ Claude Agent SDK → user's `claude`
@@ -133,15 +137,15 @@ SQLite file in ~/.orvyn        Worktrees in ~/.orvyn/worktrees
 | Decision | Chosen | Rejected, and why |
 |---|---|---|
 | Shape | Local service + browser | Electron/Tauri: packaging work with no demo value; can wrap this later. Cloud: private code would leave the machine |
-| Language | TypeScript throughout | Python: the approval-capable paths and the graph parser are all best in TypeScript |
+| Language | TypeScript throughout (**now** plus one Python script that reads Python code, and a small Mac window in `desktop/`) | Python: the approval-capable paths and the graph parser are all best in TypeScript |
 | Storage | `node:sqlite` with FTS5 | Graph database: our traversals are 1–3 hops on small repos. Postgres: extra setup for judges |
 | Live updates | Server-sent events + POST | WebSockets: need a dependency, and we don't need two-way streaming |
-| Graph source | `ts-morph` (real TypeScript compiler) | Tree-sitter: more languages, but it cannot resolve which `total()` a call means |
+| Graph source | `ts-morph` (real TypeScript compiler); **now** also Python, parsed by your own `python3` | Tree-sitter: more languages, but it cannot resolve which `total()` a call means |
 | Agent tools | One Orvyn MCP server for all providers | Per-provider tools: Codex's version is experimental, and it doubles the work |
 | Canvas | `@xyflow/react` | Custom canvas: work that already exists |
 | Orchestration | Our own small scheduler | LangGraph and similar: the agents already have loops; we need queues and gates |
 
-Dependencies: `@anthropic-ai/claude-agent-sdk` and its peers (`zod`, `@anthropic-ai/sdk`, `@modelcontextprotocol/sdk`), `ts-morph`, `react`, `react-dom`, `@xyflow/react`, `@dagrejs/dagre`, `vite`, `typescript`. The service uses Node's own HTTP server, SQLite, test runner and TypeScript support.
+Dependencies: `@anthropic-ai/claude-agent-sdk` and its peers (`zod`, `@anthropic-ai/sdk`, `@modelcontextprotocol/sdk`), `ts-morph`, `react`, `react-dom`, `@xyflow/react`, `@dagrejs/dagre`, `vite`, `typescript`. **Now** also `d3-force`, `lucide-react`, `react-markdown`, `remark-gfm` and a bundled font. The service uses Node's own HTTP server, SQLite, test runner and TypeScript support.
 
 ### Rules that keep it simple and safe
 
@@ -149,7 +153,7 @@ Dependencies: `@anthropic-ai/claude-agent-sdk` and its peers (`zod`, `@anthropic
 2. **Agents never run Git writes.** They edit files and call `submit_change`; Orvyn commits. This also avoids a worktree's Git data living outside the agent's sandbox.
 3. **Every writing agent gets its own worktree.** The user's checkout is never touched.
 4. **Nothing lands on the user's branch.** Work lands on `orvyn/integration`. Moving it to `main` is the user's action.
-5. **Messages arrive between turns.** A busy agent's messages queue and are delivered together as its next turn. No injection mid-thought.
+5. **Messages arrive between turns.** A busy agent's messages queue and are delivered together as its next turn. No injection mid-thought. (**Now** one exception: a warning that two agents' edits overlap also comes with the answer of `check_change` or `submit_change`.)
 6. **Asking never blocks.** An agent asks, ends its turn, and wakes when the answer arrives, so two agents can't deadlock.
 7. **After a restart, nothing replays.** Running agents become `disconnected`, open approvals become `expired`, and the user chooses what to resume.
 
@@ -160,14 +164,18 @@ src/server/   main, db, events, policy, orchestrator, mcp, graph, context, integ
 src/server/adapters/   claude, codex
 src/shared/   types used by both sides
 src/web/      canvas, inspector, inbox, graph view, queue strip
-test/         unit and integration tests, fixtures/
+test/         unit and integration tests
 demo/shop/    seeded demo repository
 bench/        benchmark tasks and runner
 ```
 
+**Now:** there is no `events`, `policy`, `orchestrator` or `integrator` file. That work is in `engine.ts`, `plans.ts`, `queue.ts`, `reviews.ts` and others. There are also `desktop/` (the Mac window) and `spikes/`.
+
 ## 4. Contracts
 
 ### Provider adapter
+
+The planned shape. **Now** `capabilities()` is `check()`, adapters also have `limits()` and `ask()`, and there are a few more events; see `src/server/adapters/adapter.ts`.
 
 ```ts
 type Capability = 'interrupt' | 'resume' | 'approvals' | 'usage' | 'quota' | 'subagents';
@@ -194,9 +202,9 @@ type AgentEvent =
 
 ### Agent status
 
-`proposed → queued → running ⇄ waiting (approval or reply) → completed`
+`queued → running ⇄ waiting (approval, reply or budget) → completed`
 
-From any live state: `blocked`, `failed`, `canceled`, `disconnected`. Only the event log changes status; the UI never sets it directly.
+Also `blocked`, `failed`, `canceled`, `disconnected`; `src/server/status.ts` lists the allowed moves. (`proposed` was planned as a status; **now** a planned task is not an agent yet.) Only the event log changes status; the UI never sets it directly.
 
 ### Tools agents receive from Orvyn
 
@@ -205,8 +213,9 @@ From any live state: `blocked`, `failed`, `canceled`, `disconnected`. Only the e
 | `get_context`, `query_graph`, `get_impact` | Everyone | Read the graph, with source locations and revision |
 | `send_message` | Everyone, inside the project | Queue a message; `kind` is note, request, response or contract |
 | `record_note` | Everyone | Save a decision or finding, marked as agent-written |
-| `report_blocker` | Workers | Task becomes blocked; its lead is told |
+| `report_blocker` | Everyone (planned: workers) | Task becomes blocked; its lead is told |
 | `propose_plan` | Managers, leads | Create a plan for the user to approve. Starts nothing |
+| `check_change` | Writers (added later) | Say what the unsubmitted edits could break, with lines and tests |
 | `submit_change` | Writers | Commit the worktree and enter review |
 | `submit_review` | Reviewers | Approve, or request changes with file and line references |
 
@@ -229,19 +238,21 @@ The service looks up the caller from its token and checks the role's allowed too
 | `graph_files`, `graph_nodes`, `graph_edges` | file hash; symbol, kind, signature, location; edge kind and certainty |
 | `context_packs` | task, revision, included items with reasons, size |
 
+This is the planned model. **Now** `projects` holds no limits, and there are more tables, such as `roles`, `reviews`, `validations`, `impacts`, `alerts`, `overlaps` and `coverage`.
+
 ### Graph
 
 - **Nodes:** file, function, class, interface, type, exported constant, test. Folders provide grouping.
-- **Edges:** imports, calls, uses (reads a value or passes a function on), uses-type, extends/implements, tests.
-- **Certainty:** `resolved` by the compiler, or `unresolved` (dynamic import, `any`). Unresolved links are shown, never guessed.
+- **Edges:** imports, calls, uses (reads a value or passes a function on), uses-type, extends/implements, tests. **Now** also `requests` and `listens`, matched by route or event name and marked as such, and links you add in `.orvyn/links.json`.
+- **Certainty:** `resolved` by the compiler (or by the Python reader), or `unresolved` (dynamic import, `any`). Unresolved links are shown, never guessed.
 - **Revisions:** the stored graph always describes `orvyn/integration`. A worker's changes are compared as a temporary overlay and never saved into it.
-- **Updating:** re-extract changed files **and every file that imports them, directly or through others**, because their links may now point elsewhere.
+- **Updating:** re-extract changed files **and every file that imports them, directly or through others**, because their links may now point elsewhere. **Now** that holds for TypeScript and JavaScript; all Python files are read again when one changes.
 - **Summaries:** signature and doc comment. Model-written summaries are P2 and would be labelled as inferred.
 - **Speed [ran]:** a real 166-file app is read in about 1 s and a 2,365-file repository in 11 to 15 s, in a worker thread. Bringing the graph up to date takes 14 ms when nothing changed.
 
 ### Context pack
 
-Search task words and scoped files → take the best matching symbols → add direct callers, callees and tests → add project rules, active overlapping tasks and decisions → trim to a budget (default 4,000 tokens, estimated). Each item records why it was included. The agent can always read the source.
+Search task words and scoped files → take the best matching symbols → add direct callers, callees and tests → add project rules, active overlapping tasks and decisions (**now** rules and notes; overlapping tasks are not in the pack) → trim to a budget (default 4,000 tokens, estimated). Each item records why it was included. The agent can always read the source.
 
 ### Merge queue
 
@@ -259,9 +270,13 @@ For each change, one at a time:
 5. On failure, block and send the exact evidence to the responsible agent.
 6. On success, ask the user. Then move the target only if it still points where validation started; otherwise start again.
 
+**Now** step 3 runs beside the queue, and step 4 is your one check command (type checking happens only if it does that). Unless that command is known to take under 10 seconds, the affected tests run first where Orvyn can pick them safely; that run can only block. When the combined check fails, the landed code and the change are each tested alone. The evidence goes to the agent by itself at most twice.
+
 ## 5. Interface
 
 **Direction: a dispatch desk, not a dashboard.** Dense, quiet, readable from a distance in a video.
+
+This was the planned design. **Now**, after a redesign, the menu has pages such as Canvas, Sessions, Tasks, Knowledge graph, Integration queue and Approvals; pages and providers have their own colors; the font is Host Grotesk; there are soft gradients; and lines are green for a team, blue for messages, orange for a review and amber for an overlap. State still has a text label.
 
 ```
 ┌────┬───────────────────────────────────────────┬──────────────────┐
@@ -276,7 +291,7 @@ For each change, one at a time:
 └────┴──────────────────────────────────────────────────────────────┘
 ```
 
-- **The merge line is Orvyn's signature element.** It's always visible: changes travel along it to the branch, and a blocked one visibly stops the line.
+- **The merge line is Orvyn's signature element.** It's always visible (**now** on the Integration queue page, with a summary strip on the canvas): changes travel along it to the branch, and a blocked one visibly stops the line.
 - **Nodes are compact cards:** role, provider and model, task, one line of current activity, status. No terminals on the canvas.
 - **Links mean something:** solid for delegation, dashed for messages, double for review. A link only appears when that relationship exists, and drawing one never grants permission.
 - **"Needs you"** opens the inbox: who, what exact command, where, and why.
@@ -302,10 +317,10 @@ Keyboard: arrows move between nodes, Enter opens, Escape returns to the canvas, 
 |---|---|
 | A website calls the local service | Bind to 127.0.0.1, check Host and Origin, require a per-launch session token |
 | An agent impersonates another | Random token per agent, stored hashed, cancelled when the agent stops |
-| A child exceeds its parent | A child's access is the overlap of its role and its parent's; checked in code |
+| A child exceeds its parent | Planned: the overlap of its role and its parent's. **Now** access comes only from the role version you approved, so a read-only manager can still have writers |
 | Prompt injection from code, messages or tool output | Such text is passed as labelled data. It can't change roles, permissions, approvals or the queue, because those live in code |
 | Writes outside the worktree | File edits: resolve the real path and refuse anything outside, for both providers. Shell commands go to the inbox. **A command you allow runs with your full access, for both providers [ran]**; Codex's sandbox does not hold it. The request says so |
-| Runaway spending | Limits: depth 2, 2 review rounds, 6 messages in a row between agents, 200 steps per turn. Reaching the last one pauses the agent until you write to it. There is no token cap: Claude reports tokens only when a turn ends |
+| Runaway spending | Limits: 2 review rounds, 6 messages in a row between agents, 200 steps per turn. Reaching the last one pauses the agent until you write to it. **Now** also at most 8 tasks in a plan, a stop for agents going in circles, and token budgets you can set (off by default; a turn can overshoot). A planned depth limit of 2 is not enforced; each plan needs your approval |
 | Secrets | Respect `.gitignore`; skip `.env*`, keys and build output; redact common key patterns in logs |
 | Lost work | Never touch the user's checkout or force-push. Keep worktrees with unlanded changes |
 
@@ -333,7 +348,9 @@ Check commands come from project settings the user confirms, never from an agent
 
 **Repository:** `demo/shop`, a small TypeScript store with cart, pricing, checkout and invoices.
 
-**Request:** "Support multiple currencies, and add discount codes at checkout."
+**Request (planned):** "Support multiple currencies, and add discount codes at checkout." **Now** the pair in `demo/patches` is: `cartTotal()` returns whole cents, and a new `shippingCost()` treats it as dollars.
+
+Planned script:
 
 - Worker A changes `calculateTotal()` from a plain number to a money object.
 - Worker B adds discounts that treat `calculateTotal()` as a number.
@@ -356,9 +373,9 @@ Agents vary between runs, and an alerted worker may fix the problem before the q
 - [x] Video length, repository and judging requirements read from Devpost
 - [ ] Track selected in the "Sponsor / Special Prizes" dropdown
 - [ ] Video is 3 minutes or less, embedding on
-- [ ] Public repository with licence, README, architecture diagram and known limits
+- [x] Public repository with licence, README, architecture diagram and known limits
 - [ ] AI tools (Claude Code, Codex) and all libraries listed in the description
-- [ ] Fresh-clone setup tested
+- [x] Fresh-clone setup tested
 - [ ] No secrets or personal paths in the repository or video
 - [ ] Every number in the video traceable to a file in `bench/results`
 - [ ] Submitted, and confirmed on Devpost
@@ -370,7 +387,7 @@ Sponsor prizes (Deployxa, Agentboxd, OpenDesign) don't fit a local tool. Skip th
 | Risk | Response | Decide by |
 |---|---|---|
 | Claude login expires again | Provider check at startup shows the fix. Fallback: API key | Phase 1 |
-| Experimental Codex protocol changes | Pin the version, commit generated types | Phase 1 |
+| Experimental Codex protocol changes | Planned: pin the version, commit generated types. **Now** the types are not committed; the version is noted and the live test catches changes | Phase 1 |
 | Usage limits run out during development or the demo | Fake adapter for most work, smaller models for tests | Ongoing |
 | Agents don't follow the Orvyn workflow | Check submissions in code; one reminder, then mark blocked | Phase 2 |
 | Live demo varies | Recorded patches, several takes | Phase 5 |
@@ -385,7 +402,7 @@ Sponsor prizes (Deployxa, Agentboxd, OpenDesign) don't fit a local tool. Skip th
 | 1 | Local service with a browser UI, all TypeScript? | Yes |
 | 2 | Lead the pitch with the merge gate rather than the canvas? | Yes; canvases already exist |
 | 3 | How does Claude authenticate? | Your own signed-in Claude Code on this machine; document API keys for others |
-| 4 | TypeScript repositories only for the first release? | Yes |
+| 4 | TypeScript repositories only for the first release? | Yes, when planned. **Now** JavaScript and Python too |
 | 5 | Work lands on `orvyn/integration`, never directly on `main`? | Yes |
 | 6 | Licence? | MIT |
 
