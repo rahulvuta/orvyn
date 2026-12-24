@@ -18,8 +18,10 @@ import {
   SquareKanban,
   Plus,
   ArrowLeft,
+  Ellipsis,
 } from 'lucide-react';
 import { Canvas } from './canvas.tsx';
+import { Menu } from './menu.tsx';
 import { Logo, moves, Emblem, Settings, defaults, Tile, useSaved } from './ui.tsx';
 import { Tasks } from './tasks.tsx';
 import type { Agent, Approval } from '../shared/types.ts';
@@ -64,24 +66,26 @@ export function label(a: Agent, approvals: Approval[]): Label {
   }
 }
 
-/** Key, name, icon and the hue that marks the page. */
+/** Key, name, icon, the hue that marks the page and, where the name is too long for the phone bar, a shorter one. */
 const menu = [
   ['canvas', 'Canvas', Waypoints, '#5aa2ff'],
+  ['git', 'Integration queue', GitMerge, '#ff9a4d', 'Queue'],
   ['sessions', 'Sessions', MessagesSquare, '#3ecfc0'],
   ['tasks', 'Tasks', SquareKanban, '#a78bfa'],
-  ['graph', 'Knowledge graph', Share2, '#ec7fd0'],
-  ['git', 'Integration queue', GitMerge, '#ff9a4d'],
+  ['graph', 'Knowledge graph', Share2, '#ec7fd0', 'Graph'],
   ['inbox', 'Approvals', Inbox, '#ffc857'],
-  ['roles', 'Agent library', Bot, '#ff8b9c'],
-  ['mcp', 'Integrations', Plug, '#4fd08a'],
   ['usage', 'Usage', Gauge, '#8b9bff'],
   ['activity', 'Activity', History, '#a8d65c'],
+  ['mcp', 'Integrations', Plug, '#4fd08a'],
+  ['roles', 'Agent library', Bot, '#ff8b9c'],
   ['settings', 'Settings', Gear, '#aeb3bc'],
 ] as const;
 type Page = (typeof menu)[number][0] | 'project' | 'github' | 'plan' | 'new';
 /** Which menu entry a page belongs to. */
 const section = (page: Page): Page =>
   page === 'project' ? 'settings' : page === 'github' ? 'git' : page === 'plan' ? 'tasks' : page === 'new' ? 'sessions' : page;
+/** Pages you open now and then. They share the More entry so the ones you work in stand out. */
+const tucked: readonly Page[] = ['usage', 'activity', 'mcp', 'roles'];
 type Route = { show: Page; id?: number | string; role?: string };
 const place = (page: Page) => menu.findIndex(([key]) => key === page);
 /** Slides from one page to the next, in the direction you moved along the menu. Without motion, or in an older browser, it just changes. */
@@ -101,6 +105,7 @@ export function App() {
   const [route, setRoute] = useState<Route>({ show: 'canvas' });
   const [prefs, update] = useSaved('orvyn:preferences', defaults);
   const [search, setSearch] = useState<string | null>(null);
+  const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   const [notice, setNotice] = useState('');
   const [marks, setMarks] = useState<Marks | null>(null);
   const [template, copy] = useState<number>();
@@ -144,7 +149,7 @@ export function App() {
       }
       if (e.key === 'Escape') {
         if (search !== null) setSearch(null);
-        else if (show !== 'graph' && !(e.target as HTMLElement).closest('input,select,textarea,.modal') && !writing()) home();
+        else if (show !== 'graph' && !(e.target as HTMLElement).closest('input,select,textarea,.modal,.menu') && !writing()) home();
       }
       if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key === 'a' && !(e.target as HTMLElement).closest('input,textarea,select') && !writing())
         go('inbox');
@@ -293,20 +298,55 @@ export function App() {
       <div className="split">
         <nav aria-label="Pages">
           <div className="rail">
-            {menu.map(([page, name, Symbol]) => (
-              <button
-                key={page}
-                aria-label={name}
-                aria-current={page === active ? 'page' : undefined}
-                onClick={() => go(page)}
-              >
-                <Symbol />
-                <span>{name}</span>
-                {page === 'inbox' && needs > 0 && <b>{needs}</b>}
-              </button>
-            ))}
+            {menu.map(([page, name, Symbol, , short]) =>
+              tucked.includes(page) ? (
+                // More stands where the first of its pages is in the list.
+                page === tucked[0] && (
+                  <button
+                    key="more"
+                    aria-label="More"
+                    aria-haspopup="menu"
+                    aria-expanded={!!more}
+                    aria-current={tucked.includes(active) ? 'page' : undefined}
+                    onClick={(e) => {
+                      // Safari does not focus a clicked button, and closing the menu returns focus here.
+                      e.currentTarget.focus();
+                      const r = e.currentTarget.getBoundingClientRect();
+                      // Beside the rail, or above the phone bar.
+                      const at = matchMedia('(max-width: 800px)').matches ? { x: r.right, y: r.top - 8 } : { x: r.right + 14, y: r.top };
+                      setMore(more ? null : at);
+                    }}
+                  >
+                    <Ellipsis />
+                    <span>More</span>
+                  </button>
+                )
+              ) : (
+                <button
+                  key={page}
+                  data-page={page}
+                  aria-label={name}
+                  aria-current={page === active ? 'page' : undefined}
+                  onClick={() => go(page)}
+                >
+                  <Symbol />
+                  <span data-short={short}>{name}</span>
+                  {page === 'inbox' && needs > 0 && <b>{needs}</b>}
+                </button>
+              ),
+            )}
           </div>
         </nav>
+        {more && (
+          <Menu
+            {...more}
+            label="More pages"
+            close={() => setMore(null)}
+            items={menu
+              .filter(([page]) => tucked.includes(page))
+              .map(([page, name, Symbol]) => [<Symbol />, name, () => go(page), undefined, page === active])}
+          />
+        )}
         {show === 'canvas' ? (
           <Canvas
             key={project.path}

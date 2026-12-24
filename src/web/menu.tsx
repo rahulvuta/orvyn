@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 
-/** One entry: an icon, its name, what it does and, if there is one, the key that does the same. null draws a line. */
-export type Item = [icon: ReactNode, name: string, run: () => void, key?: string] | null;
+/** One entry: an icon, its name, what it does, the key that does the same if there is one, and whether it is the page you are on. null draws a line. */
+export type Item = [icon: ReactNode, name: string, run: () => void, key?: string, current?: boolean] | null;
 
-/** The right-click menu. A popover, so the browser closes it on Escape and on a click elsewhere. */
+/** The right-click menu, also used for the More pages. A popover, so the browser closes it on Escape and on a click elsewhere. */
 export function Menu({ x, y, label, items, close }: { x: number; y: number; label: string; items: Item[]; close(): void }) {
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -43,11 +43,12 @@ export function Menu({ x, y, label, items, close }: { x: number; y: number; labe
     >
       {items.map((item, i) => {
         if (!item) return <hr key={i} />;
-        const [icon, name, run, key] = item;
+        const [icon, name, run, key, current] = item;
         return (
           <button
             className="quiet"
             role="menuitem"
+            aria-current={current ? 'page' : undefined}
             key={name}
             onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
             onClick={() => {

@@ -102,7 +102,9 @@ nav { width: 60px; flex: none; position: relative; z-index: 20; view-transition-
 .rail button:is(:hover, :focus-visible) span { opacity: 1; translate: 0; }
 @media (max-height: 580px) { .rail { overflow: hidden auto; scrollbar-width: none; } }
 .rail b { position: absolute; left: 25px; top: 5px; min-width: 16px; padding: 0 4px; border-radius: 9px; background: var(--ink); color: var(--dark); font-size: 10.5px; line-height: 16px; text-align: center; }
-.rail button:nth-of-type(5), .rail button:nth-of-type(7), .rail button:last-child { margin-top: 14px; }
+.rail button:nth-of-type(3), .rail button:nth-of-type(6), .rail button:last-child { margin-top: 14px; }
+/* The merge line keeps its own colour even when you are elsewhere. */
+.rail [data-page="git"] svg { color: #ff9a4d; }
 .rail button:last-child { margin-top: auto; }
 ::view-transition-old(rail), ::view-transition-old(bar) { display: none; } ::view-transition-new(rail), ::view-transition-new(bar) { animation: none; }
 
@@ -199,6 +201,7 @@ html[data-turn=down]::view-transition-new(stage) { --by: 34px; }
 .menu:popover-open { display: grid; gap: 1px; animation: menu .16s var(--out); }
 @keyframes menu { from { opacity: 0; scale: .94; } }
 .menu button { justify-content: flex-start; gap: 11px; min-height: 32px; padding: 5px 10px; border-radius: 8px; text-align: left; font-weight: 500; }
+.menu button[aria-current] { background: var(--raised); font-weight: 640; }
 .menu button:focus { outline: 0; background: var(--lift); } .menu button svg { width: 15px; height: 15px; color: var(--soft); } .menu button:focus svg { color: var(--ink); }
 .menu hr { width: calc(100% - 16px); margin: 4px 8px; border: 0; border-top: 1px solid var(--line); }
 .views { overflow: auto; scrollbar-width: none; } .views button, .counts button, .summary button, .legend button, .groups button { min-height: 30px; padding: 4px 11px; font-size: 13px; color: var(--soft); }
@@ -583,8 +586,8 @@ svg.inline { width: 14px; height: 14px; vertical-align: -2px; }
   h1 { font-size: 28px; }
   .bar { padding: 0 10px 0 4px; } .bar .brand { font-size: 0; gap: 0; } .search { width: auto; margin-left: auto; background: none; margin-right: 0; } .search :is(span, kbd), .bar .primary span { display: none; } .bar .primary { padding-inline: 9px; } .project { max-width: 34vw; }
   .split { flex-direction: column-reverse; } .desk, .graph { border-radius: 18px 18px 0 0; }
-  nav { width: 100%; height: calc(62px + env(safe-area-inset-bottom)); } .rail { width: 100%; flex-direction: row; overflow: auto hidden; scrollbar-width: none; padding: 6px 8px; }
-  .rail button, .rail button:nth-child(n) { flex: 0 0 74px; min-height: 48px; margin: 0; padding: 4px 2px; flex-direction: column; justify-content: center; gap: 2px; } .rail span, .rail button:is(:hover, :focus-visible) span { position: relative; left: 0; padding: 0; background: none; color: inherit; translate: 0; opacity: 1; font-size: 11px; line-height: 1.2; max-width: 72px; overflow: hidden; text-overflow: ellipsis; } .rail b { left: 40px; top: 1px; }
+  nav { width: 100%; height: calc(62px + env(safe-area-inset-bottom)); } .rail { width: 100%; flex-direction: row; overflow: auto hidden; scrollbar-width: none; padding: 6px 4px; gap: 0; }
+  .rail button, .rail button:nth-child(n) { flex: 1 0 46px; min-height: 48px; margin: 0; padding: 4px 2px; flex-direction: column; justify-content: center; gap: 2px; } .rail span, .rail button:is(:hover, :focus-visible) span { position: relative; left: 0; padding: 0; background: none; color: inherit; translate: 0; opacity: 1; font-size: 10.5px; line-height: 1.2; white-space: nowrap; } .rail span[data-short] { font-size: 0; } .rail span[data-short]::after { content: attr(data-short); font-size: 10.5px; } .rail b { left: calc(50% + 3px); top: 1px; }
   .page { padding: 4px 14px 10px; gap: 12px; overflow: auto; } .workspace { flex-direction: column; flex: 1 0 auto; } .workspace > .side, .workspace > .context, .manager { flex: none; }
   .workspace:has(> .proposals), .workspace:has(> .inbox-list) { flex-wrap: nowrap; overflow: visible; } .workspace > .proposals, .workspace > .inbox-list { flex: none; height: auto; max-height: 44vh; } .workspace > .diff-panel, .workspace > .decision { flex: none; height: auto; } .diff-panel { max-height: 70vh; } .file-bar { flex-wrap: wrap; gap: 4px 12px; } .file-bar .code { flex-basis: 100%; overflow-wrap: anywhere; } .file-bar .stat { margin-right: auto; } .workspace > .validation, .workspace > .task-detail, .workspace > .detail, .workspace > .inbox-side { flex: none; max-height: none; } .validation .scroll { overflow: visible; }
   .tasks-main { flex: none; } .plan-chips, .find-field { flex: 1 0 100%; } .hub, .usage-page { flex: none; overflow: visible; } .plan-bar { flex-wrap: wrap; } .totals { grid-template-columns: 1fr 1fr 1fr; } .totals .highlight { grid-column: 1 / -1; } .caught-up ul { grid-template-columns: minmax(0, 1fr); } .caught-up { padding: 28px 20px; } .fact { grid-template-columns: 1fr; gap: 4px; } .page-title .titles small { display: none; } .workspace > .side { max-height: 30vh; } .workspace > .surface.grow, .workspace > .chat { flex: 1 0 58vh; } .workspace > .chat { max-height: 74vh; } .workspace > .narrow { width: 100%; max-height: none; }
