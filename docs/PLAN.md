@@ -42,17 +42,24 @@ Moved up from the spec: the **approval inbox** is P0, because an agent waiting o
 
 ### Competitors
 
-| | Morphy | Conductor | GitNexus | Orvyn (target) |
-|---|---|---|---|---|
-| Canvas | Yes [vendor] | No canvas mentioned | Not its purpose | Yes |
-| Claude Code and Codex | Yes, plus many more [vendor] | Yes, plus Cursor [vendor] | Serves both over MCP | Yes |
-| Isolated work | Worktree, opt-in per chat [vendor] | Isolated workspaces [vendor] | Not mentioned | Always, for every writing agent |
-| Custom roles | Not mentioned | Not mentioned | No | Yes |
-| Manager that delegates | Partly: its assistant can start and check other chats [vendor] | Not mentioned | No | Yes, with plan approval |
-| Shared code graph | Not mentioned | Not mentioned | Yes, its core | Yes |
-| Merge handling | Copies files into your folder or commits to the chat's branch [vendor] | Review and merge [vendor] | Reports a diff's impact | Queue that tests the *combined* state |
-| Approvals in one place | Per chat [vendor] | Not mentioned | No | Yes |
-| Licence | Closed [vendor] | Not stated on its site | PolyForm Noncommercial | Open source |
+| | Morphy | Conductor | GitNexus | Foremerge | GitHub merge queue | Orvyn |
+|---|---|---|---|---|---|---|
+| Canvas | Yes [vendor] | No canvas mentioned | Not its purpose | No graphical interface [docs] | Not its purpose | Yes |
+| Claude Code and Codex | Yes, plus many more [vendor] | Yes, plus Cursor [vendor] | Serves both over MCP | Yes, plus Cursor, Gemini CLI, Copilot CLI, OpenCode and Goose [docs] | Any author; it works on pull requests [docs] | Yes, only these two |
+| Isolated work | Worktree, opt-in per chat [vendor] | Isolated workspaces [vendor] | Not mentioned | Works with your worktrees, can create one; optional [docs] | Pull request branches [docs] | Always, for every writing agent |
+| Custom roles | Not mentioned | Not mentioned | No | Not mentioned | Not mentioned | Yes |
+| Manager that delegates | Partly: its assistant can start and check other chats [vendor] | Not mentioned | No | Not mentioned | Not mentioned | Yes, with plan approval |
+| Shared code graph | Not mentioned | Not mentioned | Yes, its core | A graph of the tasks, plans and symbols that agents declare, not read from the code [docs] | Not mentioned | Yes, read from the code |
+| Merge handling | Copies files into your folder or commits to the chat's branch [vendor] | Review and merge [vendor] | Reports a diff's impact | Warns of clashing plans before code; runs a registered check on one change, or on request on two merged; never merges [docs] | Tests each pull request with the target and those ahead of it, then merges [docs] | Queue that tests the *combined* state |
+| Approvals in one place | Per chat [vendor] | Not mentioned | No | Not for commands; agents can approve how a conflict is resolved [docs] | Required checks and write access to queue [docs] | Yes |
+| Licence | Closed [vendor] | Not stated on its site | PolyForm Noncommercial | Apache 2.0; a paid cloud service across machines [docs] | Part of GitHub: public repositories of organizations, or private ones on Enterprise Cloud [docs] | MIT |
+
+The Foremerge and merge queue columns were read on 23 December 2026, the others when this was planned.
+
+Where these two do the same as Orvyn or more:
+
+- [Foremerge](https://github.com/naw103/foremerge) also gives agents in separate worktrees a shared picture and messages, and its `validate-pair` also tests two changes merged together [docs]. It does more in two ways: it warns on the *plans*, before any code is written, and it serves seven agent tools. Its own small benchmark (two agents, one Python library) reports 68 of 72 colliding runs broken without coordination and 2 of 72 with it, and 1 of 72 with a plain shared notes board [vendor]. It only compares what agents declare, and it does not start agents, queue changes or merge them [docs].
+- [GitHub's merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue) also tests the combined state and keeps a failing change out [docs]. It does more: it can build several groups at once (up to 100), serves a whole team on any machine, uses your existing CI, and merges into the real branch. Orvyn tests one change at a time, on your machine, and lands on `orvyn/integration`. What Orvyn adds is before a pull request exists: it runs the agents, sends a failure back to the one responsible, and uses the code graph to say what likely caused it.
 
 "Not mentioned" means the pages I read don't discuss it, not proof that it is absent.
 
@@ -60,7 +67,7 @@ What this means:
 
 - A canvas that runs several agents is **no longer novel**. Don't lead the pitch with it.
 - Code graphs over MCP also exist. A paper on one such system, Codebase-Memory, reports about 10x lower token cost **but 83% answer quality against 92%** for ordinary file exploration. Our benchmark must report quality beside tokens.
-- The open space is the **link between the two**: a graph that knows what each active agent assumes, feeding a merge gate.
+- The open space is the **link between the two**: a graph that knows what each active agent assumes, feeding a merge gate. (A judgement made when planning. Testing combined changes is not new, as GitHub's queue and Foremerge show; claim the link to the code graph and to the agents, not the gate alone.)
 - GitNexus is the obvious shortcut, but its noncommercial licence would restrict Orvyn. We write a small extractor instead.
 
 ### Hackathon rules (read from the official page)
@@ -419,6 +426,6 @@ Sponsor prizes (Deployxa, Agentboxd, OpenDesign) don't fit a local tool. Skip th
 
 ## Sources
 
-[GenHacks rules](https://genhacks-open.devpost.com/rules) · [Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview) · [Agent SDK TypeScript](https://code.claude.com/docs/en/agent-sdk/typescript) · [Agent SDK approvals](https://code.claude.com/docs/en/agent-sdk/user-input) · [Agent SDK sessions](https://code.claude.com/docs/en/agent-sdk/sessions) · [Claude Code legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) · [Codex app-server](https://developers.openai.com/codex/app-server) · [Codex SDK](https://developers.openai.com/codex/sdk) · [Codex auth](https://developers.openai.com/codex/auth) · [Morphy](https://www.appmorphy.com/) · [Morphy comparison](https://www.appmorphy.com/blog/best-tools-run-multiple-ai-coding-agents) · [Conductor](https://www.conductor.build/) · [GitNexus](https://github.com/abhigyanpatwari/GitNexus) · [Codebase-Memory paper](https://arxiv.org/abs/2603.27277)
+[GenHacks rules](https://genhacks-open.devpost.com/rules) · [Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview) · [Agent SDK TypeScript](https://code.claude.com/docs/en/agent-sdk/typescript) · [Agent SDK approvals](https://code.claude.com/docs/en/agent-sdk/user-input) · [Agent SDK sessions](https://code.claude.com/docs/en/agent-sdk/sessions) · [Claude Code legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) · [Codex app-server](https://developers.openai.com/codex/app-server) · [Codex SDK](https://developers.openai.com/codex/sdk) · [Codex auth](https://developers.openai.com/codex/auth) · [Morphy](https://www.appmorphy.com/) · [Morphy comparison](https://www.appmorphy.com/blog/best-tools-run-multiple-ai-coding-agents) · [Conductor](https://www.conductor.build/) · [GitNexus](https://github.com/abhigyanpatwari/GitNexus) · [Codebase-Memory paper](https://arxiv.org/abs/2603.27277) · [Foremerge](https://github.com/naw103/foremerge) · [Foremerge benchmark](https://github.com/naw103/foremerge/blob/main/docs/benchmark-results.md) · [Foremerge protocol](https://github.com/naw103/foremerge/blob/main/docs/protocol.md) · [GitHub merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)
 
 Codex message shapes come from `codex app-server generate-ts`, version 0.164.0.
