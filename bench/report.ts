@@ -22,8 +22,9 @@ export const numbers = (results: Result[]): Benchmark[] => [...Map.groupBy(resul
   return { kind, provider: mine[0].provider, model: mine[0].model, runs: { plain: runs('plain'), orvyn: runs('orvyn') }, passed: { plain: passed('plain'), orvyn: passed('orvyn') }, tasks: Object.fromEntries([...Map.groupBy(mine, (r) => r.task)].sort(([a], [b]) => (a < b ? -1 : 1)).map(([task, rs]) => [task, arm(rs)])) };
 });
 
-const WAYS: Record<Way, string> = { git: 'Git alone', tests: 'Git and tests', orvyn: 'Orvyn' };
+const WAYS: Record<Way, string> = { git: 'Git alone', tests: 'Git and tests', back: 'Git and tests, sent back', orvyn: 'Orvyn' };
 const ways = Object.keys(WAYS) as Way[];
+const cost = ({ usage: u, seconds, declined }: Pick<Run, 'usage' | 'seconds' | 'declined'>) => [show(u.input - u.cached), show(u.output), seconds, declined.length];
 
 /** Two agents at the same time, apart and with Orvyn. */
 export function together(runs: Run[]): string {
@@ -39,10 +40,10 @@ export function together(runs: Run[]): string {
       '### Pairs that break each other', counts(true),
       '### Pairs that go well together', counts(false),
       '### Every run',
-      table(['Pair', '', 'Run', 'Result', 'Each right alone', 'First warning', 'Blocked', 'Messages', 'New tokens in', 'Tokens out', 'Seconds', 'Declined commands'], rows.map(({ r, w, o }) => [
+      table(['Pair', '', 'Run', 'Result', 'Each right alone', 'First warning', 'Blocked', 'Sent back', 'Messages', 'New tokens in', 'Tokens out', 'Seconds', 'Declined commands'], rows.map(({ r, w, o }) => [
         r.pair, WAYS[w], r.repeat, o.why ? `${o.is}: ${o.why}` : o.is, r.alone ? (r.alone.a && r.alone.b ? 'yes' : 'no') : '-',
-        r.orvyn?.warned ? `after ${r.orvyn.warned.seconds} s, ${r.orvyn.warned.handedIn} of 2 handed in` : '-', r.orvyn?.blocked ?? '-', r.orvyn?.messages ?? '-',
-        show(r.usage.input - r.usage.cached), show(r.usage.output), r.seconds, r.declined.length])),
+        r.orvyn?.warned ? `after ${r.orvyn.warned.seconds} s, ${r.orvyn.warned.handedIn} of 2 handed in` : '-', r.orvyn?.blocked ?? '-', w === 'back' ? r.back!.sent : '-', r.orvyn?.messages ?? '-',
+        ...cost(w === 'back' ? r.back! : r)])),
     ].join('\n\n');
   }).join('\n\n');
 }

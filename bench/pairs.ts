@@ -3,6 +3,7 @@ import { copyFileSync, cpSync, existsSync, mkdtempSync, realpathSync, rmSync } f
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { changeWorktrees, runChecked } from '../src/server/worktrees.ts';
+import type { CheckResult } from '../src/shared/types.ts';
 
 /** Two tasks for two agents at the same time. `clash`: each is right alone, and together they are wrong although Git merges them. */
 export type Pair = { id: string; clash: boolean; a: string; b: string };
@@ -39,27 +40,27 @@ export function solve(id: string, side: 'a' | 'b' | 'both', place: string) {
   if (existsSync(join(FILES, id, side))) cpSync(join(FILES, id, side), place, { recursive: true });
 }
 
-/** Runs commands on a clean copy of a commit, as a test server does, and gives whether each passed. */
-async function passes(repo: string, commit: string, prepare: (place: string) => string[]) {
+/** Runs commands on a clean copy of a commit, as a test server does. */
+export async function runOn(repo: string, commit: string, prepare: (place: string) => string[]) {
   const place = join(mkdtempSync(join(tmpdir(), 'orvyn-judge-')), 'shop'), never = new AbortController().signal;
   await changeWorktrees(repo, ['add', '-q', '--detach', place, commit]);
   try {
-    const passed: boolean[] = [];
-    for (const command of prepare(place)) passed.push((await runChecked(place, '', command, never)).code === 0);
-    return passed;
+    const results: CheckResult[] = [];
+    for (const command of prepare(place)) results.push(await runChecked(place, '', command, never));
+    return results;
   } finally { await changeWorktrees(repo, ['remove', '--force', place]); rmSync(dirname(place), { recursive: true, force: true }); }
 }
 
 /** Whether the tests that the code has itself pass. */
-export const ownTests = async (repo: string, commit: string) => (await passes(repo, commit, () => [CHECK]))[0];
+export const ownTests = async (repo: string, commit: string) => (await runOn(repo, commit, () => [CHECK]))[0].code === 0;
 
 /** Whether the tests for these sides pass, which the agents never saw. */
 export async function hiddenTests(repo: string, commit: string, id: string, sides: ('a' | 'b')[]) {
   // `both.test.ts` stands in for the test of b if its code has to be called in another way next to a.
   const changed = join(FILES, id, 'both.test.ts');
-  const [passed] = await passes(repo, commit, (place) => {
+  const [result] = await runOn(repo, commit, (place) => {
     const files = sides.map((s, i) => { copyFileSync(s === 'b' && sides.length === 2 && existsSync(changed) ? changed : join(FILES, id, `${s}.test.ts`), join(place, `test/hidden${i}.test.ts`)); return `test/hidden${i}.test.ts`; });
     return [`node --test ${files.join(' ')}`];
   });
-  return passed;
+  return result.code === 0;
 }

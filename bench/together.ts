@@ -16,17 +16,19 @@ import { start } from '../src/server/start.ts';
 import { combine, commitAll, diffText, target } from '../src/server/worktrees.ts';
 import type { LiveMessage, Provider, Usage } from '../src/shared/types.ts';
 import { allowed } from './guard.ts';
-import { CHECK, hiddenTests, ownTests, pairs, prepare, type Pair } from './pairs.ts';
+import { CHECK, hiddenTests, ownTests, pairs, prepare, runOn, type Pair } from './pairs.ts';
 
-export type Way = 'git' | 'tests' | 'orvyn';
+export type Way = 'git' | 'tests' | 'back' | 'orvyn';
 /** `works`: all of it landed and is right. `broken`: all of it landed, nothing objected, and it is wrong. `stopped`: not all of it landed, so somebody has to look. */
 export type Outcome = { is: 'works' | 'broken' | 'stopped'; why: string };
 export type Run = {
   pair: string; clash: boolean; arm: 'apart' | 'orvyn'; repeat: number; provider: Provider; model: string; effort: 'low' | 'default'; version: string; at: string;
-  /** The same two agents answer for Git alone and for Git with tests: these differ only in what happens after the agents are done. */
+  /** The same two agents answer for all ways but Orvyn: these differ only in what happens after the agents are done. */
   outcomes: Partial<Record<Way, Outcome>>;
   /** Apart only: whether each did its own task right. If not, a wrong result says nothing about working together. */
   alone?: { a: boolean; b: boolean };
+  /** Apart only: how often a failure went back to an agent, and what that way took in all, the work before it included. */
+  back?: { sent: number } & Pick<Run, 'usage' | 'seconds' | 'declined'>;
   /** With Orvyn only. When a preview first failed and how many of the two had handed in by then, changes the merge line blocked, and messages between the agents. */
   orvyn?: { warned: { seconds: number; handedIn: number } | null; blocked: number; messages: number };
   usage: Usage; seconds: number; declined: string[];
@@ -35,6 +37,8 @@ export type Run = {
 const LIMIT = 15 * 60_000;
 /** Generous, and the same for both, so that it only stops an agent that runs away. */
 const BUDGET = 250_000;
+/** How often a failure goes back to its agent: as often as Orvyn does it by itself. */
+const ROUNDS = 2;
 const NOTE = 'Nobody is here to approve this. You may read files in your worktree and run npm test. Go on without it.';
 
 const freePort = async () => {
@@ -84,7 +88,7 @@ const verdict = async (repo: string, commit: string, pair: Pair): Promise<Outcom
 };
 
 type Options = { pair: Pair; adapter: Adapter; model: string; /** How long nothing may happen before a run with Orvyn counts as over. */ quiet?: number };
-type Ran = Pick<Run, 'outcomes' | 'alone' | 'orvyn' | 'usage' | 'seconds' | 'declined'> & { patch: string; log: string };
+type Ran = Pick<Run, 'outcomes' | 'alone' | 'back' | 'orvyn' | 'usage' | 'seconds' | 'declined'> & { patch: string; /** What landed after a failure went back. */ backPatch?: string; log: string };
 
 /** Each agent only knows its own task. What they made is merged afterwards, in the order in which they finished. */
 async function apart({ pair, adapter, model }: Options): Promise<Ran> {
@@ -107,16 +111,45 @@ async function apart({ pair, adapter, model }: Options): Promise<Ran> {
     for (const task of [pair.a, pair.b]) ids.push(await engine.createAgent({ provider: adapter.provider, model, task, budget: BUDGET }));
     await rest(engine, seen, 0);
     provided(engine);
-    const usage = total(engine), { seconds, declined } = seen;
-    engine.close(); // the agents must be gone before their work is judged
-
+    // As it stands now: work that is sent back later must not change how the other ways are judged.
+    const usage = total(engine), { seconds } = seen, declined = [...seen.declined], order = [...finished];
     const base = (await target(repo)).commit, heads = new Map<string, string>();
     for (const id of ids) heads.set(id, await commitAll(engine.agent(id).worktree!, engine.agent(id).task));
     const unfinished = ids.map((id) => engine.agent(id)).find((a) => a.status !== 'completed' || heads.get(a.id) === base);
+    /** What a short script on a test server could do: merge, test, and give the agent whose work fails the landed code and the output. */
+    const sendBack = async () => {
+      let landed = base, sent = 0;
+      const rounds = new Map<string, number>(), line = [...order];
+      const end = (stopped?: string) => ({ stopped, landed, sent, usage: total(engine), seconds: sent ? seen.at() : seconds, declined: [...seen.declined] });
+      if (unfinished) return end(`${unfinished.name} did not finish`);
+      for (let id = line.shift(); id; id = line.shift()) {
+        const { name } = engine.agent(id), before = rounds.get(id) ?? 0;
+        if (before) {
+          await rest(engine, seen, 0);
+          provided(engine);
+          if (engine.agent(id).status !== 'completed') return end(`${name} did not finish`);
+        }
+        const { commit, conflicts } = await combine(repo, landed, before ? await commitAll(engine.agent(id).worktree!, engine.agent(id).task) : heads.get(id)!);
+        const result = commit ? (await runOn(repo, commit, () => [CHECK]))[0] : null;
+        if (commit && result!.code === 0) { landed = commit; continue; }
+        const why = commit ? `${CHECK} fails after merging ${name}` : `Git conflict in ${conflicts.join(', ')}`;
+        if (before === ROUNDS) return end(why);
+        rounds.set(id, before + 1); sent++; line.push(id);
+        seen.lines.push(`${seen.at()}s ${why}. Sent back.`);
+        // Orvyn's own words where they say the same, so that the wording makes no difference.
+        engine.tell(id, `Your change did not land.\n\nThe landed code is merged into your worktree, so you can see and test both together.\n\n${commit
+          ? `\`${CHECK}\` fails with exit code ${result!.code}. The end of its output:\n\n${result!.output.slice(-6000)}`
+          : `Git could not merge these files, which now contain conflict markers: ${conflicts.join(', ')}. Resolve every marker and keep the intent of both sides.`}\n\nFix the cause in your worktree. Do not weaken or delete tests to make them pass. Then say what you changed.`, landed);
+      }
+      return end();
+    };
+    const after = await sendBack();
+    engine.close(); // the agents must be gone before their work is judged
+
     const land = async (tested: boolean): Promise<Outcome & { commit: string }> => {
       let landed = base;
       if (unfinished) return { is: 'stopped', why: `${unfinished.name} did not finish`, commit: landed };
-      for (const id of finished) {
+      for (const id of order) {
         const { commit, conflicts } = await combine(repo, landed, heads.get(id)!);
         if (!commit) return { is: 'stopped', why: `Git conflict in ${conflicts.join(', ')}`, commit: landed };
         if (tested && !await ownTests(repo, commit)) return { is: 'stopped', why: `npm test fails after merging ${engine.agent(id).name}`, commit: landed };
@@ -125,8 +158,9 @@ async function apart({ pair, adapter, model }: Options): Promise<Ran> {
       return { ...await verdict(repo, landed, pair), commit: landed };
     };
     const { commit, ...git } = await land(false), { commit: _, ...tests } = await land(true);
+    const back: Outcome = after.stopped ? { is: 'stopped', why: after.stopped } : await verdict(repo, after.landed, pair);
     const right = async (id: string, side: 'a' | 'b') => await ownTests(repo, heads.get(id)!) && await hiddenTests(repo, heads.get(id)!, pair.id, [side]);
-    return { outcomes: { git, tests }, alone: { a: await right(ids[0], 'a'), b: await right(ids[1], 'b') }, usage, seconds, declined, patch: await diffText(repo, [`${base}..${commit}`]), log: tidy(seen.lines, root) };
+    return { outcomes: { git, tests, back }, alone: { a: await right(ids[0], 'a'), b: await right(ids[1], 'b') }, back: { sent: after.sent, usage: after.usage, seconds: after.seconds, declined: after.declined }, usage, seconds, declined, patch: await diffText(repo, [`${base}..${commit}`]), backPatch: after.sent ? await diffText(repo, [`${base}..${after.landed}`]) : undefined, log: tidy(seen.lines, root) };
   } finally { engine.close(); db.close(); rmSync(root, { recursive: true, force: true }); }
 }
 
@@ -191,9 +225,10 @@ if (import.meta.main) {
       if (existsSync(`${file}.json`)) continue;
       const full = (await adapter.limits()).limits.find((l) => (l.used ?? 0) >= Number(v['stop-at']));
       if (full) { console.log(`Stopped: ${full.used}% of the limit "${full.name}" is used. Run this again later to go on.`); process.exit(0); }
-      const at = new Date().toISOString(), { patch, log, ...ran } = await runPair(arm, { pair, adapter, model: v.model });
+      const at = new Date().toISOString(), { patch, backPatch, log, ...ran } = await runPair(arm, { pair, adapter, model: v.model });
       const run: Run = { pair: pair.id, clash: pair.clash, arm, repeat, provider: v.provider, model: v.model, effort: cheap() ? 'low' : 'default', version: info.version, at, ...ran };
       writeFileSync(`${file}.patch`, patch);
+      if (backPatch !== undefined) writeFileSync(`${file}-sent-back.patch`, backPatch);
       writeFileSync(`${file}.txt`, log);
       writeFileSync(`${file}.json`, `${JSON.stringify(run, null, 2)}\n`);
       console.log(`${pair.id}, ${repeat}: ${Object.entries(ran.outcomes).map(([way, o]) => `${way} ${o.is}${o.why && ` (${o.why})`}`).join('; ')}; ${ran.usage.input - ran.usage.cached} new tokens in, ${ran.usage.output} out, ${ran.seconds} s`);

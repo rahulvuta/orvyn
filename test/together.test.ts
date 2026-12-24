@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { before, test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -39,8 +40,8 @@ test('each pair is fair: right alone, merged by Git, wrong together only if it s
   })));
 });
 
-/** Two agents that write our own solutions. With Orvyn they hand in, and `heeds` says whether one adapts once its change is blocked. */
-function scripted(id: string, heeds = true): Adapter {
+/** Two agents that write our own solutions. With Orvyn they hand in, and `heeds` says whether one adapts once its change is blocked or sent back. With `notes` both also write the same new file, so Git finds a conflict. */
+function scripted(id: string, heeds = true, notes = false): Adapter {
   const { a, b } = pairs.find((p) => p.id === id)!;
   const no = async () => { throw new Error('not here'); };
   return {
@@ -58,9 +59,10 @@ function scripted(id: string, heeds = true): Adapter {
         const first = !side;
         side ??= text.split('\n').includes(a) ? 'a' : 'b'; // the note about the other agent may hold its task within a line
         assert.ok(!first || text.split('\n').includes(side === 'a' ? a : b));
-        const blocked = /is blocked and did not land/.test(text);
+        const blocked = /(is blocked and|Your change) did not land/.test(text);
         if (first) { if (side === 'b') await new Promise((r) => setTimeout(r, 1000)); solve(id, side, o.cwd); }
         if (blocked && heeds) solve(id, 'both', o.cwd);
+        if (notes && (first || /conflict markers: notes\.md/.test(text))) writeFileSync(join(o.cwd, 'notes.md'), first ? side : 'a and b');
         if (o.mcp && (first || blocked && heeds)) await submit();
         o.onEvent({ type: 'usage', usage: { input: 10, cached: 4, output: 1 } });
         o.onEvent({ type: 'turn_ended', outcome: 'completed' });
@@ -69,18 +71,23 @@ function scripted(id: string, heeds = true): Adapter {
     },
   };
 }
-const run = (arm: 'apart' | 'orvyn', id: string, heeds?: boolean) => runPair(arm, { pair: pairs.find((p) => p.id === id)!, adapter: scripted(id, heeds), model: 'm', quiet: 3000 });
+const run = (arm: 'apart' | 'orvyn', id: string, heeds?: boolean, notes?: boolean) => runPair(arm, { pair: pairs.find((p) => p.id === id)!, adapter: scripted(id, heeds, notes), model: 'm', quiet: 3000 });
 
 test('apart, Git alone lands what is broken, and tests stop it only if they notice', { concurrency: true }, async (t) => {
   await Promise.all([
     t.test('cents', async () => {
       const r = await run('apart', 'cents');
-      assert.deepEqual(r.outcomes, { git: { is: 'broken', why: 'its own tests and the hidden ones fail' }, tests: { is: 'stopped', why: 'npm test fails after merging Claude 2' } });
+      assert.deepEqual(r.outcomes, { git: { is: 'broken', why: 'its own tests and the hidden ones fail' }, tests: { is: 'stopped', why: 'npm test fails after merging Claude 2' }, back: { is: 'works', why: '' } });
       assert.deepEqual([r.alone, r.usage, r.declined], [{ a: true, b: true }, { input: 20, cached: 8, output: 2 }, []]);
+      assert.deepEqual([r.back!.sent, r.back!.usage], [1, { input: 30, cached: 12, output: 3 }], 'the turn that fixes it counts for this way only');
+      assert.ok(r.back!.seconds >= r.seconds);
       assert.match(r.patch, /shipping\.ts/);
+      assert.notEqual(r.backPatch, r.patch);
     }),
-    t.test('rename', async () => { const { outcomes: { git, tests } } = await run('apart', 'rename'); assert.deepEqual([git, tests], Array(2).fill({ is: 'broken', why: 'its own tests pass, the hidden ones fail' })); }),
-    t.test('quantity', async () => { const { outcomes: { git, tests } } = await run('apart', 'quantity'); assert.deepEqual([git!.is, tests!.is], ['works', 'works']); }),
+    t.test('ignored', async () => { const r = await run('apart', 'cents', false); assert.deepEqual([r.outcomes.back, r.back!.sent], [{ is: 'stopped', why: 'npm test fails after merging Claude 2' }, 2], 'it goes back twice, and then a person has to look'); }),
+    t.test('rename', async () => { const { outcomes: { git, tests, back }, back: { sent } = {} } = await run('apart', 'rename'); assert.deepEqual([git, tests, back], Array(3).fill({ is: 'broken', why: 'its own tests pass, the hidden ones fail' })); assert.equal(sent, 0); }),
+    t.test('conflict', async () => { const r = await run('apart', 'quantity', true, true); assert.deepEqual([r.outcomes.git, r.outcomes.back, r.back!.sent], [{ is: 'stopped', why: 'Git conflict in notes.md' }, { is: 'works', why: '' }, 1]); assert.match(r.backPatch!, /\+a and b/); }),
+    t.test('quantity', async () => { const r = await run('apart', 'quantity'), { git, tests, back } = r.outcomes; assert.deepEqual([git!.is, tests!.is, back!.is], ['works', 'works', 'works']); assert.deepEqual([r.back!.sent, r.back!.usage, r.backPatch], [0, r.usage, undefined]); }),
   ]);
 });
 

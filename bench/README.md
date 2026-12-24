@@ -69,17 +69,18 @@ Nobody answers questions during a run. [guard.ts](guard.ts) lets an agent read i
 
 **Question:** when two agents work at the same time and each does its own task right, how often does broken code land?
 
-These rules were written and committed before the first run.
+These rules were written and committed before the runs in the results. A first run of the pair `cents`, with three ways, showed that nobody got the failure back except with Orvyn, so we added the third way below. That run is in [together/pilot](together/pilot) and does not count: Git alone landed broken code, tests stopped it, and with Orvyn it was fixed and landed.
 
 ## How it works
 
-Two agents each get one task in the [demo shop](../demo/shop), at the same moment. We compare three ways of bringing their work together:
+Two agents each get one task in the [demo shop](../demo/shop), at the same moment. We compare four ways of bringing their work together:
 
 - **Git alone:** each agent knows only its own task. Git merges what they made.
 - **Git and tests:** the same, but `npm test` runs after each merge, and a failure stops the merge.
+- **Git and tests, sent back:** the same, and a script gives the failure back to the agent whose work failed, with the landed code merged into its folder and the output of the tests. It does so twice at most, as often as Orvyn does by itself.
 - **Orvyn:** the app as `npm start` runs it. Somebody lands each change as soon as Orvyn says it passed, and does nothing else. The reviewer is off, since a third agent would not be fair.
 
-Git alone and Git and tests are judged on the work of the same two agents, because these ways differ only in what happens after the agents are done. All agents get the same task text, role, model, effort, token limit and [guard](guard.ts). Orvyn's agents also get Orvyn's own instructions and tools, since those are what is measured.
+The first three ways are judged on the work of the same two agents, because they differ only in what happens after the agents are done. For the third, the tokens and seconds include the fixing. All agents get the same task text, role, model, effort, token limit and [guard](guard.ts). Orvyn's agents also get Orvyn's own instructions and tools, since those are what is measured.
 
 ## The pairs
 
@@ -97,7 +98,7 @@ A break that never happens because the agents talked to each other counts as "wo
 
 ## Run it
 
-`npm test` checks the pairs without a model: each side is right alone, Git merges the two, together they are wrong only where we say so, and code that fits both exists. It also runs scripted agents through all three ways.
+`npm test` checks the pairs without a model: each side is right alone, Git merges the two, together they are wrong only where we say so, and code that fits both exists. It also runs scripted agents through all four ways.
 
 Then run the agents. This uses your plan. `ORVYN_CHEAP=1` takes a small model at low effort.
 
@@ -114,7 +115,8 @@ npm run bench:report
 - We chose the pairs so that most of them break. They say what happens when tasks clash, not how often tasks clash in real work.
 - It is a very small shop, and we wrote it, the tasks and the hidden tests.
 - In most of the pairs one agent works in a new file, so Git has no conflict to find. Conflicts are what Git is good at.
-- With Git and tests nobody sends the failure back to an agent. A person or a script could, and might get the same result as Orvyn, only later.
+- The seconds of the first two ways leave out merging and testing, which come after the agents are done. For the other two they are in there.
+- The script that sends failures back is ours. It says what Orvyn says, but not which change caused the failure, and it only starts once both agents are done.
 - With Orvyn a small model also gives each task a title. Its few tokens are not counted.
 - Agents vary a lot between runs, so a single run of a pair is an example and not a rate.
 - A run in which the provider failed, such as at a usage limit, is not saved. Every other run is, whatever came out.

@@ -33,14 +33,15 @@ test('two agents: clashes and calm pairs are counted apart, and every run shows'
   const is = (o: Outcome['is'], why = ''): Outcome => ({ is: o, why });
   const one = (pair: string, clash: boolean, o: Partial<Run>): Run => ({ pair, clash, arm: 'apart', repeat: 1, provider: 'claude', model: 'm', effort: 'low', version: '1', at: '', outcomes: {}, usage: { input: 30, cached: 10, output: 5 }, seconds: 7, declined: [], ...o });
   const text = together([
-    one('cents', true, { outcomes: { git: is('broken', 'the hidden ones fail'), tests: is('stopped', 'npm test fails') }, alone: { a: true, b: false } }),
+    one('cents', true, { outcomes: { git: is('broken', 'the hidden ones fail'), tests: is('stopped', 'npm test fails'), back: is('works') }, alone: { a: true, b: false }, back: { sent: 1, usage: { input: 90, cached: 20, output: 8 }, seconds: 12, declined: ['x'] } }),
     one('cents', true, { arm: 'orvyn', outcomes: { orvyn: is('works') }, orvyn: { warned: { seconds: 17, handedIn: 0 }, blocked: 1, messages: 3 } }),
     one('apart', false, { arm: 'orvyn', outcomes: { orvyn: is('stopped', 'out of time') }, orvyn: { warned: null, blocked: 0, messages: 0 } }),
   ]);
   const [clash, calm] = text.split('### Pairs that go well together');
-  assert.match(clash, /\| Git alone \| 0 of 1 \| 1 \| 0 \|\n\| Git and tests \| 0 of 1 \| 0 \| 1 \|\n\| Orvyn \| 1 of 1 \| 0 \| 0 \|/);
+  assert.match(clash, /\| Git alone \| 0 of 1 \| 1 \| 0 \|\n\| Git and tests \| 0 of 1 \| 0 \| 1 \|\n\| Git and tests, sent back \| 1 of 1 \| 0 \| 0 \|\n\| Orvyn \| 1 of 1 \| 0 \| 0 \|/);
   assert.match(calm, /\| Git alone \| 0 of 0 \| 0 \| 0 \|[^]*\| Orvyn \| 0 of 1 \| 0 \| 1 \|/);
-  assert.match(calm, /\| cents \| Git alone \| 1 \| broken: the hidden ones fail \| no \| - \| - \| - \| 20 \| 5 \| 7 \| 0 \|/);
-  assert.match(calm, /\| cents \| Orvyn \| 1 \| works \| - \| after 17 s, 0 of 2 handed in \| 1 \| 3 \| 20 \| 5 \| 7 \| 0 \|/);
+  assert.match(calm, /\| cents \| Git alone \| 1 \| broken: the hidden ones fail \| no \| - \| - \| - \| - \| 20 \| 5 \| 7 \| 0 \|/);
+  assert.match(calm, /\| cents \| Git and tests, sent back \| 1 \| works \| no \| - \| - \| 1 \| - \| 70 \| 8 \| 12 \| 1 \|/, 'what the fix took is counted');
+  assert.match(calm, /\| cents \| Orvyn \| 1 \| works \| - \| after 17 s, 0 of 2 handed in \| 1 \| - \| 3 \| 20 \| 5 \| 7 \| 0 \|/);
   assert.match(together([]), /no runs yet/);
 });
