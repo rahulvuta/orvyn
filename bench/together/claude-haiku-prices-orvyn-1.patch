@@ -1,0 +1,45 @@
+diff --git a/src/budget.ts b/src/budget.ts
+new file mode 100644
+index 0000000..2dbb38c
+--- /dev/null
++++ b/src/budget.ts
+@@ -0,0 +1,9 @@
++import { products } from './catalog.ts';
++
++// Names of the products that cost at most `dollars`, in catalog order.
++// Catalog prices are whole cents; the limit is converted to cents, rounded
++// to avoid float error (e.g. 0.29 * 100 is not exactly 29).
++export function affordable(dollars: number): string[] {
++  const limitCents = Math.round(dollars * 100);
++  return products.filter((p) => p.price <= limitCents).map((p) => p.name);
++}
+diff --git a/src/cart.ts b/src/cart.ts
+index 5cfa535..32cde93 100644
+--- a/src/cart.ts
++++ b/src/cart.ts
+@@ -4,5 +4,6 @@ export type Line = { productId: string; quantity: number };
+ 
+ /** The price of everything in the cart. */
+ export function cartTotal(lines: Line[]): number {
+-  return lines.reduce((sum, line) => sum + findProduct(line.productId).price * line.quantity, 0);
++  const cents = lines.reduce((sum, line) => sum + findProduct(line.productId).price * line.quantity, 0);
++  return cents / 100;
+ }
+diff --git a/src/catalog.ts b/src/catalog.ts
+index 4d28124..ebb17f5 100644
+--- a/src/catalog.ts
++++ b/src/catalog.ts
+@@ -1,9 +1,10 @@
++/** `price` is in whole cents. */
+ export type Product = { id: string; name: string; price: number };
+ 
+ export const products: Product[] = [
+-  { id: 'mug', name: 'Mug', price: 12.5 },
+-  { id: 'tee', name: 'T-shirt', price: 20 },
+-  { id: 'lamp', name: 'Desk lamp', price: 48.99 },
++  { id: 'mug', name: 'Mug', price: 1250 },
++  { id: 'tee', name: 'T-shirt', price: 2000 },
++  { id: 'lamp', name: 'Desk lamp', price: 4899 },
+ ];
+ 
+ export function findProduct(id: string): Product {

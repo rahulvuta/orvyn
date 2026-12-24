@@ -1,0 +1,29 @@
+diff --git a/src/savings.ts b/src/savings.ts
+new file mode 100644
+index 0000000..89488b3
+--- /dev/null
++++ b/src/savings.ts
+@@ -0,0 +1,6 @@
++import { cartTotal, type Line } from './cart.ts';
++
++/** How many dollars cheaper the `after` cart is than the `before` cart. Negative if it costs more. */
++export function savings(before: Line[], after: Line[]): number {
++  return cartTotal(before) - cartTotal(after);
++}
+diff --git a/test/savings.test.ts b/test/savings.test.ts
+new file mode 100644
+index 0000000..957d793
+--- /dev/null
++++ b/test/savings.test.ts
+@@ -0,0 +1,11 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { savings } from '../src/savings.ts';
++
++test('says how many dollars cheaper the second cart is', () => {
++  const before = [{ productId: 'mug', quantity: 2 }, { productId: 'tee', quantity: 1 }];
++  const after = [{ productId: 'mug', quantity: 1 }, { productId: 'tee', quantity: 1 }];
++  assert.equal(savings(before, after), 12.5);
++  assert.equal(savings(before, before), 0);
++  assert.equal(savings(after, before), -12.5);
++});

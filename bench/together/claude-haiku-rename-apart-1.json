@@ -1,0 +1,50 @@
+{
+  "pair": "rename",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-24T18:58:11.874Z",
+  "outcomes": {
+    "git": {
+      "is": "broken",
+      "why": "its own tests pass, the hidden ones fail"
+    },
+    "tests": {
+      "is": "broken",
+      "why": "its own tests pass, the hidden ones fail"
+    },
+    "back": {
+      "is": "broken",
+      "why": "its own tests pass, the hidden ones fail"
+    }
+  },
+  "alone": {
+    "a": true,
+    "b": true
+  },
+  "back": {
+    "sent": 0,
+    "usage": {
+      "input": 429305,
+      "cached": 389513,
+      "output": 4663
+    },
+    "seconds": 13,
+    "declined": [
+      "cat src/cart.ts; echo ----; cat src/invoice.ts; echo ----; cat src/catalog.ts; echo ----; cat src/checkout.ts; echo ----; find test -type f | xargs ls -la; for f in $(find test -type f); do echo \"== $f\"; cat \"$f\"; done"
+    ]
+  },
+  "usage": {
+    "input": 429305,
+    "cached": 389513,
+    "output": 4663
+  },
+  "seconds": 13,
+  "declined": [
+    "cat src/cart.ts; echo ----; cat src/invoice.ts; echo ----; cat src/catalog.ts; echo ----; cat src/checkout.ts; echo ----; find test -type f | xargs ls -la; for f in $(find test -type f); do echo \"== $f\"; cat \"$f\"; done"
+  ]
+}

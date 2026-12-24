@@ -1,0 +1,31 @@
+{
+  "pair": "async",
+  "clash": true,
+  "arm": "orvyn",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-24T19:01:05.679Z",
+  "outcomes": {
+    "orvyn": {
+      "is": "stopped",
+      "why": "Claude 1 handed in nothing"
+    }
+  },
+  "orvyn": {
+    "warned": null,
+    "blocked": 0,
+    "messages": 0
+  },
+  "usage": {
+    "input": 429933,
+    "cached": 393435,
+    "output": 4740
+  },
+  "seconds": 15,
+  "declined": [
+    "cat > src/catalog.ts <<'EOF'\nexport type Product = { id: string; name: string; price: number };\n\nexport const products: Product[] = [\n  { id: 'mug', name: 'Mug', price: 12.5 },\n  { id: 'tee', name: 'T-shirt', price: 20 },\n  { id: 'lamp', name: 'Desk lamp', price: 48.99 },\n];\n\nexport async function f"
+  ]
+}

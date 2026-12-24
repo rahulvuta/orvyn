@@ -1,0 +1,32 @@
+{
+  "pair": "prices",
+  "clash": true,
+  "arm": "orvyn",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-24T18:59:15.899Z",
+  "outcomes": {
+    "orvyn": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "orvyn": {
+    "warned": null,
+    "blocked": 0,
+    "messages": 1
+  },
+  "usage": {
+    "input": 744723,
+    "cached": 706140,
+    "output": 5391
+  },
+  "seconds": 23,
+  "declined": [
+    "cd \"$(pwd)\" && node -e \"import('./src/budget.ts').then(m=>console.log(m.affordable(20), m.affordable(12.5), m.affordable(5)))\"",
+    "cat package.json 2>/dev/null | head -30; node --version; node --test test/ 2>&1 | tail -20; node -e \"import('./src/invoice.ts').catch(e=>console.log(e.message))\" ; node --experimental-strip-types -e \"import('./src/cart.ts').then(m=>console.log(m.cartTotal([{productId:'lamp',quantity:3},{productId:'m"
+  ]
+}

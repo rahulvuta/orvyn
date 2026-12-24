@@ -1,0 +1,31 @@
+{
+  "pair": "unknown",
+  "clash": true,
+  "arm": "orvyn",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-24T18:57:03.004Z",
+  "outcomes": {
+    "orvyn": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "orvyn": {
+    "warned": null,
+    "blocked": 0,
+    "messages": 0
+  },
+  "usage": {
+    "input": 732555,
+    "cached": 669347,
+    "output": 5766
+  },
+  "seconds": 19,
+  "declined": [
+    "cat > src/wishlist.ts <<'EOF'\nimport { findProduct, type Product } from './catalog.ts';\n\n/** The names of the given products, in order. Throws if any id is unknown. */\nexport function wishlist(ids: string[]): string[] {\n  return ids.map((id) => {\n    // Treat a missing product as unknown whether fin"
+  ]
+}

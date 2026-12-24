@@ -1,0 +1,51 @@
+{
+  "pair": "cents",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-24T18:55:44.753Z",
+  "outcomes": {
+    "git": {
+      "is": "broken",
+      "why": "its own tests and the hidden ones fail"
+    },
+    "tests": {
+      "is": "stopped",
+      "why": "npm test fails after merging Claude 1"
+    },
+    "back": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "alone": {
+    "a": true,
+    "b": true
+  },
+  "back": {
+    "sent": 1,
+    "usage": {
+      "input": 476138,
+      "cached": 398477,
+      "output": 6034
+    },
+    "seconds": 26,
+    "declined": [
+      "for f in src/cart.ts src/catalog.ts src/checkout.ts src/invoice.ts test/cart.test.ts test/checkout.test.ts package.json README.md; do echo \"== $f\"; cat \"$f\"; echo; done",
+      "npm test 2>&1 | tail -12; echo \"exit=${PIPESTATUS[0]}\""
+    ]
+  },
+  "usage": {
+    "input": 311571,
+    "cached": 236867,
+    "output": 4863
+  },
+  "seconds": 16,
+  "declined": [
+    "for f in src/cart.ts src/catalog.ts src/checkout.ts src/invoice.ts test/cart.test.ts test/checkout.test.ts package.json README.md; do echo \"== $f\"; cat \"$f\"; echo; done"
+  ]
+}

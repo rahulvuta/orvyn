@@ -1,9 +1,9 @@
 // Two real agents work on the shop at the same time, once apart and once with Orvyn. Each run saves a file in bench/together, so it can stop and go on later.
 //   ORVYN_CHEAP=1 node bench/together.ts --provider claude --model haiku [--repeats 1] [--pair id] [--stop-at 80] [--out folder]
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import http from 'node:http';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { cheap, type Adapter } from '../src/server/adapters/adapter.ts';
@@ -204,7 +204,7 @@ async function withOrvyn({ pair, adapter, model, quiet = 20_000 }: Options): Pro
 }
 
 /** Without the folders of this computer. */
-const tidy = (lines: string[], root: string) => `${lines.join('\n').replaceAll(root, '.').replaceAll(homedir(), '~')}\n`;
+const tidy = (lines: string[], root: string) => `${lines.join('\n').replaceAll(root, '.').replaceAll(realpathSync(tmpdir()), '/tmp').replaceAll(tmpdir(), '/tmp').replaceAll(homedir(), '~')}\n`;
 
 export const runPair = (arm: Run['arm'], o: Options) => (arm === 'apart' ? apart(o) : withOrvyn(o));
 

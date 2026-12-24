@@ -96,6 +96,25 @@ There are 8, in [pairs.ts](pairs.ts). In 6 of them the two tasks break each othe
 
 A break that never happens because the agents talked to each other counts as "works", the same as one that was caught and fixed. "Each right alone" says whether both agents did their own task right when apart. If not, the result says little about working together.
 
+## What the first 8 pairs say
+
+Claude Haiku at low effort, one run of each pair, on 24 December 2026. All numbers are in [RESULTS.md](RESULTS.md). Of the 6 pairs that break each other:
+
+| | Works | Broken code landed | Stopped for a person |
+|---|---|---|---|
+| Git alone | 0 | 6 | 0 |
+| Git and tests | 0 | 1 | 5 |
+| Git and tests, sent back | 5 | 1 | 0 |
+| Orvyn | 4 | 1 | 1 |
+
+- **A script that sends failures back did as well as Orvyn here, or better.** One run per pair is too few to rank the two. What they cost was close: 294,000 new tokens in and 38,000 out for the script, 299,000 and 31,000 with Orvyn.
+- **Only Orvyn got `rename` right.** No test notices that break, so all the other ways landed it. With Orvyn the agent that renamed the field was shown who uses it and told the other, and Orvyn told that agent again when the change landed.
+- **Orvyn landed broken code in `receipt`.** It tells agents that code they rely on has changed only while they have work that has not landed. Here that work had landed a second before, no test noticed, and nobody was told.
+- **Orvyn stopped in `async`.** The guard declined one command that writes files, and the agent gave up. The guard declined commands of the plain agents too, and they went on in another way.
+- **How the 4 worked:** in `cents` the merge line blocked the change and the agent fixed it. In `rename` and `prices` one agent told the other. In `unknown` the agent knew of the other's task and wrote code that fits both.
+- **Previews never warned.** Each run took less than half a minute, so work landed before a preview could say anything. These pairs say nothing about them.
+- **Orvyn did not get in the way** in the 2 pairs that go well together. All four ways got both right.
+
 ## Run it
 
 `npm test` checks the pairs without a model: each side is right alone, Git merges the two, together they are wrong only where we say so, and code that fits both exists. It also runs scripted agents through all four ways.

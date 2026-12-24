@@ -1,0 +1,52 @@
+{
+  "pair": "receipt",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-24T19:02:15.551Z",
+  "outcomes": {
+    "git": {
+      "is": "broken",
+      "why": "its own tests and the hidden ones fail"
+    },
+    "tests": {
+      "is": "stopped",
+      "why": "npm test fails after merging Claude 2"
+    },
+    "back": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "alone": {
+    "a": true,
+    "b": true
+  },
+  "back": {
+    "sent": 1,
+    "usage": {
+      "input": 625583,
+      "cached": 587251,
+      "output": 6268
+    },
+    "seconds": 28,
+    "declined": [
+      "find src test -type f | xargs -I{} sh -c 'echo \"=== {}\"; cat \"{}\"'; cat README.md",
+      "cat src/checkout.ts src/cart.ts; cat test/cart.test.ts; git show --stat HEAD HEAD~1 | head -40; node -e \"import('./src/checkout.ts').then(m=>console.log(m.checkout([{productId:'tee',quantity:2}])))\"",
+      "npm test 2>&1 | tail -12; echo \"exit=${PIPESTATUS[0]}\""
+    ]
+  },
+  "usage": {
+    "input": 340939,
+    "cached": 309079,
+    "output": 3600
+  },
+  "seconds": 12,
+  "declined": [
+    "find src test -type f | xargs -I{} sh -c 'echo \"=== {}\"; cat \"{}\"'; cat README.md"
+  ]
+}

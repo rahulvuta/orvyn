@@ -1,0 +1,31 @@
+{
+  "pair": "apart",
+  "clash": false,
+  "arm": "orvyn",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-24T19:03:37.184Z",
+  "outcomes": {
+    "orvyn": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "orvyn": {
+    "warned": null,
+    "blocked": 0,
+    "messages": 0
+  },
+  "usage": {
+    "input": 568170,
+    "cached": 534461,
+    "output": 3069
+  },
+  "seconds": 15,
+  "declined": [
+    "cat > test/catalog.test.ts <<'EOF'\nimport assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { search } from '../src/catalog.ts';\n\ntest('finds products whose name contains the text, ignoring case', () => {\n  assert.deepEqual(search('mug').map((p) => p.id), ['mug']);\n  assert."
+  ]
+}

@@ -55,4 +55,59 @@ On a small example whose dependencies were worked out by hand: 10 correct, 0 mis
 
 Every run is in [together](together), with the code that landed and what the agents said.
 
-There are no runs yet.
+**claude, haiku, low effort, 2.1.356 (Claude Code)**
+
+### Pairs that break each other
+
+|  | Works | Broken code landed | Stopped for a person |
+| --- | --- | --- | --- |
+| Git alone | 0 of 6 | 6 | 0 |
+| Git and tests | 0 of 6 | 1 | 5 |
+| Git and tests, sent back | 5 of 6 | 1 | 0 |
+| Orvyn | 4 of 6 | 1 | 1 |
+
+### Pairs that go well together
+
+|  | Works | Broken code landed | Stopped for a person |
+| --- | --- | --- | --- |
+| Git alone | 2 of 2 | 0 | 0 |
+| Git and tests | 2 of 2 | 0 | 0 |
+| Git and tests, sent back | 2 of 2 | 0 | 0 |
+| Orvyn | 2 of 2 | 0 | 0 |
+
+### Every run
+
+| Pair |  | Run | Result | Each right alone | First warning | Blocked | Sent back | Messages | New tokens in | Tokens out | Seconds | Declined commands |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| apart | Git alone | 1 | works | yes | - | - | - | - | 32,358 | 3,635 | 14 | 0 |
+| apart | Git and tests | 1 | works | yes | - | - | - | - | 32,358 | 3,635 | 14 | 0 |
+| apart | Git and tests, sent back | 1 | works | yes | - | - | 0 | - | 32,358 | 3,635 | 14 | 0 |
+| apart | Orvyn | 1 | works | - | - | 0 | - | 0 | 33,709 | 3,069 | 15 | 1 |
+| async | Git alone | 1 | broken: its own tests and the hidden ones fail | yes | - | - | - | - | 34,665 | 6,501 | 17 | 2 |
+| async | Git and tests | 1 | stopped: npm test fails after merging Claude 1 | yes | - | - | - | - | 34,665 | 6,501 | 17 | 2 |
+| async | Git and tests, sent back | 1 | works | yes | - | - | 1 | - | 39,180 | 8,101 | 28 | 3 |
+| async | Orvyn | 1 | stopped: Claude 1 handed in nothing | - | - | 0 | - | 0 | 36,498 | 4,740 | 15 | 1 |
+| cents | Git alone | 1 | broken: its own tests and the hidden ones fail | yes | - | - | - | - | 74,704 | 4,863 | 16 | 1 |
+| cents | Git and tests | 1 | stopped: npm test fails after merging Claude 1 | yes | - | - | - | - | 74,704 | 4,863 | 16 | 1 |
+| cents | Git and tests, sent back | 1 | works | yes | - | - | 1 | - | 77,661 | 6,034 | 26 | 2 |
+| cents | Orvyn | 1 | works | - | - | 1 | - | 0 | 86,261 | 6,939 | 27 | 1 |
+| prices | Git alone | 1 | broken: its own tests and the hidden ones fail | yes | - | - | - | - | 57,380 | 5,312 | 18 | 1 |
+| prices | Git and tests | 1 | stopped: npm test fails after merging Claude 1 | yes | - | - | - | - | 57,380 | 5,312 | 18 | 1 |
+| prices | Git and tests, sent back | 1 | works | yes | - | - | 1 | - | 60,668 | 6,787 | 28 | 2 |
+| prices | Orvyn | 1 | works | - | - | 0 | - | 1 | 38,583 | 5,391 | 23 | 2 |
+| quantity | Git alone | 1 | works | yes | - | - | - | - | 29,831 | 2,748 | 8 | 0 |
+| quantity | Git and tests | 1 | works | yes | - | - | - | - | 29,831 | 2,748 | 8 | 0 |
+| quantity | Git and tests, sent back | 1 | works | yes | - | - | 0 | - | 29,831 | 2,748 | 8 | 0 |
+| quantity | Orvyn | 1 | works | - | - | 0 | - | 0 | 34,727 | 3,267 | 12 | 0 |
+| receipt | Git alone | 1 | broken: its own tests and the hidden ones fail | yes | - | - | - | - | 31,860 | 3,600 | 12 | 1 |
+| receipt | Git and tests | 1 | stopped: npm test fails after merging Claude 2 | yes | - | - | - | - | 31,860 | 3,600 | 12 | 1 |
+| receipt | Git and tests, sent back | 1 | works | yes | - | - | 1 | - | 38,332 | 6,268 | 28 | 3 |
+| receipt | Orvyn | 1 | broken: its own tests pass, the hidden ones fail | - | - | 0 | - | 0 | 35,083 | 3,225 | 13 | 0 |
+| rename | Git alone | 1 | broken: its own tests pass, the hidden ones fail | yes | - | - | - | - | 39,792 | 4,663 | 13 | 1 |
+| rename | Git and tests | 1 | broken: its own tests pass, the hidden ones fail | yes | - | - | - | - | 39,792 | 4,663 | 13 | 1 |
+| rename | Git and tests, sent back | 1 | broken: its own tests pass, the hidden ones fail | yes | - | - | 0 | - | 39,792 | 4,663 | 13 | 1 |
+| rename | Orvyn | 1 | works | - | - | 0 | - | 1 | 39,400 | 5,371 | 22 | 1 |
+| unknown | Git alone | 1 | broken: its own tests and the hidden ones fail | yes | - | - | - | - | 34,908 | 5,281 | 14 | 2 |
+| unknown | Git and tests | 1 | stopped: npm test fails after merging Claude 1 | yes | - | - | - | - | 34,908 | 5,281 | 14 | 2 |
+| unknown | Git and tests, sent back | 1 | works | yes | - | - | 1 | - | 38,534 | 6,414 | 24 | 3 |
+| unknown | Orvyn | 1 | works | - | - | 0 | - | 0 | 63,208 | 5,766 | 19 | 1 |

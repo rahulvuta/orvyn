@@ -1,0 +1,53 @@
+{
+  "pair": "unknown",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-24T18:57:43.616Z",
+  "outcomes": {
+    "git": {
+      "is": "broken",
+      "why": "its own tests and the hidden ones fail"
+    },
+    "tests": {
+      "is": "stopped",
+      "why": "npm test fails after merging Claude 1"
+    },
+    "back": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "alone": {
+    "a": true,
+    "b": true
+  },
+  "back": {
+    "sent": 1,
+    "usage": {
+      "input": 588615,
+      "cached": 550081,
+      "output": 6414
+    },
+    "seconds": 24,
+    "declined": [
+      "cat > src/wishlist.ts <<'EOF'\nimport { findProduct } from './catalog.ts';\n\n/** The names of the products with these ids, in the same order. Throws on an unknown id. */\nexport function wishlist(ids: string[]): string[] {\n  return ids.map((id) => findProduct(id).name);\n}\nEOF\ncat > test/wishlist.test.t",
+      "npm test 2>&1 | tail -30; npx --no-install tsc --noEmit 2>&1 | tail -5",
+      "npm test 2>&1 | tail -12; echo \"exit=${PIPESTATUS[0]}\""
+    ]
+  },
+  "usage": {
+    "input": 422782,
+    "cached": 387874,
+    "output": 5281
+  },
+  "seconds": 14,
+  "declined": [
+    "cat > src/wishlist.ts <<'EOF'\nimport { findProduct } from './catalog.ts';\n\n/** The names of the products with these ids, in the same order. Throws on an unknown id. */\nexport function wishlist(ids: string[]): string[] {\n  return ids.map((id) => findProduct(id).name);\n}\nEOF\ncat > test/wishlist.test.t",
+    "npm test 2>&1 | tail -30; npx --no-install tsc --noEmit 2>&1 | tail -5"
+  ]
+}

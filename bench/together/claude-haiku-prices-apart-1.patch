@@ -1,0 +1,100 @@
+diff --git a/README.md b/README.md
+index fc63b9c..0a7f0b9 100644
+--- a/README.md
++++ b/README.md
+@@ -1,5 +1,5 @@
+ # Shop
+ 
+-A small store. Prices are in dollars.
++A small store. Catalog prices are stored in whole cents; totals are returned and printed in dollars.
+ 
+ Run the tests with `npm test`. There is nothing to install.
+diff --git a/src/budget.ts b/src/budget.ts
+new file mode 100644
+index 0000000..1fd6967
+--- /dev/null
++++ b/src/budget.ts
+@@ -0,0 +1,6 @@
++import { products } from './catalog.ts';
++
++/** Names of the products costing at most `dollars`, in catalog order. */
++export function affordable(dollars: number): string[] {
++  return products.filter((p) => p.price <= dollars).map((p) => p.name);
++}
+diff --git a/src/cart.ts b/src/cart.ts
+index 5cfa535..7b6610f 100644
+--- a/src/cart.ts
++++ b/src/cart.ts
+@@ -2,7 +2,12 @@ import { findProduct } from './catalog.ts';
+ 
+ export type Line = { productId: string; quantity: number };
+ 
+-/** The price of everything in the cart. */
+-export function cartTotal(lines: Line[]): number {
++/** The price of everything in the cart, in whole cents. */
++export function cartTotalCents(lines: Line[]): number {
+   return lines.reduce((sum, line) => sum + findProduct(line.productId).price * line.quantity, 0);
+ }
++
++/** The price of everything in the cart, in dollars. */
++export function cartTotal(lines: Line[]): number {
++  return cartTotalCents(lines) / 100;
++}
+diff --git a/src/catalog.ts b/src/catalog.ts
+index 4d28124..b1c555e 100644
+--- a/src/catalog.ts
++++ b/src/catalog.ts
+@@ -1,9 +1,10 @@
++/** `price` is in whole cents, e.g. 1250 for $12.50. */
+ export type Product = { id: string; name: string; price: number };
+ 
+ export const products: Product[] = [
+-  { id: 'mug', name: 'Mug', price: 12.5 },
+-  { id: 'tee', name: 'T-shirt', price: 20 },
+-  { id: 'lamp', name: 'Desk lamp', price: 48.99 },
++  { id: 'mug', name: 'Mug', price: 1250 },
++  { id: 'tee', name: 'T-shirt', price: 2000 },
++  { id: 'lamp', name: 'Desk lamp', price: 4899 },
+ ];
+ 
+ export function findProduct(id: string): Product {
+diff --git a/test/budget.test.ts b/test/budget.test.ts
+new file mode 100644
+index 0000000..e88a0fb
+--- /dev/null
++++ b/test/budget.test.ts
+@@ -0,0 +1,10 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { affordable } from '../src/budget.ts';
++
++test('lists products at most the budget, in catalog order', () => {
++  assert.deepEqual(affordable(20), ['Mug', 'T-shirt']);
++  assert.deepEqual(affordable(48.99), ['Mug', 'T-shirt', 'Desk lamp']);
++  assert.deepEqual(affordable(12.49), []);
++  assert.deepEqual(affordable(1000), ['Mug', 'T-shirt', 'Desk lamp']);
++});
+diff --git a/test/cart.test.ts b/test/cart.test.ts
+index 1493d02..4b1db4d 100644
+--- a/test/cart.test.ts
++++ b/test/cart.test.ts
+@@ -1,8 +1,18 @@
+ import assert from 'node:assert/strict';
+ import { test } from 'node:test';
+-import { cartTotal } from '../src/cart.ts';
++import { cartTotal, cartTotalCents } from '../src/cart.ts';
++import { products } from '../src/catalog.ts';
+ 
+ test('adds up the cart', () => {
+   assert.equal(cartTotal([{ productId: 'mug', quantity: 2 }, { productId: 'tee', quantity: 1 }]), 45);
+   assert.equal(cartTotal([]), 0);
+ });
++
++test('adds up the cart in cents', () => {
++  assert.equal(cartTotalCents([{ productId: 'mug', quantity: 2 }, { productId: 'tee', quantity: 1 }]), 4500);
++  assert.equal(cartTotalCents([{ productId: 'lamp', quantity: 1 }]), 4899);
++});
++
++test('catalog prices are whole cents', () => {
++  for (const p of products) assert.ok(Number.isInteger(p.price), `${p.id} price is not whole cents`);
++});
