@@ -14,6 +14,8 @@ import { changedFiles, snapshot, target } from './worktrees.ts';
 
 /** How long evidence waits for the prediction before it goes out without it. */
 const WAIT_MS = 20_000;
+/** How long a change that passes waits to hear whether it fits what landed meanwhile. Longer, since going on without that can land broken code. */
+const CLASH_WAIT_MS = 2 * 60_000;
 /** How long a test waits to hear which tests to run first. */
 const TESTS_WAIT_MS = 2000;
 
@@ -125,8 +127,7 @@ export class Impacts {
 
   /** Where a change and what landed since it was started use each other across something that one of them removed or gave a new signature. */
   private async clash(id: number, target: string) {
-    if (this.engine.change(id).base === target) return null;
-    if (this.get(id)?.target !== target) await this.wait(WAIT_MS);
+    if (this.get(id)?.target !== target) await this.wait(CLASH_WAIT_MS);
     const found = this.get(id);
     if (found?.target !== target) return null;
     // Tests are left out, since they have just passed, and so is what only shares a name.

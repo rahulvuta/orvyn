@@ -101,8 +101,10 @@ export class Queue {
         : v.alone.code !== 0 ? 'This change fails by itself' : 'Passes by itself, fails with the landed code';
       return this.block(change, v, signal, why);
     }
-    // Only its agent can answer this, so a change that cannot go back is not held. Once it did, it was made on the landed code and this finds nothing.
-    const clash = this.returnable(change.agentId) ? await this.clash(id, commit) : null;
+    // Only its agent can answer this, so a change that cannot go back is not held. Once it did, it was made on the landed code.
+    const ask = change.base !== commit && this.returnable(change.agentId);
+    if (ask) step('It passes. Comparing it with what landed meanwhile');
+    const clash = ask ? await this.clash(id, commit) : null;
     if (clash) return this.block(change, { ...v, clash: clash.evidence }, signal, `The check passes, but ${clash.why}`);
     signal.throwIfAborted();
     this.save(id, v);
