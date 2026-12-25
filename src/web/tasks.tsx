@@ -21,12 +21,13 @@ import {
 import type { Agent, Change, Provider, State } from '../shared/types.ts';
 import type { PlanTask } from '../shared/plan.ts';
 import { sessionLane, type Summary } from '../shared/recovery.ts';
-import type { SavedSession } from '../shared/sessions.ts';
+import type { SavedSession, SessionTask } from '../shared/sessions.ts';
 import { FileReach, type Marks } from './impact.tsx';
 import { changeLabel } from './merge.tsx';
 import { NAMES } from './panels.tsx';
 import { planLabel } from './plans.tsx';
 import type { Past } from './recovery.tsx';
+import { doneOf, TaskRows } from './session-tasks.tsx';
 import { keyOf } from './sessions.tsx';
 import { ago, Mark, reveal, Tile } from './ui.tsx';
 
@@ -39,8 +40,8 @@ const LANES = [
 type Lane = (typeof LANES)[number]['lane'];
 const laneOf = (lane: Lane) => LANES.find((l) => l.lane === lane)!;
 
-type Step = { text: string; state: 'done' | 'now' | 'open' };
-/** One piece of work, wherever it was started: a task of a plan, an Orvyn agent, or a conversation in Claude Code or Codex. */
+type Step = { text: string; state: 'done' | 'open' };
+/** One piece of work, wherever it was started: a task of a plan, an Orvyn agent, or a conversation in Claude Code or Codex with its tasks. */
 type Card = {
   id: string;
   lane: Lane;
@@ -57,7 +58,8 @@ type Card = {
   about?: string;
   asked?: string[];
   steps: Step[];
-  criteria?: boolean;
+  /** What a conversation says it consists of. Its card is in every lane that has one of them. */
+  tasks?: SessionTask[];
   waits?: { id: string; title: string; lane: Lane }[];
   files: string[];
   commits: string[];
@@ -94,7 +96,6 @@ function fromPlans(state: State): Card[] {
                 : t.detail || (t.state === 'running' && a ? a.activity : laneOf(planLane(t.state)).name),
             about: t.instructions,
             steps: t.acceptance.map((text) => ({ text, state: t.state === 'done' ? 'done' : 'open' })),
-            criteria: true,
             waits: waits.map((w) => ({ id: w.id, title: w.title, lane: planLane(w.state) })),
             files: t.files,
             commits: [],
@@ -140,13 +141,14 @@ function fromAgents(state: State): Card[] {
     }));
 }
 
-const STEP: Record<string, Step['state']> = { completed: 'done', in_progress: 'now' };
+/** What a conversation left open stays with it, unless it is still at work and gets to that later. */
+const taskLane = (t: SessionTask, lane: Lane): Lane => (t.state === 'working' ? 'running' : t.state === 'done' ? 'done' : lane === 'running' ? 'planned' : lane);
+const within = (c: Card, lane: Lane) => c.tasks?.filter((t) => taskLane(t, c.lane) === lane) ?? [];
 
 function fromSession(s: SavedSession, row: Summary, title: string): Card {
-  const steps = row.actions.filter((a) => a.kind === 'task').map((a): Step => ({ text: a.text, state: STEP[a.state ?? ''] ?? 'open' }));
-  const left = steps.filter((x) => x.state !== 'done').length;
+  const left = s.tasks?.filter((t) => t.state !== 'done').length ?? 0;
   const lane: Lane = sessionLane(s.active, s.updated, row.last, left);
-  const now = steps.find((x) => x.state === 'now');
+  const now = s.tasks?.find((t) => t.state === 'working');
   const plan = row.actions.findLast((a) => a.kind === 'plan')?.text;
   return {
     id: keyOf(s),
@@ -158,18 +160,19 @@ function fromSession(s: SavedSession, row: Summary, title: string): Card {
     where: [s.origin === NAMES[s.provider] ? '' : s.origin, s.branch === 'HEAD' ? '' : s.branch].filter(Boolean).join(', ') || 'On this Mac',
     line:
       lane === 'running'
-        ? (now?.text ?? 'Working')
+        ? (now?.title ?? 'Working')
         : lane === 'blocked'
           ? 'Its last turn failed'
           : lane === 'planned'
             ? left
-              ? `${left} ${left === 1 ? 'step' : 'steps'} not checked off`
+              ? `${left} ${left === 1 ? 'task' : 'tasks'} not checked off`
               : 'Stopped before it finished'
             : 'Finished',
     at: s.updated,
     about: plan,
     asked: row.actions.filter((a) => a.kind === 'request').map((a) => a.text),
-    steps,
+    steps: [],
+    tasks: s.tasks,
     files: row.files ?? [],
     commits: row.commits ?? [],
     chat: keyOf(s),
@@ -217,7 +220,7 @@ export function Tasks({
     .map(({ session, row }) => fromSession(session, row, past.titleOf(session, row)))
     .sort((a, b) => b.at! - a.at!);
   const cards = [...fromPlans(state), ...fromAgents(state), ...sessions].filter((c) =>
-    [c.title, c.code, c.who, c.where, c.line, ...(c.asked ?? [])].join(' ').toLowerCase().includes(query.toLowerCase()),
+    [c.title, c.code, c.who, c.where, c.line, ...(c.asked ?? []), ...(c.tasks ?? []).map((t) => t.title)].join(' ').toLowerCase().includes(query.toLowerCase()),
   );
   // One task is always open beside the board, the one most likely to matter first.
   const current = cards.find((c) => c.id === key) ?? cards.find((c) => c.lane === 'blocked') ?? cards.find((c) => c.lane === 'running') ?? cards[0];
@@ -259,16 +262,16 @@ export function Tasks({
         </div>
         <div className="board">
           {LANES.map(({ lane, name, none, Icon, hue }) => {
-            const list = cards.filter((c) => c.lane === lane);
+            const list = cards.map((c) => ({ c, tasks: within(c, lane) })).filter(({ c, tasks }) => c.lane === lane || tasks.length);
             return (
               <section className="lane" key={lane} data-state={lane} data-empty={!list.length} style={{ '--hue': hue } as CSSProperties}>
                 <h3>
                   <Icon />
                   {name}
-                  <span>{list.length}</span>
+                  <span>{list.reduce((sum, { tasks }) => sum + (tasks.length || 1), 0)}</span>
                 </h3>
                 <div className="lane-cards">
-                  {list.map((c) => (
+                  {list.map(({ c, tasks }) => (
                     <button key={c.id} className="task-card" aria-pressed={c === current} onClick={() => {
                         select(c.id);
                         reveal('.task-detail');
@@ -281,9 +284,10 @@ export function Tasks({
                           {c.who}
                         </span>
                         {c.steps.length > 1 && <Ticks steps={c.steps} />}
+                        {tasks.length > 0 && <TaskRows tasks={tasks} max={5} brief />}
                         <span className="task-state">
                           <Icon />
-                          <span className="grow">{c.line}</span>
+                          <span className="grow">{!tasks.length ? c.line : tasks.length > 5 ? `${tasks.length} tasks, ${tasks.length - 5} more` : `${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}`}</span>
                           {c.at && <small>{ago(c.at, 'narrow')}</small>}
                         </span>
                       </span>
@@ -362,7 +366,7 @@ function Detail({
             icon={<ListChecks />}
             title={
               <>
-                {c.criteria ? 'Acceptance criteria' : 'Steps'}
+                Acceptance criteria
                 <small>
                   {done} of {c.steps.length}
                 </small>
@@ -372,11 +376,16 @@ function Detail({
             <ul className="checks">
               {c.steps.map((s, i) => (
                 <li key={i} data-state={s.state}>
-                  {s.state === 'done' ? <CheckCircle2 aria-label="Done" /> : s.state === 'now' ? <Loader aria-label="Now" /> : <Circle aria-label="Open" />}
+                  {s.state === 'done' ? <CheckCircle2 aria-label="Done" /> : <Circle aria-label="Open" />}
                   {s.text}
                 </li>
               ))}
             </ul>
+          </Part>
+        )}
+        {c.tasks && (
+          <Part icon={<ListChecks />} title={<>Tasks<small>{doneOf(c.tasks)}</small></>}>
+            <TaskRows tasks={c.tasks} />
           </Part>
         )}
         {!!c.waits?.length && (
@@ -437,7 +446,7 @@ function Detail({
           </Part>
         )}
         {c.files.length > 0 && (
-          <Part icon={<FileCode2 />} title={c.criteria ? 'Scope' : 'Files it wrote'}>
+          <Part icon={<FileCode2 />} title={saved ? 'Files it wrote' : 'Scope'}>
             <p className="chips">
               {c.files.slice(-8).map((f) => (
                 <code key={f} title={f}>

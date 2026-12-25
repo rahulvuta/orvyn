@@ -105,42 +105,73 @@ function ended(text: string): boolean | undefined {
   return last.blocks.some((b) => handed.has(b.tool_use_id!) || b.text?.startsWith('[Request interrupted'));
 }
 
-/** The subagents of these conversations that wrote something after `since`, oldest first. Copies in a forked conversation have no name of their own and are left out. */
-export async function claudeSubagents(sessions: Set<string>, since: number, root = join(claudeHome(), 'projects')) {
-  const found = new Map<string, Subagent[]>();
+type AgentFile = Subagent & { type: string; done: boolean; /** The tool call that started it. */ call?: string; /** Copied along with a forked conversation, without a name. It does nothing there. */ copy: boolean };
+/** Subagents that went quiet, by file. Their files are not read again until they change. */
+const quietAgents = new Map<string, AgentFile>();
+
+async function agentFile(dir: string, id: string, named: boolean): Promise<AgentFile | undefined> {
+  try {
+    const path = join(dir, `agent-${id}.jsonl`), updated = Math.floor((await stat(path)).mtimeMs);
+    const known = quietAgents.get(path);
+    if (known?.updated === updated) return known;
+    const meta = named ? JSON.parse(await readFile(join(dir, `agent-${id}.meta.json`), 'utf8')) : {};
+    const quiet = Date.now() - updated;
+    const over = ended((await readChunk(path, true))?.text ?? '');
+    // It is marked finished once, also if it is given more to do later. One that was killed never says it is done.
+    const active = named && quiet < (meta.finished ? 2 : 30) * 60_000 && !(over ?? !!meta.finished);
+    const type = String(meta.agentType || '');
+    const agent = { id, title: named ? String(meta.description || type || 'Subagent') : '', type, updated, active, done: !!(over || meta.finished), call: meta.toolUseId, copy: !named };
+    if (quiet > 30 * 60_000) quietAgents.set(path, agent);
+    return agent;
+  } catch {
+    return; // it was only just started, or removed meanwhile
+  }
+}
+
+/** The transcript of each of these conversations and the subagents it started, oldest first. */
+export async function claudeFiles(sessions: Set<string>, root = join(claudeHome(), 'projects')) {
+  const found = new Map<string, { log?: string; at: number; agents: AgentFile[] }>();
   // A conversation can move to another folder while its files stay, so every project is looked through.
   await Promise.all((await readdir(root).catch(() => [])).map(async (project) => {
-    for (const session of (await readdir(join(root, project)).catch(() => [])).filter((name) => sessions.has(name))) {
-      const dir = join(root, project, session, 'subagents');
-      const agents = await Promise.all((await readdir(dir).catch(() => [])).map(async (name): Promise<Subagent | undefined> => {
-        const id = /^agent-([a-zA-Z0-9_-]+)\.meta\.json$/.exec(name)?.[1];
-        if (!id) return;
-        try {
-          const path = join(dir, `agent-${id}.jsonl`), updated = Math.floor((await stat(path)).mtimeMs);
-          if (updated < since) return;
-          const meta = JSON.parse(await readFile(join(dir, name), 'utf8'));
-          const quiet = Date.now() - updated;
-          // It is marked finished once, also if it is given more to do later. One that was killed never says it is done.
-          const active = quiet < (meta.finished ? 2 : 30) * 60_000 && !(ended((await readChunk(path, true))?.text ?? '') ?? !!meta.finished);
-          return { id, title: String(meta.description || meta.agentType || 'Subagent'), updated, active };
-        } catch {
-          return; // it was only just started, or removed meanwhile
-        }
+    for (const name of await readdir(join(root, project)).catch(() => [])) {
+      const session = name.replace(/\.jsonl$/, '');
+      if (!sessions.has(session)) continue;
+      const path = join(root, project, name);
+      if (name !== session) {
+        const at = (await stat(path).catch(() => undefined))?.mtimeMs ?? 0;
+        const files = found.get(session) ?? { at: 0, agents: [] };
+        found.set(session, at > files.at ? { ...files, log: path, at } : files);
+        continue;
+      }
+      const dir = join(path, 'subagents'), inside: string[] = await readdir(dir).catch(() => []);
+      const agents = await Promise.all(inside.map((file) => {
+        const id = /^agent-([a-zA-Z0-9_-]+)\.jsonl$/.exec(file)?.[1];
+        return id && agentFile(dir, id, inside.includes(`agent-${id}.meta.json`));
       }));
-      const known = agents.filter((a) => a !== undefined).sort((a, b) => a.updated - b.updated);
-      if (known.length) found.set(session, known);
+      const files = found.get(session) ?? { at: 0, agents: [] };
+      found.set(session, { ...files, agents: [...files.agents, ...agents.filter((a) => !!a)].sort((a, b) => a.updated - b.updated) });
     }
   }));
   return found;
 }
 
-// A second app-server can report an externally running thread as unloaded.
-// Track recent persisted turn markers without passing log paths or contents to the UI.
-export async function codexActivity(session: SavedSession, path?: string, root = codexLogs()) {
+/** Where a Codex thread is saved, if the path the app server gave is one of its own session logs. */
+export async function rolloutPath(id: string, path?: string, root = codexLogs()) {
   if (!path) return;
   try {
     const file = await realpath(path);
-    if (!file.startsWith((await realpath(root)) + sep) || !basename(file).endsWith('-' + session.id + '.jsonl')) return;
+    return file.startsWith((await realpath(root)) + sep) && basename(file).endsWith('-' + id + '.jsonl') ? file : undefined;
+  } catch {
+    return;
+  }
+}
+
+// A second app-server can report an externally running thread as unloaded.
+// Track recent persisted turn markers without passing log paths or contents to the UI.
+export async function codexActivity(session: SavedSession, path?: string, root = codexLogs()) {
+  try {
+    const file = await rolloutPath(session.id, path, root);
+    if (!file) return;
     const data = await readChunk(file, true);
     if (!data) return;
     session.updated = Math.max(session.updated, Math.floor(data.updated));

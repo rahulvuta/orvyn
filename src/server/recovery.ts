@@ -8,7 +8,7 @@ import type { Usage } from '../shared/types.ts';
 import type { PastAction, Summary, Commit } from '../shared/recovery.ts';
 
 type Row = Record<string, any>;
-const clean = (v: unknown) => (typeof v === 'string' ? redact(v.trim()).slice(0, 350) : '');
+export const clean = (v: unknown) => (typeof v === 'string' ? redact(v.trim()).slice(0, 350) : '');
 const count = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
 function tokens(raw: Row | undefined, claude: boolean): Usage | undefined {
   if (!raw) return;
@@ -52,7 +52,7 @@ function command(value: unknown) {
     ? name
     : 'Command';
 }
-function checklist(steps: unknown) {
+export function checklist(steps: unknown) {
   if (!Array.isArray(steps)) return [];
   return steps.flatMap((step) => {
     const text = clean(step?.step ?? step?.content);
@@ -75,7 +75,7 @@ const inside = (paths: string[], cwd: string) => {
   return [...new Set(own)].slice(-60);
 };
 /** The checklist tool of the Claude desktop app: a whole list, or steps moved on by number. */
-function moveSteps(steps: PastAction[], input: Row): PastAction[] {
+export function moveSteps(steps: PastAction[], input: Row): PastAction[] {
   if (Array.isArray(input.items)) return checklist(input.items);
   const next = steps.map((s) => ({ ...s }));
   const now = next.findIndex((s) => s.state === 'in_progress');

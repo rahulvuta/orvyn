@@ -170,6 +170,18 @@ html[data-turn=down]::view-transition-new(stage) { --by: 34px; }
 .overlaps[data-tone=bad] { background: color-mix(in srgb, var(--bad) 19%, var(--panel)); color: #ffd0ce; box-shadow: inset 0 2px var(--bad); } .overlaps[data-tone=bad] :is(summary .grow, li) { font-weight: 640; } .overlaps[data-tone=bad] svg { color: var(--bad); } .overlaps p[data-tone=wait] { color: #ffdc94; }
 .session-line[data-working=true], .thinking { background: linear-gradient(100deg, var(--faint) 35%, var(--ink) 50%, var(--faint) 65%) 100% 0 / 280% 100%; background-clip: text; -webkit-background-clip: text; color: transparent; animation: shimmer 2.4s steps(48) infinite var(--loop); }
 @keyframes shimmer { to { background-position: 0 0; } }
+/* What a session consists of: on its card, above its conversation and on the Tasks page. */
+.session-tasks { list-style: none; padding: 0; display: grid; gap: 7px; font-size: 13px; line-height: 1.4; }
+.session-tasks :is(li, li > button) { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.session-tasks li > button { flex: 1; justify-content: flex-start; min-height: 0; margin: -4px -7px; padding: 4px 7px; text-align: left; white-space: normal; font-weight: inherit; line-height: inherit; }
+.session-tasks li > button[aria-pressed=true] { background: var(--raised); }
+.session-tasks .grow { overflow-wrap: anywhere; } .session-tasks small { flex: none; max-width: 42%; font-size: 12px; line-height: 18px; color: var(--faint); } .session-tasks small[data-sub=true] { color: var(--subagent); }
+.session-tasks svg { width: 14px; height: 14px; flex: none; margin-top: 2px; color: var(--faint); } .session-tasks [data-state=done] { color: var(--soft); } .session-tasks [data-state=done] svg { color: var(--subagent); } .session-tasks [data-state=stopped] svg { color: var(--wait); }
+.session-tasks [data-state=working] { font-weight: 600; } .session-tasks [data-state=working] svg { color: var(--chat); animation: turn 2.4s linear infinite var(--loop); }
+.session-tasks[data-brief=true] { gap: 4px; font-size: 12.5px; } .session-tasks[data-brief=true] .grow { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.task-card .session-tasks { margin: 2px 0 2px -43px; gap: 7px; } .task-card .session-tasks + .task-state { margin-left: -43px; } .task-card .session-tasks .grow { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.session[data-tasks=true]:not([data-open=true]) .session-task { -webkit-line-clamp: 1; } .session > .session-tasks { margin: 9px 14px 0; }
+.chat-tasks { flex: none; max-height: 36%; overflow: auto; padding: 11px 22px; border-bottom: 1px solid var(--line); } .chat-tasks summary { font-weight: 600; } .chat-tasks summary small { margin-left: 6px; } .chat-tasks .session-tasks { margin-top: 9px; } .session-chat .chat-tasks { padding-inline: 14px; }
 .session[data-tone=done]:not([data-open=true]) :is(.session-title strong, .session-task) { color: #d3d5d9; }
 /* Waiting for you: the card is lit. */
 .session[data-tone=needs]:not([data-open=true]) { background: var(--ink); color: var(--dark); box-shadow: 0 0 0 5px #f4f2ec1f, 0 14px 40px #000a; }
@@ -187,7 +199,8 @@ html[data-turn=down]::view-transition-new(stage) { --by: 34px; }
 .team:hover:not(:disabled) { background: #74e3a7; }
 .react-flow__resize-control.handle { width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--ink); }
 /* From far away only who and what. */
-[data-far=true] .session:not([data-open=true]) :is(.session-line, .session-title small, .session-title button, .session-title .status) { display: none; }
+[data-far=true] .session:not([data-open=true]) :is(.session-line, .session-tasks, .session-title small, .session-title button, .session-title .status) { display: none; }
+[data-far=true] .session[data-tasks=true]:not([data-open=true]) .session-line { display: block; font-size: 19px; }
 [data-far=true] .session:not([data-open=true]) .session-title strong { font-size: 27px; }
 [data-far=true] .session:not([data-open=true]) .session-task { font-size: 19px; line-height: 1.25; }
 [data-far=true] .session:not([data-open=true]) .session-title { padding-bottom: 2px; }
@@ -442,8 +455,7 @@ table { border-collapse: collapse; width: 100%; } th, td { text-align: left; fon
 .task-state small { white-space: nowrap; font-size: 12px; font-weight: 400; color: var(--soft); }
 .task-meta code, .task-detail header code, .copy-line code, .commit code { font: 11.5px var(--mono); }
 .task-meta code { padding: 1px 7px; border-radius: 6px; color: var(--ink); background: #ffffff0f; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.ticks { display: flex; gap: 3px; } .ticks i { flex: 1 1 0; max-width: 26px; height: 4px; border-radius: 3px; background: var(--edge); } .ticks [data-state=done] { background: var(--subagent); } .ticks [data-state=now] { background: var(--chat); animation: pulse 1.6s ease-in-out infinite var(--loop); }
-@keyframes pulse { 50% { opacity: .35; } }
+.ticks { display: flex; gap: 3px; } .ticks i { flex: 1 1 0; max-width: 26px; height: 4px; border-radius: 3px; background: var(--edge); } .ticks [data-state=done] { background: var(--subagent); }
 .task-state { display: flex; align-items: flex-start; gap: 6px; font-size: 12.5px; font-weight: 560; line-height: 1.4; color: var(--hue); } .task-state .grow { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; } .task-state svg, button .task-state svg { width: 14px; height: 14px; margin-top: 2px; }
 .workspace > .task-detail { flex: 0 0 clamp(300px, 26vw, 390px); display: flex; flex-direction: column; min-height: 0; overflow: hidden; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hue) 34%, transparent); }
 .task-detail > * { animation: rise .26s var(--out); }
@@ -457,7 +469,7 @@ table { border-collapse: collapse; width: 100%; } th, td { text-align: left; fon
 .task-detail h3, .validation h2, .validation h3, .inbox-side h2 { display: flex; align-items: center; gap: 8px; } .task-detail h3 small { margin-left: auto; }
 .task-detail section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 11px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); } :is(.task-detail, .validation) h3 svg { width: 16px; height: 16px; color: var(--soft); }
 .checks, .deps, .asked { list-style: none; padding: 0; display: grid; gap: 9px; } .checks li, .deps li { display: flex; gap: 9px; align-items: flex-start; line-height: 1.45; }
-.checks svg, .deps svg { width: 17px; height: 17px; flex: none; margin-top: 2px; color: var(--faint); } .checks [data-state=done] svg { color: var(--subagent); } .checks [data-state=now] { font-weight: 600; } .checks [data-state=now] svg { color: var(--chat); animation: turn 2.4s linear infinite var(--loop); } .checks [data-state=done] { color: var(--soft); } .deps svg, .deps small { color: var(--hue); }
+.checks svg, .deps svg { width: 17px; height: 17px; flex: none; margin-top: 2px; color: var(--faint); } .checks [data-state=done] svg { color: var(--subagent); } .checks [data-state=done] { color: var(--soft); } .deps svg, .deps small { color: var(--hue); }
 .asked li { padding: 9px 13px; border-radius: 13px 13px 13px 4px; background: var(--raised); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; border-bottom: 9px solid var(--raised); padding-bottom: 0; overflow-wrap: anywhere; }
 .assignee { width: 100%; justify-content: flex-start; gap: 11px; padding: 10px 12px; text-align: left; white-space: normal; border-radius: 12px; font-weight: 400; } .assignee:disabled { opacity: 1; } .assignee > span:last-child { display: grid; min-width: 0; }
 .task-detail .chips button { min-height: 0; padding: 3px 9px; }

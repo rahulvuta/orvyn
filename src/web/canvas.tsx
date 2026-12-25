@@ -25,6 +25,7 @@ import { breakLine } from './notes.ts';
 import { Anchors, arrow, edgeTypes, edgesFrom, LINES, overlapEdges, reviewed, type Line } from './links.tsx';
 import { plannedNodes, PlannedCard, teamEdges, teamOf, type PlannedNode } from './plans.tsx';
 import { keyOf, SavedChat, type LibraryState } from './sessions.tsx';
+import { doneOf, TaskRows } from './session-tasks.tsx';
 import { post } from './api.ts';
 import { freePlace, nearest } from './move.ts';
 import { strip } from './strip.ts';
@@ -63,6 +64,8 @@ type Layout = {
   camera?: Viewport;
 };
 const CLOSED = { width: 300, height: 122 },
+  /** With the tasks of a session on it. Still ends above the cards that were placed below a smaller one. */
+  LISTING = { width: 300, height: 176 },
   OPEN = { width: 430, height: 540 },
   GAP = 46;
 
@@ -142,11 +145,12 @@ function OutsideChat({ id, session, sub }: { id: string; session: SavedSession; 
 const Card = memo(function Card({ id, selected, data }: NodeProps<SessionNode>) {
   const { agent: a, session: s, sub, tag, open, team, folded, ask, broken, overlap, overlaps } = data;
   const { toggle, fold, resize, open: full, rename } = useContext(Hands);
+  const tasks = sub ? undefined : s?.tasks;
   const provider = (a ?? s)!.provider,
     name = a?.name ?? (sub ? 'Subagent' : NAMES[provider]);
   return (
     <>
-      <div className="session column" data-provider={provider} data-tone={tag.tone} data-open={open}>
+      <div className="session column" data-provider={provider} data-tone={tag.tone} data-open={open} data-tasks={!!tasks}>
         <header className="session-title">
           <Mark provider={provider} />
           {data.renaming ? (
@@ -187,7 +191,13 @@ const Card = memo(function Card({ id, selected, data }: NodeProps<SessionNode>) 
           </button>
         </header>
         <p className="session-task">{a?.title ?? sub?.title ?? s!.title}</p>
-        {!open && (
+        {!open && tasks && (
+          <>
+            <TaskRows tasks={tasks} max={3} brief />
+            <p className="session-line">{doneOf(tasks)}</p>
+          </>
+        )}
+        {!open && !tasks && (
           <p className={'session-line' + (ask ? ' code' : broken ? ' broken' : overlap ? ' overlap' : '')} data-working={tag.tone === 'working' && !broken && !overlap} title={overlaps}>
             {!ask && broken && <Unlink />}
             {ask ?? broken ?? overlap ?? a?.activity ?? (sub ? `For ${s!.title}` : s!.cwd)}
@@ -385,7 +395,9 @@ function Board(props: Props & { storage: string; tab?: Tab; newView(): void; chi
   const sizeOf = (id: string) =>
     layout.expanded.includes(id)
       ? (layout.sizes[id] ?? { ...OPEN, width: Math.min(OPEN.width, (desk.current?.clientWidth ?? 1000) - 24) })
-      : CLOSED;
+      : library.all.some((s) => s.tasks && cardOf(s) === id)
+        ? LISTING
+        : CLOSED;
 
   /** What should be on the canvas. Where it is belongs to React Flow, see below. */
   const wanted = useMemo(() => {
@@ -424,8 +436,8 @@ function Board(props: Props & { storage: string; tab?: Tab; newView(): void; chi
     });
     found.forEach((session) => {
       const id = cardOf(session);
-      const position = layout.positions[id] ?? freePlace(taken, start, CLOSED);
-      if (!layout.positions[id]) taken.push({ ...position, ...CLOSED });
+      const position = layout.positions[id] ?? freePlace(taken, start, sizeOf(id));
+      if (!layout.positions[id]) taken.push({ ...position, ...sizeOf(id) });
       items.push({
         ...common(id),
         position,
@@ -514,7 +526,7 @@ function Board(props: Props & { storage: string; tab?: Tab; newView(): void; chi
       const size = layout.sizes[id] ?? { ...OPEN, width: Math.min(OPEN.width, desk.current!.clientWidth - 24) };
       const me = positions[id];
       const others = nodes.filter((n) => n.id !== id && n.type === 'session').map((n) => ({ id: n.id, ...positions[n.id], ...sizeOf(n.id) }));
-      const below = others.filter((o) => o.y >= me.y + CLOSED.height - 12 && o.x < me.x + size.width + 12 && o.x + o.width > me.x);
+      const below = others.filter((o) => o.y >= me.y + sizeOf(id).height - 12 && o.x < me.x + size.width + 12 && o.x + o.width > me.x);
       const beside = others.filter(
         (o) => !below.includes(o) && o.x >= me.x + CLOSED.width - 12 && o.y < me.y + size.height && o.y + o.height > me.y,
       );

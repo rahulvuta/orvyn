@@ -1,10 +1,11 @@
-import { busyClaude, claudeSubagents, codexActivity } from './session-watch.ts';
+import { busyClaude, codexActivity } from './session-watch.ts';
+import { claudeWork, codexWork, threadTask } from './session-tasks.ts';
 import { claudeSummary, codexSummary, rollout } from './recovery.ts';
 import type { Summary } from '../shared/recovery.ts';
 import { listSessions, getSessionMessages, listSubagents, getSubagentMessages } from '@anthropic-ai/claude-agent-sdk';
 import { realpathSync } from 'node:fs';
 import type { Provider } from '../shared/types.ts';
-import type { SavedSession, SessionLine, SessionList, Transcript } from '../shared/sessions.ts';
+import type { SavedSession, SessionLine, SessionList, SessionTask, Subagent, Transcript } from '../shared/sessions.ts';
 import { quiet } from './adapters/codex.ts';
 import { UserError, redact, type Engine } from './engine.ts';
 import { git } from './worktrees.ts';
@@ -16,6 +17,15 @@ type Reader = {
 };
 const limit = 100;
 const clean = (s: unknown, n = 200) => (typeof s === 'string' ? redact(s).slice(0, n) : '');
+const HOUR = 3_600_000;
+/** What the list says about a session's work. Without any, the session is shown as before. */
+function shown({ subagents, tasks }: { subagents: Subagent[]; tasks: SessionTask[] }) {
+  const recent = subagents.filter((a) => a.active || a.updated >= Date.now() - HOUR);
+  return {
+    ...(recent.length && { subagents: recent.map((a) => ({ ...a, title: clean(a.title) })) }),
+    ...(tasks.length && { tasks: tasks.map((t) => ({ ...t, title: clean(t.title), ...(t.by && { by: { ...t.by, name: clean(t.by.name) } }) })) }),
+  };
+}
 const canonical = (path: string) => {
   try {
     return realpathSync(path);
@@ -68,22 +78,20 @@ const claude: Reader = {
   async list(paths) {
     const busy = await busyClaude();
     const rows = await listSessions({ dir: paths[0], includeWorktrees: true, includeProgrammatic: false, limit: limit + 1 });
-    const subagents = await claudeSubagents(new Set(rows.map((r) => r.sessionId)), Date.now() - 3_600_000);
+    const listed = rows.filter((r) => !r.archived && r.cwd).slice(0, limit);
+    const work = await claudeWork(new Map(listed.map((r) => [r.sessionId, busy.has(r.sessionId)])));
     return {
-      sessions: rows
-        .filter((r) => !r.archived && r.cwd)
-        .slice(0, limit)
-        .map((r) => ({
-          id: r.sessionId,
-          provider: 'claude',
-          origin: 'Claude Code',
-          cwd: r.cwd!,
-          updated: r.lastModified,
-          active: busy.has(r.sessionId),
-          title: clean(r.customTitle || r.summary || r.firstPrompt) || 'Claude session',
-          branch: clean(r.gitBranch),
-          ...(subagents.has(r.sessionId) && { subagents: subagents.get(r.sessionId)!.map((a) => ({ ...a, title: clean(a.title) })) }),
-        })),
+      sessions: listed.map((r) => ({
+        id: r.sessionId,
+        provider: 'claude',
+        origin: 'Claude Code',
+        cwd: r.cwd!,
+        updated: r.lastModified,
+        active: busy.has(r.sessionId),
+        title: clean(r.customTitle || r.summary || r.firstPrompt) || 'Claude session',
+        branch: clean(r.gitBranch),
+        ...shown(work.get(r.sessionId) ?? { subagents: [], tasks: [] }),
+      })),
       more: rows.length > limit,
     };
   },
@@ -92,7 +100,7 @@ const claude: Reader = {
     const subagents = (await listSubagents(s.id, options)).filter((id) => /^[a-zA-Z0-9_-]+$/.test(id));
     if (child && !subagents.includes(child)) throw new UserError('Unknown subagent.');
     const messages = child ? await getSubagentMessages(s.id, child, options) : await getSessionMessages(s.id, options);
-    const named = new Map((await claudeSubagents(new Set([s.id]), 0)).get(s.id)?.map((a) => [a.id, clean(a.title)]));
+    const named = new Map((await claudeWork(new Map([[s.id, false]]))).get(s.id)?.tasks.map((t) => [t.by?.id, clean(t.title)]));
     return { ...transcript(messages), subagents: subagents.map((id) => ({ id, title: named.get(id) ?? `Subagent ${id}` })) };
   },
 };
@@ -116,10 +124,11 @@ const codex: Reader = {
         sessions: result.data
           .filter((r: Item) => !r.ephemeral)
           .map((r: Item) => {
+            const helper = r.source?.subAgent?.other === 'guardian';
             const session: SavedSession = {
               id: r.id,
               provider: 'codex',
-              title: clean(r.name || r.agentNickname || r.preview) || 'Codex thread',
+              title: clean(r.name || threadTask(r.source?.subAgent?.thread_spawn?.agent_path) || r.agentNickname || r.preview) || 'Codex thread',
               origin:
                 clean(r.originator) ||
                 ({ cli: 'Codex CLI', vscode: 'VS Code', appServer: 'App Server' } as Record<string, string>)[r.source] ||
@@ -130,7 +139,8 @@ const codex: Reader = {
               updated: r.updatedAt * 1000,
               active: r.status?.type === 'active',
               // Codex reviews its own approvals in threads nobody started.
-              ...(r.source?.subAgent?.other === 'guardian' && { helper: true }),
+              ...(helper && { helper }),
+              ...(!helper && r.parentThreadId && { parent: r.parentThreadId, ...(r.agentNickname && { nickname: clean(r.agentNickname) }) }),
             };
             if (typeof r.path === 'string') logs.set(session, r.path);
             return session;
@@ -154,6 +164,20 @@ const codex: Reader = {
   },
 };
 
+/** Codex lists the threads that a thread started beside it. They are part of its work, also those that they started in turn. */
+function family(rows: SavedSession[]) {
+  const byId = new Map(rows.map((s) => [s.id, s]));
+  const children = new Map<SavedSession, SavedSession[]>();
+  for (const s of rows) {
+    const seen = new Set([s]);
+    let top = s;
+    for (let up = byId.get(s.parent ?? ''); up && !seen.has(up); up = byId.get(up.parent ?? '')) seen.add((top = up));
+    if (top !== s) children.set(top, [...(children.get(top) ?? []), s]);
+  }
+  const started = new Set([...children.values()].flat());
+  return { sessions: rows.filter((s) => !started.has(s)), children };
+}
+
 // Recheck membership on every read and fork. No caller-supplied path reaches a provider.
 export function sessionLibrary(engine: Engine, readers: Record<Provider, Reader> = { claude, codex }) {
   return async function lookup(provider: Provider, project: string, id?: string, history = false, child?: string, offset?: number) {
@@ -174,17 +198,20 @@ export function sessionLibrary(engine: Engine, readers: Record<Provider, Reader>
     const list = await reader.list(paths).catch(() => {
       throw new UserError('Could not list local sessions. Check the provider installation and retry.');
     });
-    const sessions = list.sessions.filter(
+    const eligible = list.sessions.filter(
       (s) =>
         s.provider === provider &&
         /^[a-zA-Z0-9_-]{1,128}$/.test(s.id) &&
         paths.includes(canonical(s.cwd)) &&
         !engine.ownsSession(provider, s.id),
     );
+    const { sessions, children } = family(eligible);
     if (provider === 'codex' && offset === undefined) {
-      const recent = sessions.filter((s) => id ? s.id === id : Date.now() - s.updated < 3600000 || s.active);
+      const recent = eligible.filter((s) => id ? s.id === id : Date.now() - s.updated < HOUR || s.active);
       for (let i = 0; i < recent.length; i += 8)
         await Promise.all(recent.slice(i, i + 8).map((s) => codexActivity(s, logs.get(s))));
+      if (id === undefined)
+        for (const s of sessions) if (!s.helper) Object.assign(s, shown(await codexWork(s, children.get(s) ?? [], logs.get(s))));
     }
     if (offset !== undefined) {
       const batch = [...sessions.filter((s) => !s.helper), ...sessions.filter((s) => s.helper)].slice(offset, offset + 5);
@@ -216,9 +243,13 @@ export function sessionLibrary(engine: Engine, readers: Record<Provider, Reader>
     const session = sessions.find((s) => s.id === id);
     if (id !== undefined && !session) throw new UserError('This session is no longer available in this repository.');
     if (session && !history && session.active) throw new UserError('Wait for the provider to finish its turn.');
+    // A Codex subagent is a thread of its own. It is read only if this session started it.
+    const started = history && session && provider === 'codex' ? (await codexWork(session, children.get(session) ?? [], logs.get(session))).subagents : [];
+    const part = started.find((s) => s.id === child && /^[a-zA-Z0-9_-]{1,128}$/.test(s.id));
+    if (provider === 'codex' && child && !part) throw new UserError('Unknown subagent.');
     const result =
       history && session
-        ? await reader.history(session, child).catch(() => {
+        ? await reader.history(part ? { ...session, id: part.id } : session, part ? undefined : child).then((r) => (started.length ? { ...r, subagents: started.map(({ id, title }) => ({ id, title: clean(title) })) } : r)).catch(() => {
             throw new UserError('The provider could not read this transcript. Refresh the list and try again.');
           })
         : { sessions, more: list.more };

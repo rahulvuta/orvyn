@@ -6,6 +6,7 @@ import { ago, Mark, Emblem } from './ui.tsx';
 import type { Label } from './App.tsx';
 import { Composer, NAMES, Reply } from './panels.tsx';
 import { get, post } from './api.ts';
+import { doneOf, TaskRows } from './session-tasks.tsx';
 
 function readPreference(key: string) {
   try {
@@ -248,18 +249,23 @@ export function SavedChat({ s, l, only, onContinue }: { s: SavedSession; l: Libr
     setModels(info.models);
     return model === 'auto' ? model : info.models.find((m) => m.id === model)?.id ?? info.models[0].id;
   }
+  function show(id: string) {
+    view(id);
+    set(undefined);
+  }
   return (
     <>
+      {!only && s.tasks && (
+        <details className="chat-tasks" open>
+          <summary>
+            Tasks <small>{doneOf(s.tasks)}</small>
+          </summary>
+          <TaskRows tasks={s.tasks} shown={child} open={show} />
+        </details>
+      )}
       <div className="scroll log" ref={log} tabIndex={0} aria-label="Conversation">
         {!only && !!children.length && (
-          <select
-            aria-label="Claude conversation"
-            value={child}
-            onChange={(e) => {
-              view(e.target.value);
-              set(undefined);
-            }}
-          >
+          <select aria-label="Which conversation" value={child} onChange={(e) => show(e.target.value)}>
             <option value="">Main conversation</option>
             {children.map(({ id, title }) => (
               <option key={id} value={id}>

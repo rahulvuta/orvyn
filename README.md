@@ -93,6 +93,8 @@ Models propose and Orvyn's code decides: what may run, who may do what, what wai
 
 Tell a manager what you want. It reads the code, talks it through with you and proposes a plan: tasks, who does them, what waits for what, and how you can tell each one is done. It never edits files. You can change the plan, send it back or write one yourself. Plans live at the top of **Tasks**, which shows all work on one board: the tasks of your plans, single agents, and what you did in Claude Code and Codex outside Orvyn. Pick a card for its steps, commits, files and what else in the code depends on them.
 
+A session you run outside Orvyn often holds several tasks. Orvyn lists each of them, on the session's card, above its conversation and on the board: what it is, whether the main agent or a subagent has it, and whether it is waiting, being worked on, done or was left unfinished. It takes them from the task list the session keeps and from the subagents it started, as Claude Code and Codex save them, and asks no model. A session that saved neither is shown as one card. Steps that an agent dropped from its list are not shown.
+
 Nothing starts until you approve. Then Orvyn's own code, not a model, starts the agents in order:
 
 - Tasks that don't depend on each other run at the same time. The plan shows what runs together. It names the pairs that touch connected code and says how, such as `src/checkout.ts uses cartTotal in src/cart.ts`, and one click puts them in order. The manager is told the same when it proposes the plan. Nothing is changed or held back for it.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { busyClaude, claudeSubagents, codexActivity, watchSessions } from '../src/server/session-watch.ts';
+import { busyClaude, claudeFiles, codexActivity, watchSessions } from '../src/server/session-watch.ts';
 import type { SavedSession } from '../src/shared/sessions.ts';
 
 test('Claude status follows a live process and ignores malformed registry entries', async () => {
@@ -39,13 +39,13 @@ test('Claude subagents carry their name and whether they are still at work', asy
   add('copy', [uses('Bash', 'x')], null);
   add('killed', [uses('Bash', 'x')], { description: 'Never ended' }, 40 * 60);
   add('old', [uses('Bash', 'x')], { description: 'Yesterday' }, 86_400);
-  const found = await claudeSubagents(new Set(['one', 'none']), Date.now() - 3_600_000, root);
+  const found = await claudeFiles(new Set(['one', 'none']), root);
   assert.deepEqual([...found.keys()], ['one']);
-  assert.deepEqual(found.get('one')!.map((a) => [a.id, a.title, a.active]), [
-    ['killed', 'Never ended', false], ['busy', 'Still at it', true], ['waiting', 'Got a result', true],
-    ['answered', 'Said so', false], ['handed', 'Explore', false], ['again', 'Given more', true],
+  assert.deepEqual(found.get('one')!.agents.map((a) => [a.id, a.title, a.active, a.done]), [
+    ['old', 'Yesterday', false, false], ['killed', 'Never ended', false, false], ['busy', 'Still at it', true, false], ['waiting', 'Got a result', true, false],
+    ['answered', 'Said so', false, true], ['handed', 'Explore', false, true], ['again', 'Given more', true, true], ['copy', '', false, false],
   ]);
-  assert.equal((await claudeSubagents(new Set(['two']), 0, root)).size, 0);
+  assert.equal((await claudeFiles(new Set(['two']), root)).size, 0);
 });
 
 test('Codex uses the latest saved turn marker only for a matching rollout', async () => {
