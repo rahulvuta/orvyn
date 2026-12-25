@@ -1,0 +1,46 @@
+{
+  "pair": "quantity",
+  "clash": false,
+  "arm": "apart",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:50:42.398Z",
+  "outcomes": {
+    "git": {
+      "is": "works",
+      "why": ""
+    },
+    "tests": {
+      "is": "works",
+      "why": ""
+    },
+    "back": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "alone": {
+    "a": true,
+    "b": true
+  },
+  "back": {
+    "sent": 0,
+    "usage": {
+      "input": 271367,
+      "cached": 240663,
+      "output": 2919
+    },
+    "seconds": 11,
+    "declined": []
+  },
+  "usage": {
+    "input": 271367,
+    "cached": 240663,
+    "output": 2919
+  },
+  "seconds": 11,
+  "declined": []
+}

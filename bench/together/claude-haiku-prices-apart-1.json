@@ -1,0 +1,46 @@
+{
+  "pair": "prices",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:46:29.679Z",
+  "outcomes": {
+    "git": {
+      "is": "broken",
+      "why": "its own tests and the hidden ones fail"
+    },
+    "tests": {
+      "is": "stopped",
+      "why": "npm test fails after merging Claude 1"
+    },
+    "back": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "alone": {
+    "a": true,
+    "b": true
+  },
+  "back": {
+    "sent": 1,
+    "usage": {
+      "input": 430780,
+      "cached": 394849,
+      "output": 4945
+    },
+    "seconds": 22,
+    "declined": []
+  },
+  "usage": {
+    "input": 312180,
+    "cached": 278995,
+    "output": 4079
+  },
+  "seconds": 13,
+  "declined": []
+}

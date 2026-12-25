@@ -1,0 +1,31 @@
+{
+  "pair": "unknown",
+  "clash": true,
+  "arm": "orvyn",
+  "repeat": 3,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:40:53.593Z",
+  "outcomes": {
+    "orvyn": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "orvyn": {
+    "warned": null,
+    "blocked": 1,
+    "messages": 2
+  },
+  "usage": {
+    "input": 854366,
+    "cached": 813313,
+    "output": 7369
+  },
+  "seconds": 46,
+  "declined": [
+    "cat >> test/cart.test.ts <<'EOF'\n\ntest('leaves out lines for products no longer in the catalog', () => {\n  assert.equal(cartTotal([{ productId: 'mug', quantity: 2 }, { productId: 'gone', quantity: 3 }]), 25);\n});\nEOF\ncat >> test/checkout.test.ts <<'EOF'\n\ntest('invoice leaves out products no longer i"
+  ]
+}

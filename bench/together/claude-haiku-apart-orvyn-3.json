@@ -1,0 +1,29 @@
+{
+  "pair": "apart",
+  "clash": false,
+  "arm": "orvyn",
+  "repeat": 3,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:54:21.299Z",
+  "outcomes": {
+    "orvyn": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "orvyn": {
+    "warned": null,
+    "blocked": 0,
+    "messages": 0
+  },
+  "usage": {
+    "input": 413077,
+    "cached": 381224,
+    "output": 1897
+  },
+  "seconds": 16,
+  "declined": []
+}

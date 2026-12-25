@@ -1,0 +1,31 @@
+{
+  "pair": "prices",
+  "clash": true,
+  "arm": "orvyn",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:44:05.490Z",
+  "outcomes": {
+    "orvyn": {
+      "is": "stopped",
+      "why": "#3 is blocked: This change fails by itself"
+    }
+  },
+  "orvyn": {
+    "warned": null,
+    "blocked": 2,
+    "messages": 5
+  },
+  "usage": {
+    "input": 1954810,
+    "cached": 1898960,
+    "output": 15822
+  },
+  "seconds": 123,
+  "declined": [
+    "cat > src/budget.ts <<'EOF'\nimport { products } from './catalog.ts';\n\n/** The names of the products that cost at most `dollars`, in catalog order. */\nexport function affordable(dollars: number): string[] {\n  return products.filter((p) => p.price <= dollars).map((p) => p.name);\n}\nEOF\nnpm test 2>&1 | "
+  ]
+}

@@ -1,0 +1,28 @@
+diff --git a/src/points.ts b/src/points.ts
+new file mode 100644
+index 0000000..6ad9411
+--- /dev/null
++++ b/src/points.ts
+@@ -0,0 +1,6 @@
++import type { Receipt } from './checkout.ts';
++
++/** One loyalty point for each whole dollar charged on the receipt. */
++export function points(receipt: Receipt): number {
++  return Math.floor(receipt.charged.amount);
++}
+diff --git a/test/points.test.ts b/test/points.test.ts
+new file mode 100644
+index 0000000..53a566a
+--- /dev/null
++++ b/test/points.test.ts
+@@ -0,0 +1,10 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { points } from '../src/points.ts';
++
++test('awards one point per whole dollar charged', () => {
++  assert.equal(points({ charged: { amount: 40, currency: 'USD' }, items: 2 }), 40);
++  assert.equal(points({ charged: { amount: 12.5, currency: 'USD' }, items: 1 }), 12);
++  assert.equal(points({ charged: { amount: 0.99, currency: 'USD' }, items: 1 }), 0);
++  assert.equal(points({ charged: { amount: 0, currency: 'USD' }, items: 0 }), 0);
++});

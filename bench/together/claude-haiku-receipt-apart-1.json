@@ -1,0 +1,53 @@
+{
+  "pair": "receipt",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:44:06.086Z",
+  "outcomes": {
+    "git": {
+      "is": "broken",
+      "why": "its own tests and the hidden ones fail"
+    },
+    "tests": {
+      "is": "stopped",
+      "why": "npm test fails after merging Claude 2"
+    },
+    "back": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "alone": {
+    "a": true,
+    "b": true
+  },
+  "back": {
+    "sent": 1,
+    "usage": {
+      "input": 506683,
+      "cached": 469906,
+      "output": 5974
+    },
+    "seconds": 49,
+    "declined": [
+      "for f in src/*.ts; do echo \"== $f\"; cat \"$f\"; done; ls test* tests* __tests__ 2>/dev/null",
+      "ls test; for f in test/*; do echo \"== $f\"; cat \"$f\"; done",
+      "npm test 2>&1 | tail -15; echo \"exit=${PIPESTATUS[0]}\""
+    ]
+  },
+  "usage": {
+    "input": 346449,
+    "cached": 313716,
+    "output": 3878
+  },
+  "seconds": 16,
+  "declined": [
+    "for f in src/*.ts; do echo \"== $f\"; cat \"$f\"; done; ls test* tests* __tests__ 2>/dev/null",
+    "ls test; for f in test/*; do echo \"== $f\"; cat \"$f\"; done"
+  ]
+}

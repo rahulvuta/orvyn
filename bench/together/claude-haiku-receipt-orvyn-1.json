@@ -1,0 +1,29 @@
+{
+  "pair": "receipt",
+  "clash": true,
+  "arm": "orvyn",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:42:17.470Z",
+  "outcomes": {
+    "orvyn": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "orvyn": {
+    "warned": null,
+    "blocked": 2,
+    "messages": 1
+  },
+  "usage": {
+    "input": 1337815,
+    "cached": 1289473,
+    "output": 9839
+  },
+  "seconds": 84,
+  "declined": []
+}

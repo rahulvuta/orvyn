@@ -1,0 +1,64 @@
+diff --git a/src/average.ts b/src/average.ts
+new file mode 100644
+index 0000000..a89f1df
+--- /dev/null
++++ b/src/average.ts
+@@ -0,0 +1,8 @@
++import { cartTotal, type Line } from './cart.ts';
++
++/** The average price per item in the cart, counting quantities. 0 for an empty cart. */
++export function averagePrice(lines: Line[]): number {
++  const items = lines.reduce((count, line) => count + line.quantity, 0);
++  if (items === 0) return 0;
++  return cartTotal(lines) / items;
++}
+diff --git a/src/cart.ts b/src/cart.ts
+index 5cfa535..b17b248 100644
+--- a/src/cart.ts
++++ b/src/cart.ts
+@@ -3,6 +3,12 @@ import { findProduct } from './catalog.ts';
+ export type Line = { productId: string; quantity: number };
+ 
+ /** The price of everything in the cart. */
++/** Throws if any quantity is not a whole number of at least 1. */
+ export function cartTotal(lines: Line[]): number {
+-  return lines.reduce((sum, line) => sum + findProduct(line.productId).price * line.quantity, 0);
++  return lines.reduce((sum, line) => {
++    if (!Number.isInteger(line.quantity) || line.quantity < 1) {
++      throw new RangeError(`Invalid quantity for ${line.productId}: ${line.quantity}`);
++    }
++    return sum + findProduct(line.productId).price * line.quantity;
++  }, 0);
+ }
+diff --git a/test/average.test.ts b/test/average.test.ts
+new file mode 100644
+index 0000000..e6e024b
+--- /dev/null
++++ b/test/average.test.ts
+@@ -0,0 +1,12 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { averagePrice } from '../src/average.ts';
++
++test('averages the price per item, counting quantities', () => {
++  // 2 mugs (25) + 1 tee (20) = 45 over 3 items
++  assert.equal(averagePrice([{ productId: 'mug', quantity: 2 }, { productId: 'tee', quantity: 1 }]), 15);
++});
++
++test('returns 0 for an empty cart', () => {
++  assert.equal(averagePrice([]), 0);
++});
+diff --git a/test/cart.test.ts b/test/cart.test.ts
+index 1493d02..a075ad9 100644
+--- a/test/cart.test.ts
++++ b/test/cart.test.ts
+@@ -6,3 +6,9 @@ test('adds up the cart', () => {
+   assert.equal(cartTotal([{ productId: 'mug', quantity: 2 }, { productId: 'tee', quantity: 1 }]), 45);
+   assert.equal(cartTotal([]), 0);
+ });
++
++test('throws on quantities that are not whole numbers of at least 1', () => {
++  for (const quantity of [0, -1, 1.5, NaN, Infinity]) {
++    assert.throws(() => cartTotal([{ productId: 'mug', quantity }]), RangeError);
++  }
++});

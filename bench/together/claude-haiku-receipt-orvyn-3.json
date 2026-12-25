@@ -1,0 +1,31 @@
+{
+  "pair": "receipt",
+  "clash": true,
+  "arm": "orvyn",
+  "repeat": 3,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:47:36.251Z",
+  "outcomes": {
+    "orvyn": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "orvyn": {
+    "warned": null,
+    "blocked": 1,
+    "messages": 3
+  },
+  "usage": {
+    "input": 1155361,
+    "cached": 1111066,
+    "output": 8693
+  },
+  "seconds": 46,
+  "declined": [
+    "git status --short && grep -rn \"<<<<<<<\\|>>>>>>>\" src test; cat src/points.ts src/checkout.ts test/points.test.ts; npm test 2>&1 | tail -12"
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "pair": "prices",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 2,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:47:00.212Z",
+  "outcomes": {
+    "git": {
+      "is": "broken",
+      "why": "its own tests and the hidden ones fail"
+    },
+    "tests": {
+      "is": "stopped",
+      "why": "npm test fails after merging Claude 1"
+    },
+    "back": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "alone": {
+    "a": true,
+    "b": true
+  },
+  "back": {
+    "sent": 1,
+    "usage": {
+      "input": 551354,
+      "cached": 513593,
+      "output": 6171
+    },
+    "seconds": 39,
+    "declined": [
+      "cat > src/catalog.ts <<'EOF'\n/** `price` is in whole cents, e.g. 1250 is $12.50. */\nexport type Product = { id: string; name: string; price: number };\n\nexport const products: Product[] = [\n  { id: 'mug', name: 'Mug', price: 1250 },\n  { id: 'tee', name: 'T-shirt', price: 2000 },\n  { id: 'lamp', name:",
+      "npm test 2>&1 | grep -E \"^ℹ (tests|pass|fail)\"; echo \"exit=${PIPESTATUS[0]}\""
+    ]
+  },
+  "usage": {
+    "input": 385888,
+    "cached": 351303,
+    "output": 5023
+  },
+  "seconds": 24,
+  "declined": [
+    "cat > src/catalog.ts <<'EOF'\n/** `price` is in whole cents, e.g. 1250 is $12.50. */\nexport type Product = { id: string; name: string; price: number };\n\nexport const products: Product[] = [\n  { id: 'mug', name: 'Mug', price: 1250 },\n  { id: 'tee', name: 'T-shirt', price: 2000 },\n  { id: 'lamp', name:"
+  ]
+}

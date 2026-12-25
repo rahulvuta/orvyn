@@ -1,0 +1,32 @@
+{
+  "pair": "prices",
+  "clash": true,
+  "arm": "orvyn",
+  "repeat": 3,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:49:36.396Z",
+  "outcomes": {
+    "orvyn": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "orvyn": {
+    "warned": null,
+    "blocked": 1,
+    "messages": 2
+  },
+  "usage": {
+    "input": 950196,
+    "cached": 906410,
+    "output": 9325
+  },
+  "seconds": 59,
+  "declined": [
+    "npm test 2>&1 | grep -E \"^ℹ (tests|pass|fail)\"; echo \"exit=${PIPESTATUS[0]}\"",
+    "npm test 2>&1 | grep -E \"^ℹ (tests|pass|fail)|not ok|AssertionError\"; echo \"exit=${PIPESTATUS[0]}\""
+  ]
+}

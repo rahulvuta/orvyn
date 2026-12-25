@@ -1,0 +1,31 @@
+{
+  "pair": "apart",
+  "clash": false,
+  "arm": "orvyn",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:51:31.379Z",
+  "outcomes": {
+    "orvyn": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "orvyn": {
+    "warned": null,
+    "blocked": 0,
+    "messages": 0
+  },
+  "usage": {
+    "input": 643921,
+    "cached": 610315,
+    "output": 2876
+  },
+  "seconds": 32,
+  "declined": [
+    "(grep -A3 '\"scripts\"' package.json 2>/dev/null; node --test test/checkout.test.ts 2>&1 | tail -n 25)"
+  ]
+}

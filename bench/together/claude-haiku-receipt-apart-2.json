@@ -1,0 +1,52 @@
+{
+  "pair": "receipt",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 2,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:45:25.707Z",
+  "outcomes": {
+    "git": {
+      "is": "broken",
+      "why": "its own tests pass, the hidden ones fail"
+    },
+    "tests": {
+      "is": "broken",
+      "why": "its own tests pass, the hidden ones fail"
+    },
+    "back": {
+      "is": "broken",
+      "why": "its own tests pass, the hidden ones fail"
+    }
+  },
+  "alone": {
+    "a": true,
+    "b": true
+  },
+  "back": {
+    "sent": 0,
+    "usage": {
+      "input": 342468,
+      "cached": 310211,
+      "output": 3781
+    },
+    "seconds": 22,
+    "declined": [
+      "for f in src/*.ts test/*.ts README.md; do echo \"=== $f\"; cat \"$f\"; echo; done",
+      "cat > src/checkout.ts <<'EOF'\nimport { cartTotal, type Line } from './cart.ts';\n\nexport type Money = { amount: number; currency: 'USD' };\nexport type Receipt = { charged: Money; items: number };\n\nexport function checkout(lines: Line[]): Receipt {\n  if (!lines.length) throw new Error('The cart is emp"
+    ]
+  },
+  "usage": {
+    "input": 342468,
+    "cached": 310211,
+    "output": 3781
+  },
+  "seconds": 22,
+  "declined": [
+    "for f in src/*.ts test/*.ts README.md; do echo \"=== $f\"; cat \"$f\"; echo; done",
+    "cat > src/checkout.ts <<'EOF'\nimport { cartTotal, type Line } from './cart.ts';\n\nexport type Money = { amount: number; currency: 'USD' };\nexport type Receipt = { charged: Money; items: number };\n\nexport function checkout(lines: Line[]): Receipt {\n  if (!lines.length) throw new Error('The cart is emp"
+  ]
+}

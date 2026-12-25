@@ -1,0 +1,50 @@
+{
+  "pair": "rename",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:36:05.583Z",
+  "outcomes": {
+    "git": {
+      "is": "broken",
+      "why": "its own tests pass, the hidden ones fail"
+    },
+    "tests": {
+      "is": "broken",
+      "why": "its own tests pass, the hidden ones fail"
+    },
+    "back": {
+      "is": "broken",
+      "why": "its own tests pass, the hidden ones fail"
+    }
+  },
+  "alone": {
+    "a": true,
+    "b": true
+  },
+  "back": {
+    "sent": 0,
+    "usage": {
+      "input": 421329,
+      "cached": 386541,
+      "output": 4619
+    },
+    "seconds": 24,
+    "declined": [
+      "sed -i 's/\\bproductId\\b/sku/g' src/cart.ts src/invoice.ts test/cart.test.ts test/checkout.test.ts && grep -rn \"productId\" --exclude-dir=node_modules --exclude-dir=.git . ; echo \"grep exit: $?\"; npm test 2>&1 | tail -15"
+    ]
+  },
+  "usage": {
+    "input": 421329,
+    "cached": 386541,
+    "output": 4619
+  },
+  "seconds": 24,
+  "declined": [
+    "sed -i 's/\\bproductId\\b/sku/g' src/cart.ts src/invoice.ts test/cart.test.ts test/checkout.test.ts && grep -rn \"productId\" --exclude-dir=node_modules --exclude-dir=.git . ; echo \"grep exit: $?\"; npm test 2>&1 | tail -15"
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "pair": "unknown",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 3,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:42:15.049Z",
+  "outcomes": {
+    "git": {
+      "is": "broken",
+      "why": "its own tests and the hidden ones fail"
+    },
+    "tests": {
+      "is": "stopped",
+      "why": "npm test fails after merging Claude 1"
+    },
+    "back": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "alone": {
+    "a": true,
+    "b": true
+  },
+  "back": {
+    "sent": 1,
+    "usage": {
+      "input": 513253,
+      "cached": 475536,
+      "output": 5496
+    },
+    "seconds": 59,
+    "declined": [
+      "registry.npmjs.org",
+      "npm test 2>&1 | tail -12; echo \"exit=${PIPESTATUS[0]}\""
+    ]
+  },
+  "usage": {
+    "input": 348729,
+    "cached": 314749,
+    "output": 4291
+  },
+  "seconds": 36,
+  "declined": [
+    "registry.npmjs.org"
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "pair": "receipt",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 3,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:48:49.535Z",
+  "outcomes": {
+    "git": {
+      "is": "broken",
+      "why": "its own tests and the hidden ones fail"
+    },
+    "tests": {
+      "is": "stopped",
+      "why": "npm test fails after merging Claude 2"
+    },
+    "back": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "alone": {
+    "a": true,
+    "b": true
+  },
+  "back": {
+    "sent": 1,
+    "usage": {
+      "input": 427761,
+      "cached": 392278,
+      "output": 4437
+    },
+    "seconds": 30,
+    "declined": [
+      "npm test 2>&1 | tail -12; echo \"exit=${PIPESTATUS[0]}\""
+    ]
+  },
+  "usage": {
+    "input": 273328,
+    "cached": 241662,
+    "output": 2872
+  },
+  "seconds": 13,
+  "declined": []
+}

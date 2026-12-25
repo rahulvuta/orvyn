@@ -1,0 +1,56 @@
+diff --git a/src/catalog.ts b/src/catalog.ts
+index 4d28124..b0a4e59 100644
+--- a/src/catalog.ts
++++ b/src/catalog.ts
+@@ -6,6 +6,11 @@ export const products: Product[] = [
+   { id: 'lamp', name: 'Desk lamp', price: 48.99 },
+ ];
+ 
++export function search(text: string): Product[] {
++  const needle = text.toLowerCase();
++  return products.filter((p) => p.name.toLowerCase().includes(needle));
++}
++
+ export function findProduct(id: string): Product {
+   const product = products.find((p) => p.id === id);
+   if (!product) throw new Error(`Unknown product: ${id}`);
+diff --git a/src/invoice.ts b/src/invoice.ts
+index 903fd70..5db6451 100644
+--- a/src/invoice.ts
++++ b/src/invoice.ts
+@@ -3,5 +3,5 @@ import { findProduct } from './catalog.ts';
+ 
+ export function invoice(lines: Line[]): string {
+   const rows = lines.map((l) => `${l.quantity} x ${findProduct(l.productId).name}`);
+-  return [...rows, `Total: $${cartTotal(lines).toFixed(2)}`].join('\n');
++  return [...rows, `Total: $${cartTotal(lines).toFixed(2)}`, 'Thank you!'].join('\n');
+ }
+diff --git a/test/catalog.test.ts b/test/catalog.test.ts
+new file mode 100644
+index 0000000..69da449
+--- /dev/null
++++ b/test/catalog.test.ts
+@@ -0,0 +1,12 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { search } from '../src/catalog.ts';
++
++test('finds products whose name contains the text, ignoring case', () => {
++  assert.deepEqual(search('MUG').map((p) => p.id), ['mug']);
++  assert.deepEqual(search('shirt').map((p) => p.id), ['tee']);
++  assert.deepEqual(search('desk').map((p) => p.id), ['lamp']);
++  assert.deepEqual(search('e').map((p) => p.id), ['lamp']);
++  assert.deepEqual(search('T-').map((p) => p.id), ['tee']);
++  assert.deepEqual(search('nothing'), []);
++});
+diff --git a/test/checkout.test.ts b/test/checkout.test.ts
+index ec647ce..b113249 100644
+--- a/test/checkout.test.ts
++++ b/test/checkout.test.ts
+@@ -9,5 +9,5 @@ test('charges the cart total', () => {
+ });
+ 
+ test('prints dollars on the invoice', () => {
+-  assert.equal(invoice([{ productId: 'mug', quantity: 1 }]), '1 x Mug\nTotal: $12.50');
++  assert.equal(invoice([{ productId: 'mug', quantity: 1 }]), '1 x Mug\nTotal: $12.50\nThank you!');
+ });

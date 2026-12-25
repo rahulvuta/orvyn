@@ -1,0 +1,52 @@
+{
+  "pair": "rename",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 3,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:40:21.941Z",
+  "outcomes": {
+    "git": {
+      "is": "broken",
+      "why": "its own tests pass, the hidden ones fail"
+    },
+    "tests": {
+      "is": "broken",
+      "why": "its own tests pass, the hidden ones fail"
+    },
+    "back": {
+      "is": "broken",
+      "why": "its own tests pass, the hidden ones fail"
+    }
+  },
+  "alone": {
+    "a": true,
+    "b": true
+  },
+  "back": {
+    "sent": 0,
+    "usage": {
+      "input": 387391,
+      "cached": 355253,
+      "output": 4926
+    },
+    "seconds": 15,
+    "declined": [
+      "for f in src/*.ts test/*.ts README.md package.json; do echo \"=== $f\"; cat \"$f\"; done; echo; grep -rni \"product\" --exclude-dir=.git . | grep -v node_modules",
+      "grep -n \"mug\\|tee\" src/catalog.ts; npm test 2>&1 | tail -25"
+    ]
+  },
+  "usage": {
+    "input": 387391,
+    "cached": 355253,
+    "output": 4926
+  },
+  "seconds": 15,
+  "declined": [
+    "for f in src/*.ts test/*.ts README.md package.json; do echo \"=== $f\"; cat \"$f\"; done; echo; grep -rni \"product\" --exclude-dir=.git . | grep -v node_modules",
+    "grep -n \"mug\\|tee\" src/catalog.ts; npm test 2>&1 | tail -25"
+  ]
+}

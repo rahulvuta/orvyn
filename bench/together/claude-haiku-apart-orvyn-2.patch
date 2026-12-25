@@ -1,0 +1,36 @@
+diff --git a/src/catalog.ts b/src/catalog.ts
+index 4d28124..0392454 100644
+--- a/src/catalog.ts
++++ b/src/catalog.ts
+@@ -11,3 +11,9 @@ export function findProduct(id: string): Product {
+   if (!product) throw new Error(`Unknown product: ${id}`);
+   return product;
+ }
++
++// The products whose name contains the text, ignoring case.
++export function search(text: string): Product[] {
++  const needle = text.toLowerCase();
++  return products.filter((p) => p.name.toLowerCase().includes(needle));
++}
+diff --git a/src/invoice.ts b/src/invoice.ts
+index 903fd70..5db6451 100644
+--- a/src/invoice.ts
++++ b/src/invoice.ts
+@@ -3,5 +3,5 @@ import { findProduct } from './catalog.ts';
+ 
+ export function invoice(lines: Line[]): string {
+   const rows = lines.map((l) => `${l.quantity} x ${findProduct(l.productId).name}`);
+-  return [...rows, `Total: $${cartTotal(lines).toFixed(2)}`].join('\n');
++  return [...rows, `Total: $${cartTotal(lines).toFixed(2)}`, 'Thank you!'].join('\n');
+ }
+diff --git a/test/checkout.test.ts b/test/checkout.test.ts
+index ec647ce..b113249 100644
+--- a/test/checkout.test.ts
++++ b/test/checkout.test.ts
+@@ -9,5 +9,5 @@ test('charges the cart total', () => {
+ });
+ 
+ test('prints dollars on the invoice', () => {
+-  assert.equal(invoice([{ productId: 'mug', quantity: 1 }]), '1 x Mug\nTotal: $12.50');
++  assert.equal(invoice([{ productId: 'mug', quantity: 1 }]), '1 x Mug\nTotal: $12.50\nThank you!');
+ });

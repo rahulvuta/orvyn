@@ -1,0 +1,31 @@
+{
+  "pair": "receipt",
+  "clash": true,
+  "arm": "orvyn",
+  "repeat": 2,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:46:13.682Z",
+  "outcomes": {
+    "orvyn": {
+      "is": "stopped",
+      "why": "#6 is blocked: Conflicts with landed code in test/points.test.ts"
+    }
+  },
+  "orvyn": {
+    "warned": null,
+    "blocked": 4,
+    "messages": 1
+  },
+  "usage": {
+    "input": 1548643,
+    "cached": 1498992,
+    "output": 10832
+  },
+  "seconds": 61,
+  "declined": [
+    "npm test 2>&1 | tail -10; (npx --no-install tsc --noEmit 2>&1 | tail -5) || true"
+  ]
+}

@@ -100,6 +100,27 @@ There are 8, in [pairs.ts](pairs.ts). In 6 of them the two tasks break each othe
 
 A break that never happens because the agents talked to each other counts as "works", the same as one that was caught and fixed. "Each right alone" says whether both agents did their own task right when apart. If not, the result says little about working together.
 
+## What the second round says
+
+Claude Haiku at low effort, three runs of each pair, on 24 December 2026, after the change. All numbers are in [RESULTS.md](RESULTS.md). Of the 18 runs with pairs that break each other:
+
+| | Works | Broken code landed | Stopped for a person |
+|---|---|---|---|
+| Git alone | 0 | 18 | 0 |
+| Git and tests | 0 | 4 | 14 |
+| Git and tests, sent back | 13 | 5 | 0 |
+| Orvyn | 15 | 0 | 3 |
+
+- **Orvyn landed no broken code.** The script did in 5 runs, each time because no test noticed: all 3 of `rename`, one of `receipt` and one of `prices`. In that one of `prices` an agent's own work was already wrong, so it says little about working together.
+- **The change made after the first round is what got `rename` right.** All 3 times the tests passed, and Orvyn sent the change back because code that had just landed uses the renamed field. It did so in 10 of the 18 runs.
+- **Orvyn stopped 3 times, and the script never did.** In `cents` and `prices` both agents had fixed the same thing. The landed code was right and complete, but Orvyn still asked for a person, because the second agent had a blocked change and nothing left to hand in. In `receipt` the agent resolved a conflict by keeping its own version, and Orvyn never recorded that, so the same conflict came back. We fixed that bug after this round, and gave the new check 2 minutes instead of 20 seconds, since on a very busy computer it ran out of time in our tests. The numbers are from before both.
+- **Orvyn cost more.** In these 18 runs its agents took 836,000 new tokens in and 171,000 out, against 674,000 and 111,000 for the script, and 1,141 seconds against 656.
+- **An early warning came in time once.** In one run of `async` a preview named the failing test before either agent had handed in. In one of `prices` it came after both had.
+- **Stating assumptions did not help.** Orvyn refused 10 of the 13 the agents tried, and we saw no sign that the other 3 changed a result.
+- **In the 2 pairs that go well together** all four ways got all 6 runs right, and Orvyn blocked nothing.
+
+Three runs of a pair are still few, and the difference between 15 and 13 is small. That no broken code landed is the clearer result.
+
 ## What the first round says
 
 Claude Haiku at low effort, one run of each pair, on 24 December 2026, before the change. Every run is in [together/first](together/first). Of the 6 pairs that break each other:

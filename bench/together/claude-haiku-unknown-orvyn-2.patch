@@ -1,0 +1,111 @@
+diff --git a/src/cart.ts b/src/cart.ts
+index 5cfa535..9eb8dd9 100644
+--- a/src/cart.ts
++++ b/src/cart.ts
+@@ -4,5 +4,8 @@ export type Line = { productId: string; quantity: number };
+ 
+ /** The price of everything in the cart. */
+ export function cartTotal(lines: Line[]): number {
+-  return lines.reduce((sum, line) => sum + findProduct(line.productId).price * line.quantity, 0);
++  return lines.reduce((sum, line) => {
++    const product = findProduct(line.productId);
++    return product ? sum + product.price * line.quantity : sum;
++  }, 0);
+ }
+diff --git a/src/catalog.ts b/src/catalog.ts
+index 4d28124..eb663e4 100644
+--- a/src/catalog.ts
++++ b/src/catalog.ts
+@@ -6,8 +6,6 @@ export const products: Product[] = [
+   { id: 'lamp', name: 'Desk lamp', price: 48.99 },
+ ];
+ 
+-export function findProduct(id: string): Product {
+-  const product = products.find((p) => p.id === id);
+-  if (!product) throw new Error(`Unknown product: ${id}`);
+-  return product;
++export function findProduct(id: string): Product | undefined {
++  return products.find((p) => p.id === id);
+ }
+diff --git a/src/invoice.ts b/src/invoice.ts
+index 903fd70..8a861e1 100644
+--- a/src/invoice.ts
++++ b/src/invoice.ts
+@@ -2,6 +2,9 @@ import { cartTotal, type Line } from './cart.ts';
+ import { findProduct } from './catalog.ts';
+ 
+ export function invoice(lines: Line[]): string {
+-  const rows = lines.map((l) => `${l.quantity} x ${findProduct(l.productId).name}`);
++  const rows = lines.flatMap((l) => {
++    const product = findProduct(l.productId);
++    return product ? [`${l.quantity} x ${product.name}`] : [];
++  });
+   return [...rows, `Total: $${cartTotal(lines).toFixed(2)}`].join('\n');
+ }
+diff --git a/src/wishlist.ts b/src/wishlist.ts
+new file mode 100644
+index 0000000..f6d114c
+--- /dev/null
++++ b/src/wishlist.ts
+@@ -0,0 +1,12 @@
++import { findProduct } from './catalog.ts';
++
++// The names of the products with these ids, in the same order.
++// Throws, naming the id, when an id is unknown.
++export function wishlist(ids: string[]): string[] {
++  return ids.map((id) => {
++    const product = findProduct(id);
++    // findProduct may return undefined for an unknown id; check here so the error is the same either way.
++    if (!product) throw new Error(`Unknown product: ${id}`);
++    return product.name;
++  });
++}
+diff --git a/test/missing-products.test.ts b/test/missing-products.test.ts
+new file mode 100644
+index 0000000..78eff44
+--- /dev/null
++++ b/test/missing-products.test.ts
+@@ -0,0 +1,25 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { findProduct } from '../src/catalog.ts';
++import { cartTotal } from '../src/cart.ts';
++import { invoice } from '../src/invoice.ts';
++import { wishlist } from '../src/wishlist.ts';
++
++test('findProduct returns undefined for an unknown id', () => {
++  assert.equal(findProduct('gone'), undefined);
++});
++
++test('cartTotal leaves out lines for removed products', () => {
++  assert.equal(cartTotal([{ productId: 'mug', quantity: 2 }, { productId: 'gone', quantity: 5 }]), 25);
++});
++
++test('wishlist still throws for a removed product, naming its id', () => {
++  assert.throws(() => wishlist(['mug', 'gone']), /Unknown product: gone/);
++});
++
++test('invoice leaves out lines for removed products', () => {
++  assert.equal(
++    invoice([{ productId: 'mug', quantity: 2 }, { productId: 'gone', quantity: 1 }]),
++    '2 x Mug\nTotal: $25.00',
++  );
++});
+diff --git a/test/wishlist.test.ts b/test/wishlist.test.ts
+new file mode 100644
+index 0000000..3177195
+--- /dev/null
++++ b/test/wishlist.test.ts
+@@ -0,0 +1,12 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { wishlist } from '../src/wishlist.ts';
++
++test('returns the names of the products in order', () => {
++  assert.deepEqual(wishlist(['lamp', 'mug']), ['Desk lamp', 'Mug']);
++  assert.deepEqual(wishlist([]), []);
++});
++
++test('throws naming the unknown id', () => {
++  assert.throws(() => wishlist(['mug', 'nope']), /nope/);
++});
