@@ -180,10 +180,10 @@ export class Queue {
     if (theirs && this.returnable(change.agentId)) this.send(change.id);
   }
 
-  /** Whether a change can still go back to this agent without the user. */
+  /** Whether a change can still go back to this agent without the user. It counts from the last one that landed or that Orvyn closed. Of the replaced ones, only a closed one says why. */
   private returnable(agentId: string) {
     const rounds = (this.db.prepare(`SELECT count(*) AS n FROM changes c JOIN validations v ON v.change = c.id WHERE c.agent = ? AND v.data ->> 'sentAt' IS NOT NULL
-      AND c.id > coalesce((SELECT max(id) FROM changes WHERE agent = ? AND state = 'landed'), 0)`).get(agentId, agentId) as { n: number }).n;
+      AND c.id > coalesce((SELECT max(id) FROM changes WHERE agent = ? AND (state = 'landed' OR (state = 'replaced' AND detail <> ''))), 0)`).get(agentId, agentId) as { n: number }).n;
     return rounds < AUTOMATIC_ROUNDS && this.engine.agent(agentId).status !== 'canceled';
   }
 
@@ -214,7 +214,7 @@ export class Queue {
       : `\`${v.together!.command}\` fails with exit code ${v.together!.code ?? 'none (it was stopped)'}. ${change.detail}.${v.early ? ` These are only the tests your change affects. The full check, \`${this.engine.project()?.checkCommand}\`, has not run on it yet.` : ''}\n\n${failed ? asData('What fails. Run the command for its whole output', failed) : asData('The end of its output', v.together!.output.slice(-6000))}`;
     this.engine.tell(change.agentId, `Your change #${id} "${change.summary}" is blocked and did not land.\n\nOrvyn has merged the landed code into your worktree, so you can see and test both together.\n\n${evidence}${v.cause ? `\n\n${v.cause}` : ''}\n\n${v.clash
       ? 'Read both sides. If they do not fit together, fix that in your worktree, also in code that is not yours, and add a test that shows it. Then call submit_change, also if nothing needs to change.'
-      : 'Fix the cause in your worktree. Do not weaken or delete tests to make them pass. Then say what you changed.'}`, v.target);
+      : 'Fix the cause in your worktree. Do not weaken or delete tests to make them pass. Then call submit_change, also if nothing of yours is left to hand in, and say what you changed.'}`, v.target);
     this.save(id, { ...v, sentAt: Date.now() });
   }
 

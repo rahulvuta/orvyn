@@ -171,7 +171,8 @@ export async function unresolved(worktree: string) {
 
 export const INTEGRATION = 'refs/heads/orvyn/integration';
 
-const contains = (repo: string, commit: string, ancestor: string) => git(repo, ['merge-base', '--is-ancestor', ancestor, commit]).then(() => true, () => false);
+/** Whether a commit has another one in its history. */
+export const contains = (repo: string, commit: string, ancestor: string) => git(repo, ['merge-base', '--is-ancestor', ancestor, commit]).then(() => true, () => false);
 
 /** The landed code: Orvyn's branch, or the user's own commit while that branch holds nothing extra. */
 export async function target(repo: string): Promise<Target & { ref: string | null }> {

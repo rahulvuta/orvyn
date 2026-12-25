@@ -317,6 +317,98 @@ test('a blocked change comes back through submit_change and is reviewed again', 
   await until('ready to land', () => t.engine.change(2).state === 'awaiting');
 });
 
+/** An agent whose work can land or be blocked, before and after that of another agent. */
+async function overtaken() {
+  const t = await setup({ check: '! grep -q bad a.ts' });
+  const id = await t.add('claude');
+  const lands = async (agent: string, body: string) => {
+    t.write(agent, body);
+    const { id: n } = await t.engine.submitChange(agent, body.trim());
+    await until(`#${n} to pass`, () => t.engine.change(n).state === 'awaiting');
+    await t.queue.land(n);
+  };
+  const blocked = async (body: string) => {
+    t.write(id, body);
+    const r = await t.call(id, 'submit_change', { summary: 'mine' });
+    assert.ok(r.ok, r.text);
+    const n = t.engine.lastChange(id)!.id;
+    await until(`#${n} to be blocked`, () => t.engine.change(n).state === 'blocked');
+    t.finish(id);
+    return n;
+  };
+  return { ...t, id, lands, blocked };
+}
+
+test('a blocked change is closed once its agent finds that the landed code already does it', async () => {
+  const t = await overtaken();
+  await t.lands(t.id, 'mine\n');
+  await t.lands(await t.add('codex'), 'theirs\n');
+  const n = await t.blocked('mine again\n'); // a Git conflict with what landed
+  assert.deepEqual((await t.queue.routes('GET', ['changes', String(n)], {}) as any).validation.conflicts, ['a.ts']);
+  await t.heard(t.id, 2);
+  assert.match(t.sent(t.id)[1], /Then call submit_change, also if nothing of yours is left/);
+  t.write(t.id, 'theirs\n');
+  const r = await t.call(t.id, 'submit_change', { summary: 'same as landed' });
+  assert.deepEqual([r.ok, r.text], [true, `Closed #${n}: your files are the same as the landed code, so nothing is left to land. End your turn.`]);
+  assert.equal(t.engine.change(n).state, 'replaced');
+  assert.equal(t.engine.change(n).detail, 'Closed by Orvyn: the landed code already has it');
+  assert.equal((await t.engine.state()).changes.some((c) => c.id === n), false, 'it is not waiting for anyone');
+  assert.equal(t.engine.lastChange(t.id)!.state, 'landed', 'so it counts as landed, also in the benchmark');
+  t.finish(t.id);
+  await settle();
+  assert.deepEqual([t.engine.agent(t.id).status, t.sent(t.id).length], ['completed', 2], 'no reminder, and the user is not asked');
+  assert.equal(git(t.repo, 'show', 'orvyn/integration:a.ts'), 'theirs\n');
+
+  // New work has all its automatic rounds again.
+  t.engine.message(t.id, 'Now add more');
+  for (const [round, body] of ['bad\n', 'still bad\n'].entries()) {
+    await t.heard(t.id, 3 + round);
+    await t.blocked(body);
+  }
+  await t.heard(t.id, 5);
+  assert.match(t.sent(t.id)[4], /blocked and did not land/);
+});
+
+test('an agent with nothing left sees newer landed code before its change is closed', async () => {
+  const t = await overtaken();
+  await t.lands(t.id, 'mine\n');
+  const other = await t.add('codex');
+  const n = await t.blocked('bad\n'); // fails by itself, so it goes back with the code that has landed so far
+  await t.heard(t.id, 2);
+  await t.lands(other, 'theirs\n');
+  t.write(t.id, 'mine\n');
+  const r = await t.call(t.id, 'submit_change', { summary: 'undone' });
+  assert.deepEqual([r.ok, r.text], [true, 'Nothing of yours is left to land, but newer code has landed. You get it when this turn ends. End your turn now.']);
+  assert.equal(t.engine.change(n).state, 'blocked');
+  t.finish(t.id);
+  await t.heard(t.id, 3);
+  assert.match(t.sent(t.id)[2], /The newest landed code is now in your worktree/);
+  assert.equal(readFileSync(join(t.engine.agent(t.id).worktree!, 'a.ts'), 'utf8'), 'theirs\n');
+  assert.match((await t.call(t.id, 'submit_change', { summary: 'fits' })).text, /^Closed #/);
+  assert.equal(t.engine.change(n).state, 'replaced');
+});
+
+for (const why of ['it never landed anything', 'you asked for something since']) test(`a blocked change with nothing left still comes to you if ${why}`, async () => {
+  const t = await overtaken(), asked = why.startsWith('you');
+  if (asked) {
+    await t.lands(t.id, 'mine\n');
+    t.engine.message(t.id, 'Now add a second line');
+    t.finish(t.id);
+    await t.heard(t.id, 2);
+  }
+  const n = await t.blocked('bad\n'), turns = asked ? 3 : 2;
+  await t.heard(t.id, turns);
+  t.write(t.id, asked ? 'mine\n' : 'one\ntwo\nthree\n');
+  const r = await t.call(t.id, 'submit_change', { summary: 'gave up' });
+  assert.equal(r.ok, false);
+  assert.match(r.text, /nothing to submit yet/);
+  assert.equal(t.engine.change(n).state, 'blocked');
+  t.finish(t.id);
+  await t.heard(t.id, turns + 1); // the reminder
+  t.finish(t.id);
+  await t.status(t.id, 'blocked');
+});
+
 test('diff lines carry their real numbers', () => {
   const dir = tempRepo({ 'a b.ts': Array.from({ length: 30 }, (_, i) => `l${i + 1}`).join('\n'), 'gone.ts': 'bye\n' });
   writeFileSync(join(dir, 'a b.ts'), ['l1', '++ b/fake', ...Array.from({ length: 27 }, (_, i) => `l${i + 3}`), 'end'].join('\n'));

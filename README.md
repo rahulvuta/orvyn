@@ -103,6 +103,7 @@ Git tells you when two agents edited the same line. It says nothing when one age
 4. If it passes, you decide whether it lands on `orvyn/integration`. Your own branch never moves.
 5. If it fails, Orvyn also tests each side by itself, shows you which combination broke, and gives the agent the evidence.
 6. If it passes, but the change and something that landed since it was started use each other across a removed or new signature, no test may cover that. The change then goes back to its agent with the landed code, to fix it or hand it in again as it is.
+7. If the agent of a blocked change looks again and ends up with exactly the landed code, Orvyn closes the change, and the activity log says so. It only does that for an agent that has landed work since you last wrote to it. Any other may just have given up, so its change stays blocked for you.
 
 Unless your check is known to pass in under 10 seconds, Orvyn first runs only the tests that the change affects, so a broken change is blocked sooner. That run can only say no: nothing lands before your full check command has passed on the combined code. It works when the check is `node --test`, `vitest run`, `jest` or `pytest`, directly or as a script in `package.json`, without `&&` or other shell operators. With any other command, or when it can't tell which test failed, only the full check runs.
 

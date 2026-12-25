@@ -152,6 +152,12 @@ export class Engine {
     return r && this.whole(r);
   }
 
+  /** Whether work of its has landed since you last wrote to it, or since it started. */
+  delivered(agentId: string) {
+    return !!this.db.prepare(`SELECT 1 FROM events WHERE agent = ?1 AND type = 'change' AND data ->> 'state' = 'landed'
+      AND id > coalesce((SELECT max(id) FROM events WHERE agent = ?1 AND type = 'user' AND data ->> 'from' IS NULL), 0)`).get(agentId);
+  }
+
   history(agentId: string) {
     this.row(agentId);
     return (this.db.prepare('SELECT * FROM events WHERE agent = ? ORDER BY id').all(agentId) as Row[]).map(toEvent);
