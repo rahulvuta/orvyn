@@ -73,6 +73,8 @@ These rules were written and committed before the runs in the results. A first r
 
 There are two rounds. After the first, one run of each pair, we changed Orvyn: a change that passes the tests now goes back to its agent if it and something that landed meanwhile use each other across a removed or new signature. Then all 8 pairs run again three times, in all four ways and with the same rules, whatever comes out. The first round stays below and in [together/first](together/first). Since `receipt` is what led to the change, a better result there shows that the change does what it is for, not that Orvyn would do as well on breaks nobody has looked at.
 
+We stopped the second round after 20 runs and started it over. When the guard declined a command that edits files, its answer was "Nobody is here to approve this", and some agents then gave up on their task. That ended `async` for Orvyn in the first round, and 3 of the 6 clashing pairs for all the other ways in the second, where Orvyn had got every run right. A lead like that says nothing about working together. The answer now says that only the command is declined and that files can be changed with the edit tools, in the same words for all ways. The stopped runs are in [together/stopped](together/stopped) and do not count. To save time, three pairs run at once, each with its own agents and folders.
+
 ## How it works
 
 Two agents each get one task in the [demo shop](../demo/shop), at the same moment. We compare four ways of bringing their work together:

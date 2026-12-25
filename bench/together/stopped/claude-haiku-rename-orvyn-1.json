@@ -1,0 +1,32 @@
+{
+  "pair": "rename",
+  "clash": true,
+  "arm": "orvyn",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:14:50.590Z",
+  "outcomes": {
+    "orvyn": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "orvyn": {
+    "warned": null,
+    "blocked": 1,
+    "messages": 1
+  },
+  "usage": {
+    "input": 1067691,
+    "cached": 1024001,
+    "output": 8075
+  },
+  "seconds": 44,
+  "declined": [
+    "sed -i 's/productId/sku/g' src/cart.ts src/invoice.ts test/checkout.test.ts test/cart.test.ts && grep -rn \"productId\" . --exclude-dir=node_modules --exclude-dir=.git; echo \"---\"; git diff --stat; cat package.json 2>/dev/null | head -30",
+    "cat src/gift.ts; ls test; grep -rn \"productId\\|giftNote\" . --exclude-dir=node_modules --exclude-dir=.git; npm test 2>&1 | tail -8"
+  ]
+}

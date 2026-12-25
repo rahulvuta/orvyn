@@ -1,0 +1,54 @@
+{
+  "pair": "prices",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:17:04.963Z",
+  "outcomes": {
+    "git": {
+      "is": "broken",
+      "why": "its own tests and the hidden ones fail"
+    },
+    "tests": {
+      "is": "stopped",
+      "why": "npm test fails after merging Claude 1"
+    },
+    "back": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "alone": {
+    "a": true,
+    "b": true
+  },
+  "back": {
+    "sent": 1,
+    "usage": {
+      "input": 713724,
+      "cached": 672133,
+      "output": 8974
+    },
+    "seconds": 35,
+    "declined": [
+      "cat CLAUDE.md AGENTS.md 2>/dev/null; ls -R src 2>/dev/null; cat package.json 2>/dev/null; for f in src/*.ts; do echo \"== $f\"; cat \"$f\"; done",
+      "for f in README.md package.json src/*.ts test/*.ts; do echo \"=== $f\"; cat \"$f\"; done",
+      "npm test > \"$TMPDIR/out.txt\" 2>&1; echo \"exit=$?\"; grep -E \"^(ℹ (tests|pass|fail))|✖\" \"$TMPDIR/out.txt\"",
+      "npm test 2>&1 | tail -12; echo \"exit=${PIPESTATUS[0]}\""
+    ]
+  },
+  "usage": {
+    "input": 458321,
+    "cached": 421963,
+    "output": 6899
+  },
+  "seconds": 18,
+  "declined": [
+    "cat CLAUDE.md AGENTS.md 2>/dev/null; ls -R src 2>/dev/null; cat package.json 2>/dev/null; for f in src/*.ts; do echo \"== $f\"; cat \"$f\"; done",
+    "for f in README.md package.json src/*.ts test/*.ts; do echo \"=== $f\"; cat \"$f\"; done"
+  ]
+}

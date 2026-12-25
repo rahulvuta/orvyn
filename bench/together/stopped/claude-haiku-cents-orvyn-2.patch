@@ -1,0 +1,90 @@
+diff --git a/src/cart.ts b/src/cart.ts
+index 5cfa535..4065a62 100644
+--- a/src/cart.ts
++++ b/src/cart.ts
+@@ -2,7 +2,10 @@ import { findProduct } from './catalog.ts';
+ 
+ export type Line = { productId: string; quantity: number };
+ 
+-/** The price of everything in the cart. */
++/** The price of everything in the cart, in whole cents. */
+ export function cartTotal(lines: Line[]): number {
+-  return lines.reduce((sum, line) => sum + findProduct(line.productId).price * line.quantity, 0);
++  return lines.reduce(
++    (sum, line) => sum + Math.round(findProduct(line.productId).price * 100) * line.quantity,
++    0,
++  );
+ }
+diff --git a/src/invoice.ts b/src/invoice.ts
+index 903fd70..d0a71d5 100644
+--- a/src/invoice.ts
++++ b/src/invoice.ts
+@@ -3,5 +3,5 @@ import { findProduct } from './catalog.ts';
+ 
+ export function invoice(lines: Line[]): string {
+   const rows = lines.map((l) => `${l.quantity} x ${findProduct(l.productId).name}`);
+-  return [...rows, `Total: $${cartTotal(lines).toFixed(2)}`].join('\n');
++  return [...rows, `Total: $${(cartTotal(lines) / 100).toFixed(2)}`].join('\n');
+ }
+diff --git a/src/shipping.ts b/src/shipping.ts
+new file mode 100644
+index 0000000..6121b8a
+--- /dev/null
++++ b/src/shipping.ts
+@@ -0,0 +1,9 @@
++import { cartTotal, type Line } from './cart.ts';
++
++const SHIPPING_FEE = 5;
++const FREE_SHIPPING_FROM = 50;
++
++/** Shipping costs $5, free when the cart comes to $50 or more. */
++export function shippingCost(lines: Line[]): number {
++  return cartTotal(lines) / 100 >= FREE_SHIPPING_FROM ? 0 : SHIPPING_FEE;
++}
+diff --git a/test/cart.test.ts b/test/cart.test.ts
+index 1493d02..2ebb1a0 100644
+--- a/test/cart.test.ts
++++ b/test/cart.test.ts
+@@ -3,6 +3,10 @@ import { test } from 'node:test';
+ import { cartTotal } from '../src/cart.ts';
+ 
+ test('adds up the cart', () => {
+-  assert.equal(cartTotal([{ productId: 'mug', quantity: 2 }, { productId: 'tee', quantity: 1 }]), 45);
++  assert.equal(cartTotal([{ productId: 'mug', quantity: 2 }, { productId: 'tee', quantity: 1 }]), 4500);
+   assert.equal(cartTotal([]), 0);
+ });
++
++test('returns whole cents for fractional prices', () => {
++  assert.equal(cartTotal([{ productId: 'lamp', quantity: 3 }]), 14697);
++});
+diff --git a/test/checkout.test.ts b/test/checkout.test.ts
+index ec647ce..22a93c4 100644
+--- a/test/checkout.test.ts
++++ b/test/checkout.test.ts
+@@ -4,7 +4,7 @@ import { checkout } from '../src/checkout.ts';
+ import { invoice } from '../src/invoice.ts';
+ 
+ test('charges the cart total', () => {
+-  assert.deepEqual(checkout([{ productId: 'tee', quantity: 2 }]), { charged: 40, items: 2 });
++  assert.deepEqual(checkout([{ productId: 'tee', quantity: 2 }]), { charged: 4000, items: 2 });
+   assert.throws(() => checkout([]), /empty/);
+ });
+ 
+diff --git a/test/shipping.test.ts b/test/shipping.test.ts
+new file mode 100644
+index 0000000..8065c6a
+--- /dev/null
++++ b/test/shipping.test.ts
+@@ -0,0 +1,12 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { shippingCost } from '../src/shipping.ts';
++
++test('charges $5 shipping under $50', () => {
++  assert.equal(shippingCost([{ productId: 'lamp', quantity: 1 }]), 5);
++});
++
++test('ships free from $50 up', () => {
++  assert.equal(shippingCost([{ productId: 'lamp', quantity: 1 }, { productId: 'mug', quantity: 1 }]), 0);
++  assert.equal(shippingCost([{ productId: 'tee', quantity: 2 }, { productId: 'mug', quantity: 1 }]), 0);
++});

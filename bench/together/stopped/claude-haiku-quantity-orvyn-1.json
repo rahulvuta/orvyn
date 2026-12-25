@@ -1,0 +1,31 @@
+{
+  "pair": "quantity",
+  "clash": false,
+  "arm": "orvyn",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:23:53.288Z",
+  "outcomes": {
+    "orvyn": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "orvyn": {
+    "warned": null,
+    "blocked": 0,
+    "messages": 0
+  },
+  "usage": {
+    "input": 501034,
+    "cached": 465867,
+    "output": 3753
+  },
+  "seconds": 21,
+  "declined": [
+    "(node --test test/ 2>&1 | tail -20); cat package.json 2>/dev/null | head -30"
+  ]
+}

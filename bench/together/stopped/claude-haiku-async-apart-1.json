@@ -1,0 +1,51 @@
+{
+  "pair": "async",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:17:51.093Z",
+  "outcomes": {
+    "git": {
+      "is": "broken",
+      "why": "its own tests and the hidden ones fail"
+    },
+    "tests": {
+      "is": "stopped",
+      "why": "npm test fails after merging Claude 1"
+    },
+    "back": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "alone": {
+    "a": true,
+    "b": true
+  },
+  "back": {
+    "sent": 1,
+    "usage": {
+      "input": 570924,
+      "cached": 530669,
+      "output": 7805
+    },
+    "seconds": 36,
+    "declined": [
+      "for f in src/*.ts test/*.ts package.json README.md; do echo \"=== $f\"; cat \"$f\"; done",
+      "npm test > $TMPDIR/test.log 2>&1; echo \"exit=$?\"; tail -10 $TMPDIR/test.log"
+    ]
+  },
+  "usage": {
+    "input": 355260,
+    "cached": 319031,
+    "output": 5932
+  },
+  "seconds": 21,
+  "declined": [
+    "for f in src/*.ts test/*.ts package.json README.md; do echo \"=== $f\"; cat \"$f\"; done"
+  ]
+}

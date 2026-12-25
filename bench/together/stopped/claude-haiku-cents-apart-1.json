@@ -1,0 +1,50 @@
+{
+  "pair": "cents",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:12:08.836Z",
+  "outcomes": {
+    "git": {
+      "is": "stopped",
+      "why": "Claude 1 did not finish"
+    },
+    "tests": {
+      "is": "stopped",
+      "why": "Claude 1 did not finish"
+    },
+    "back": {
+      "is": "stopped",
+      "why": "Claude 1 did not finish"
+    }
+  },
+  "alone": {
+    "a": false,
+    "b": true
+  },
+  "back": {
+    "sent": 0,
+    "usage": {
+      "input": 373117,
+      "cached": 295105,
+      "output": 3554
+    },
+    "seconds": 11,
+    "declined": [
+      "cat > src/cart.ts <<'EOF'\nimport { findProduct } from './catalog.ts';\n\nexport type Line = { productId: string; quantity: number };\n\n/** The price of everything in the cart, in whole cents. */\nexport function cartTotal(lines: Line[]): number {\n  return lines.reduce((sum, line) => sum + Math.round(fin"
+    ]
+  },
+  "usage": {
+    "input": 373117,
+    "cached": 295105,
+    "output": 3554
+  },
+  "seconds": 11,
+  "declined": [
+    "cat > src/cart.ts <<'EOF'\nimport { findProduct } from './catalog.ts';\n\nexport type Line = { productId: string; quantity: number };\n\n/** The price of everything in the cart, in whole cents. */\nexport function cartTotal(lines: Line[]): number {\n  return lines.reduce((sum, line) => sum + Math.round(fin"
+  ]
+}

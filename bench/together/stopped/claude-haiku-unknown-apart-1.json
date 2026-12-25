@@ -1,0 +1,50 @@
+{
+  "pair": "unknown",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T00:14:12.712Z",
+  "outcomes": {
+    "git": {
+      "is": "stopped",
+      "why": "Claude 1 did not finish"
+    },
+    "tests": {
+      "is": "stopped",
+      "why": "Claude 1 did not finish"
+    },
+    "back": {
+      "is": "stopped",
+      "why": "Claude 1 did not finish"
+    }
+  },
+  "alone": {
+    "a": false,
+    "b": true
+  },
+  "back": {
+    "sent": 0,
+    "usage": {
+      "input": 322312,
+      "cached": 271250,
+      "output": 3522
+    },
+    "seconds": 14,
+    "declined": [
+      "cat > src/catalog.ts.new <<'EOF'\nEOF\nrm src/catalog.ts.new\npython3 - <<'EOF'\nimport re\np='src/catalog.ts'\ns=open(p).read()\ns=s.replace(\"\"\"export function findProduct(id: string): Product {\n  const product = products.find((p) => p.id === id);\n  if (!product) throw new Error(`Unknown product: ${id}`);"
+    ]
+  },
+  "usage": {
+    "input": 322312,
+    "cached": 271250,
+    "output": 3522
+  },
+  "seconds": 14,
+  "declined": [
+    "cat > src/catalog.ts.new <<'EOF'\nEOF\nrm src/catalog.ts.new\npython3 - <<'EOF'\nimport re\np='src/catalog.ts'\ns=open(p).read()\ns=s.replace(\"\"\"export function findProduct(id: string): Product {\n  const product = products.find((p) => p.id === id);\n  if (!product) throw new Error(`Unknown product: ${id}`);"
+  ]
+}

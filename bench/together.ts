@@ -39,7 +39,8 @@ const LIMIT = 15 * 60_000;
 const BUDGET = 250_000;
 /** How often a failure goes back to its agent: as often as Orvyn does it by itself. */
 const ROUNDS = 2;
-const NOTE = 'Nobody is here to approve this. You may read files in your worktree and run npm test. Go on without it.';
+/** It has to say that the edit is fine and only the command is not, or an agent that edits files with a command gives up on its task. */
+const NOTE = 'Nobody is here to approve commands, so only those that read files in your worktree and npm test can run. That is no objection to what you wanted to do: change files with your edit tools and go on with your task.';
 
 const freePort = async () => {
   const probe = http.createServer();

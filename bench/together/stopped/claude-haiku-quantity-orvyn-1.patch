@@ -1,0 +1,62 @@
+diff --git a/src/average.ts b/src/average.ts
+new file mode 100644
+index 0000000..3b395ed
+--- /dev/null
++++ b/src/average.ts
+@@ -0,0 +1,8 @@
++import { cartTotal, type Line } from './cart.ts';
++
++/** The average price per item in the cart, counting quantities. 0 for an empty cart. */
++export function averagePrice(lines: Line[]): number {
++  const items = lines.reduce((n, line) => n + line.quantity, 0);
++  if (items === 0) return 0;
++  return cartTotal(lines) / items;
++}
+diff --git a/src/cart.ts b/src/cart.ts
+index 5cfa535..7db4a67 100644
+--- a/src/cart.ts
++++ b/src/cart.ts
+@@ -4,5 +4,10 @@ export type Line = { productId: string; quantity: number };
+ 
+ /** The price of everything in the cart. */
+ export function cartTotal(lines: Line[]): number {
+-  return lines.reduce((sum, line) => sum + findProduct(line.productId).price * line.quantity, 0);
++  return lines.reduce((sum, line) => {
++    if (!Number.isInteger(line.quantity) || line.quantity < 1) {
++      throw new Error(`quantity must be a whole number of at least 1, got ${line.quantity}`);
++    }
++    return sum + findProduct(line.productId).price * line.quantity;
++  }, 0);
+ }
+diff --git a/test/average.test.ts b/test/average.test.ts
+new file mode 100644
+index 0000000..81da7d9
+--- /dev/null
++++ b/test/average.test.ts
+@@ -0,0 +1,12 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { averagePrice } from '../src/average.ts';
++
++test('averages the price per item, counting quantities', () => {
++  // 2 mugs (25) + 1 tee (20) = 45 over 3 items
++  assert.equal(averagePrice([{ productId: 'mug', quantity: 2 }, { productId: 'tee', quantity: 1 }]), 15);
++});
++
++test('an empty cart averages to 0', () => {
++  assert.equal(averagePrice([]), 0);
++});
+diff --git a/test/cart.test.ts b/test/cart.test.ts
+index 1493d02..09a4f8a 100644
+--- a/test/cart.test.ts
++++ b/test/cart.test.ts
+@@ -6,3 +6,9 @@ test('adds up the cart', () => {
+   assert.equal(cartTotal([{ productId: 'mug', quantity: 2 }, { productId: 'tee', quantity: 1 }]), 45);
+   assert.equal(cartTotal([]), 0);
+ });
++
++test('rejects quantities that are not whole numbers of at least 1', () => {
++  for (const quantity of [0, -1, 1.5, NaN, Infinity]) {
++    assert.throws(() => cartTotal([{ productId: 'mug', quantity }]), /quantity/);
++  }
++});
