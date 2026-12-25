@@ -29,6 +29,8 @@ type From = { id: string; name: string; kind?: string; replyTo?: number; hops: n
 const MAX_HOPS = 6;
 /** How many tools an agent may use in one turn, so that one stuck in a loop cannot use up the plan unnoticed. */
 const MAX_STEPS = 200;
+/** Long enough that an agent you are talking to never has to start again. */
+const SLEEP_MS = 5 * 60_000;
 
 /** The start of what an agent shows while it waits for more tokens. */
 const HELD = /^Reached (its|the plan's) budget/;
@@ -84,6 +86,9 @@ export class Engine {
   /** What Orvyn adds to the first message of a new agent. */
   firstMessage = async (_: Agent) => '';
   private sessions = new Map<string, Session>();
+  /** When each idle agent falls asleep. */
+  private naps = new Map<string, NodeJS.Timeout>();
+  private sleep: number;
   private turns = new Map<string, Turn>();
   private asking = new Map<string, { agentId: string; answer(d: Decision): void }>();
   private listeners = new Set<(m: LiveMessage) => void>();
@@ -91,8 +96,8 @@ export class Engine {
   private home: string;
   private adapters: Record<Provider, Adapter>;
 
-  constructor(o: { db: DatabaseSync; home: string; adapters: Record<Provider, Adapter> }) {
-    this.db = o.db; this.home = o.home; this.adapters = o.adapters;
+  constructor(o: { db: DatabaseSync; home: string; adapters: Record<Provider, Adapter>; /** How long an agent may be idle before its program ends. */ sleep?: number }) {
+    this.db = o.db; this.home = o.home; this.adapters = o.adapters; this.sleep = o.sleep ?? SLEEP_MS;
     this.recover();
   }
 
@@ -409,7 +414,7 @@ export class Engine {
     this.announce({ kind: 'agent', agent: this.agent(agentId) });
   }
 
-  close() { for (const s of this.sessions.values()) s.close(); this.sessions.clear(); }
+  close() { for (const n of this.naps.values()) clearTimeout(n); for (const s of this.sessions.values()) s.close(); this.sessions.clear(); }
 
   // --- running turns ---
 
@@ -420,6 +425,7 @@ export class Engine {
       if (over) { this.move(id, 'waiting', over); continue; }
       const turn: Turn = { abort: new AbortController(), started: Promise.resolve(), begun: false, steps: 0, loop: new Loop() };
       this.turns.set(id, turn);
+      clearTimeout(this.naps.get(id));
       this.move(id, 'running', 'Working');
       turn.started = this.begin(id, turn).catch((e) => {
         if (this.turns.get(id) === turn) this.endTurn(id, 'failed', e.message);
@@ -577,7 +583,21 @@ export class Engine {
     else if (this.held(this.row(id))) this.resume(id);
     // After any other interrupt only the user's own message may start it again.
     else if (outcome !== 'failed' && this.db.prepare(`SELECT 1 FROM messages WHERE agent = ? AND delivered_at IS NULL AND NOT quiet ${outcome === 'interrupted' ? 'AND sender IS NULL' : ''}`).get(id)) this.move(id, 'queued', 'Starting');
+    this.nap(id);
     this.pump();
+  }
+
+  /** Ends the program of an agent that stays idle, which else keeps 100 to 200 MB. Its next message opens the same conversation again. */
+  private nap(id: string) {
+    clearTimeout(this.naps.get(id));
+    this.naps.set(id, setTimeout(() => {
+      this.naps.delete(id);
+      const session = this.sessions.get(id);
+      if (!session || this.turns.has(id) || !this.row(id).session) return;
+      if (session.busy?.()) return this.nap(id);
+      this.sessions.delete(id); // first, so that its end is not news
+      session.close();
+    }, this.sleep).unref());
   }
 
   // --- approvals ---

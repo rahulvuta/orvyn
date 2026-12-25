@@ -133,6 +133,7 @@ export const codex: Adapter = {
   async open(o: OpenOptions): Promise<Session> {
     let threadId = '';
     let turnId = '';
+    const commands = new Set<string>(); // still running, also after the turn that started them
     const edits = new Map<string, Msg[]>(); // file changes by item, since approval requests only carry the item id
     let total: Usage | null = null; // thread totals already reported
     let latest: Usage | null = null;
@@ -166,6 +167,7 @@ export const codex: Adapter = {
           const { item } = params;
           const done = method === 'item/completed';
           if (item.type === 'fileChange') edits.set(item.id, item.changes);
+          if (item.type === 'commandExecution') { if (done) commands.delete(item.id); else commands.add(item.id); }
           if (item.type === 'agentMessage') { if (done && item.text) o.onEvent({ type: 'text', text: item.text }); return; }
           const text = summary(item);
           if (!text) return;
@@ -234,6 +236,7 @@ export const codex: Adapter = {
     return {
       async send(text) { turnId = (await c.request('turn/start', { threadId, input: [{ type: 'text', text, text_elements: [] }] })).turn.id; },
       async interrupt() { if (turnId) await c.request('turn/interrupt', { threadId, turnId }); },
+      busy: () => commands.size > 0,
       close: c.close,
     };
   },

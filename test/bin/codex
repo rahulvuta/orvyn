@@ -27,6 +27,8 @@ const turn = async (id, text) => {
   tell('turn/started', { threadId, turn: { id } });
   const used = (inputTokens, cachedInputTokens, outputTokens) => ({ inputTokens, cachedInputTokens, outputTokens });
   if (text === 'spend') for (const [total, last] of [[used(110, 100, 5), used(110, 100, 5)], [used(230, 200, 12), used(120, 100, 7)]]) tell('thread/tokenUsage/updated', { threadId, turnId: id, tokenUsage: { total, last } });
+  // A command that outlives its turn, until the next one ends it.
+  if (text === 'serve' || text === 'stop') tell(text === 'serve' ? 'item/started' : 'item/completed', { threadId, item: { type: 'commandExecution', id: 'server', command: 'npm run dev', status: text === 'serve' ? 'inProgress' : 'completed', exitCode: text === 'serve' ? null : 0 } });
   const call = wanted(text);
   if (call) {
     const item = { type: 'mcpToolCall', id: crypto.randomUUID(), server: call.server, tool: call.tool, arguments: call.input, status: 'inProgress' };

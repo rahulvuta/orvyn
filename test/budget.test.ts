@@ -179,3 +179,16 @@ test('a database from before budgets has none', () => {
   openDb(file).close();
   assert.equal((new DatabaseSync(file).prepare('SELECT budget FROM agents').get() as { budget: null }).budget, null);
 });
+
+test('Codex counts as busy while a command it started outlives its turn', async () => {
+  const path = process.env.PATH;
+  process.env.PATH = `${join(import.meta.dirname, 'bin')}${delimiter}${path}`;
+  try {
+    let ended = () => {};
+    const s = await codex.open({ cwd: tmpdir(), model: 'm', instructions: '', access: 'read', onEvent: (e) => { if (e.type === 'turn_ended') ended(); }, onApproval: async () => ({ allow: false }) });
+    const busy = [s.busy!()];
+    for (const text of ['serve', 'stop']) { await new Promise<void>((ok) => { ended = ok; void s.send(text); }); busy.push(s.busy!()); }
+    s.close();
+    assert.deepEqual(busy, [false, true, false]);
+  } finally { process.env.PATH = path; }
+});

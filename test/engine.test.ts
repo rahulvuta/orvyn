@@ -16,12 +16,12 @@ const until = async (what: string, ok: () => unknown) => {
   throw new Error(`timed out waiting for ${what}`);
 };
 
-async function setup(o: { setupCommand?: string } = {}) {
+async function setup(o: { setupCommand?: string; sleep?: number } = {}) {
   const repo = realpathSync(tempRepo({ 'a.txt': 'a\n' }));
   const home = mkdtempSync(join(tmpdir(), 'orvyn-home-'));
   const db = openDb(join(home, 'orvyn.db'));
   const claude = fakeAdapter('claude'), codex = fakeAdapter('codex');
-  const options = { db, home, adapters: { claude: claude.adapter, codex: codex.adapter } };
+  const options = { db, home, adapters: { claude: claude.adapter, codex: codex.adapter }, sleep: o.sleep };
   const engine = new Engine(options);
   await engine.openProject(repo, o.setupCommand ?? '');
   const agent = async (id: string) => (await engine.state()).agents.find((a) => a.id === id)!;
@@ -191,6 +191,34 @@ test('interrupting while a request is open pauses the agent and closes the reque
   assert.deepEqual([a.status, a.activity, approvals], ['waiting', 'Interrupted. Send a message to continue.', []]);
   assert.equal((await o.onApproval({ kind: 'command', action: 'between turns', cwd: '/', reason: '' })).allow, false, 'nothing may ask outside a turn');
   assert.deepEqual((await t.engine.state()).approvals, []);
+});
+
+test('an idle agent sleeps: its program ends, and the next message goes on in the same conversation', async () => {
+  const t = await setup({ sleep: 40 });
+  const [id, busy] = [await t.create(), await t.create('codex')];
+  await t.sent(t.claude); await t.sent(t.codex);
+  const [first] = t.claude.opened, end = (s: typeof first) => s.o.onEvent({ type: 'turn_ended', outcome: 'completed' });
+  end(first);
+  t.engine.message(id, 'more'); // before it falls asleep
+  await t.sent(t.claude, 2);
+  await new Promise((r) => setTimeout(r, 120));
+  assert.deepEqual([first.closed, t.codex.opened[0].closed], [false, false], 'never during a turn');
+  end(first);
+  await until('it to sleep', () => first.closed);
+  first.o.onEvent({ type: 'closed', reason: 'gone' }); // what its program says when it ends
+  assert.equal((await t.agent(id)).status, 'completed', 'nothing to see for you');
+  t.engine.message(id, 'and more');
+  await t.sent(t.claude, 3);
+  assert.deepEqual([t.claude.opened.length, t.claude.opened[1].o.resumeId, t.claude.opened[1].sent], [2, 'session-1', ['and more']]);
+
+  const [other] = t.codex.opened;
+  other.busy = true; // a command it started still runs
+  end(other);
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(other.closed, false);
+  other.busy = false;
+  await until('it to sleep too', () => other.closed);
+  assert.equal((await t.agent(busy)).status, 'completed');
 });
 
 test('a restart mid-turn replays nothing and resumes the same session', async () => {

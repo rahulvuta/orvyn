@@ -22,6 +22,9 @@ function savePreference(key: string, value: string) {
   }
 }
 
+/** The least time between two looks at the sessions of a provider. Longer while you use another window, since each one runs programs. */
+const gap = () => (document.hasFocus() ? 2000 : 15_000);
+
 export const keyOf = (s: SavedSession) => s.provider + ':' + s.id;
 const providers = ['claude', 'codex'] as const;
 type Result = SessionList & { problem?: string };
@@ -88,9 +91,10 @@ export function useLibrary(project: string) {
           timers.set(
             provider,
             window.setTimeout(() => {
+              timers.delete(provider);
               running.delete(provider);
               if (queued.delete(provider)) void scan(provider);
-            }, 850),
+            }, gap()),
           );
       }
     }
@@ -98,7 +102,16 @@ export function useLibrary(project: string) {
       set((prev) => ({ project, results: { ...(prev.project === project ? prev.results : {}), [provider]: result } }));
     }
     const check = () => providers.forEach((p) => void scan(p));
-    refresh.current = check;
+    /** Now, also if the last look was a moment ago. */
+    const back = () => {
+      for (const [p, timer] of timers) {
+        clearTimeout(timer);
+        running.delete(p);
+      }
+      timers.clear();
+      check();
+    };
+    refresh.current = back;
     const source = new EventSource('/api/session-events');
     source.onmessage = ({ data }) => {
       if (data === 'claude' || data === 'codex') void scan(data);
@@ -111,13 +124,13 @@ export function useLibrary(project: string) {
     };
     source.onerror = () => connect(false);
     check();
-    const fallback = window.setInterval(check, 20000);
-    window.addEventListener('focus', check);
+    const fallback = window.setInterval(() => document.hasFocus() && check(), 20000);
+    window.addEventListener('focus', back);
     return () => {
       stale = true;
       source.close();
       connect(false);
-      window.removeEventListener('focus', check);
+      window.removeEventListener('focus', back);
       clearInterval(fallback);
       timers.forEach((timer) => clearTimeout(timer));
     };

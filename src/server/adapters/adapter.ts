@@ -41,6 +41,8 @@ export type OpenOptions = {
 export interface Session {
   send(text: string): Promise<void>;
   interrupt(): Promise<void>;
+  /** Whether something it started outlives the turn and would end with it. */
+  busy?(): boolean;
   close(): void;
 }
 

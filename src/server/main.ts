@@ -1,4 +1,4 @@
-import { homedir } from 'node:os';
+import { homedir, setPriority } from 'node:os';
 import { join } from 'node:path';
 import { claude } from './adapters/claude.ts';
 import { codex } from './adapters/codex.ts';
@@ -23,4 +23,6 @@ server.on('error', (e: NodeJS.ErrnoException) => {
 server.listen(port, '127.0.0.1', () => {
   console.log(`Orvyn is running. Open:\n${link}`);
   openBrowser(link);
+  // Agents, their tests and Orvyn's own checks inherit this: they use what is free, and the app you work in goes first. The browser has started by now, so it does not.
+  try { setPriority(10); } catch { /* it runs as before */ }
 });

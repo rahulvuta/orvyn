@@ -1,7 +1,7 @@
 /* Graphite and ink, with color that says what something is: each provider its own, each state one hue, each page one hue.
    On wires blue is chat, orange is review, green is a subagent. The one light surface is the thing that waits for you. */
 :root {
-  color-scheme: dark;
+  color-scheme: dark; --loop: running;
   --ground: #15171a; --panel: #1f2327; --raised: #2a2f34; --lift: #363c43; --line: #30353b; --edge: #4b525b;
   --ink: #f4f2ec; --soft: #aeb3bc; --faint: #868d97; --dark: #16181b;
   --chat: #5aa2ff; --review: #ff9a4d; --subagent: #4fd08a; --bad: #ff7a78; --wait: #ffc857; --claude: #e8825a; --codex: #8b8cff;
@@ -26,6 +26,9 @@ a { color: var(--chat); }
 pre { white-space: pre-wrap; }
 ::selection { background: var(--ink); color: var(--dark); }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+/* What moves without end rests while you use another window. What the page redraws for it moves in steps, since every frame costs. */
+[data-away] { --loop: paused; }
 
 /* --- layout helpers --- */
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -73,7 +76,7 @@ kbd { font: inherit; font-size: 12.5px; color: var(--faint); }
 .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 560; line-height: 1.3; color: var(--soft); white-space: nowrap; letter-spacing: 0; }
 .status::before { content: ""; width: 9px; height: 9px; flex: none; border-radius: 50%; border: 1.6px solid var(--faint); }
 .status[data-tone=working] { color: var(--chat); }
-.status[data-tone=working]::before { border-color: color-mix(in srgb, var(--chat) 30%, transparent); border-top-color: var(--chat); animation: turn .9s linear infinite; }
+.status[data-tone=working]::before { border-color: color-mix(in srgb, var(--chat) 30%, transparent); border-top-color: var(--chat); animation: turn .9s linear infinite var(--loop); }
 .status[data-tone=needs] { background: var(--ink); color: var(--dark); border-radius: 20px; padding: 2px 9px; font-weight: 640; }
 .status[data-tone=needs]::before { display: none; }
 .status[data-tone=bad] { color: var(--bad); }
@@ -90,7 +93,7 @@ kbd { font: inherit; font-size: 12.5px; color: var(--faint); }
 .brand { display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 660; letter-spacing: -.03em; line-height: 1; }
 .bar .quiet:first-child { padding-inline: 8px; }
 .emblem { flex: none; }
-.emblem[data-busy=true] .one { animation: part-one 1.8s ease-in-out infinite; } .emblem[data-busy=true] .two { animation: part-two 1.8s ease-in-out infinite; }
+.emblem[data-busy=true] .one { animation: part-one 1.8s ease-in-out infinite var(--loop); } .emblem[data-busy=true] .two { animation: part-two 1.8s ease-in-out infinite var(--loop); }
 @keyframes part-one { 50% { translate: -4px -4px; } } @keyframes part-two { 50% { translate: 4px 4px; } }
 .project { color: var(--soft); min-width: 0; } .project span { overflow: hidden; text-overflow: ellipsis; } .project svg { width: 15px; }
 .search { width: min(38vw, 420px); margin: 0 auto; justify-content: flex-start; color: var(--soft); font-weight: 400; background: var(--panel); min-height: 36px; }
@@ -165,7 +168,7 @@ html[data-turn=down]::view-transition-new(stage) { --by: 34px; }
 /* A stated test reads as code on its own dark slip, so that the note around it stays prose. */
 .overlaps figure { margin: 7px 0 2px 25px; padding: 8px 11px 9px; border-radius: 9px; background: var(--ground); color: var(--ink); } .overlaps figcaption { color: var(--faint); font-size: 11.5px; } .overlaps figure pre { max-height: 240px; overflow: auto; margin-top: 5px; line-height: 1.6; }
 .overlaps[data-tone=bad] { background: color-mix(in srgb, var(--bad) 19%, var(--panel)); color: #ffd0ce; box-shadow: inset 0 2px var(--bad); } .overlaps[data-tone=bad] :is(summary .grow, li) { font-weight: 640; } .overlaps[data-tone=bad] svg { color: var(--bad); } .overlaps p[data-tone=wait] { color: #ffdc94; }
-.session-line[data-working=true], .thinking { background: linear-gradient(100deg, var(--faint) 35%, var(--ink) 50%, var(--faint) 65%) 100% 0 / 280% 100%; background-clip: text; -webkit-background-clip: text; color: transparent; animation: shimmer 2.4s linear infinite; }
+.session-line[data-working=true], .thinking { background: linear-gradient(100deg, var(--faint) 35%, var(--ink) 50%, var(--faint) 65%) 100% 0 / 280% 100%; background-clip: text; -webkit-background-clip: text; color: transparent; animation: shimmer 2.4s steps(48) infinite var(--loop); }
 @keyframes shimmer { to { background-position: 0 0; } }
 .session[data-tone=done]:not([data-open=true]) :is(.session-title strong, .session-task) { color: #d3d5d9; }
 /* Waiting for you: the card is lit. */
@@ -195,7 +198,7 @@ html[data-turn=down]::view-transition-new(stage) { --by: 34px; }
 .wire-core { stroke: var(--wire); stroke-width: 2; opacity: .85; transition: stroke-width .15s, opacity .15s; animation: draw .7s var(--out); }
 @keyframes draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
 .wire-glow { stroke: var(--wire); stroke-width: 9; opacity: .09; stroke-linecap: round; transition: opacity .15s; }
-.wire-flow { stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: .1 15; opacity: .85; animation: flow 1s linear infinite; }
+.wire-flow { stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: .1 15; opacity: .85; animation: flow 1s steps(20) infinite var(--loop); }
 @keyframes flow { to { stroke-dashoffset: -30.2; } }
 .wire-port { fill: var(--wire); }
 .wire[data-over=true] .wire-core { stroke-width: 3; opacity: 1; } .wire[data-over=true] .wire-glow { opacity: .22; }
@@ -216,7 +219,7 @@ html[data-turn=down]::view-transition-new(stage) { --by: 34px; }
 .wire-tag span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-weight: 640; } .wire-tag small { color: #ffb9b7; }
 .wire-seal { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--panel); color: var(--wait); box-shadow: 0 0 0 1.5px var(--wait); pointer-events: none; animation: fade .2s var(--out); }
 .wire-seal svg { width: 13px; height: 13px; stroke-width: 2.4; } .wire-seal[data-state=passes] { color: var(--subagent); }
-:is(.wire-seal[data-state=testing] svg, .wire-tag .spin) { animation: turn .9s linear infinite; }
+:is(.wire-seal[data-state=testing] svg, .wire-tag .spin) { animation: turn .9s linear infinite var(--loop); }
 /* From far away the canvas is small, so the words on it are drawn larger. */
 [data-far=true] .wire-tag { max-width: 340px; font-size: 19px; } [data-far=true] .wire-tag strong { font-size: 17px; }
 
@@ -260,7 +263,7 @@ html[data-turn=down]::view-transition-new(stage) { --by: 34px; }
 .entry { overflow-wrap: anywhere; animation: rise .3s var(--out) backwards; }
 @keyframes rise { from { opacity: 0; translate: 0 8px; } }
 .said { white-space: pre-wrap; } .thinking { font-size: 13px; align-self: flex-start; max-width: 100%; }
-.typing::after { content: ""; display: inline-block; width: 8px; height: 15px; margin-left: 3px; vertical-align: -2px; border-radius: 2px; background: var(--ink); animation: blink 1s steps(2, jump-none) infinite; }
+.typing::after { content: ""; display: inline-block; width: 8px; height: 15px; margin-left: 3px; vertical-align: -2px; border-radius: 2px; background: var(--ink); animation: blink 1s steps(2, jump-none) infinite var(--loop); }
 @keyframes blink { to { opacity: 0; } }
 .you { align-self: flex-end; max-width: 86%; display: grid; justify-items: end; gap: 4px; } .you > span { font-size: 12.5px; }
 .you p { white-space: pre-wrap; background: var(--lift); padding: 9px 14px; border-radius: 16px 16px 4px 16px; }
@@ -345,7 +348,7 @@ p.foot { padding: 12px 14px; }
 .line h2 { font-size: 15px; white-space: nowrap; } .line-note { display: flex; align-items: center; gap: 10px; }
 .line ol { flex: 1; min-width: 0; padding: 2px; list-style: none; display: flex; justify-content: flex-end; align-items: center; overflow-x: auto; }
 .line li { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; }
-.line li:has(.change)::after { content: ""; width: 26px; height: 3px; flex: none; background: linear-gradient(90deg, var(--edge) 60%, transparent 0) 0 0 / 9px 100%; animation: belt 1s linear infinite; }
+.line li:has(.change)::after { content: ""; width: 26px; height: 3px; flex: none; background: linear-gradient(90deg, var(--edge) 60%, transparent 0) 0 0 / 9px 100%; animation: belt 1s steps(9) infinite var(--loop); }
 .line li:has([data-tone=bad])::after { animation: none; background: none; }
 @keyframes belt { to { background-position: 9px 0; } }
 .change { min-width: 150px; max-width: 460px; } .change-text { overflow: hidden; text-overflow: ellipsis; }
@@ -426,7 +429,7 @@ table { border-collapse: collapse; width: 100%; } th, td { text-align: left; fon
 .lane h3 { display: flex; align-items: center; gap: 9px; padding: 13px 14px; border-radius: 16px 16px 0 0; background: linear-gradient(color-mix(in srgb, var(--hue) 13%, transparent), transparent); white-space: nowrap; }
 .lane[data-empty=true] h3 { background: none; color: var(--soft); }
 .lane h3 svg { width: 18px; height: 18px; flex: none; color: var(--hue); } .lane h3 span { margin-left: auto; font-size: 13px; font-weight: 560; color: var(--soft); font-variant-numeric: tabular-nums; }
-.lane[data-state=running]:has(.task-card) h3 svg { animation: turn 2.4s linear infinite; }
+.lane[data-state=running]:has(.task-card) h3 svg { animation: turn 2.4s linear infinite var(--loop); }
 .lane-cards { display: flex; flex-direction: column; gap: 8px; padding: 2px 9px 9px; overflow: auto; }
 .lane-empty { padding: 10px 6px; color: var(--faint); font-size: 13px; }
 .older { flex: none; color: var(--soft); }
@@ -439,7 +442,7 @@ table { border-collapse: collapse; width: 100%; } th, td { text-align: left; fon
 .task-state small { white-space: nowrap; font-size: 12px; font-weight: 400; color: var(--soft); }
 .task-meta code, .task-detail header code, .copy-line code, .commit code { font: 11.5px var(--mono); }
 .task-meta code { padding: 1px 7px; border-radius: 6px; color: var(--ink); background: #ffffff0f; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.ticks { display: flex; gap: 3px; } .ticks i { flex: 1 1 0; max-width: 26px; height: 4px; border-radius: 3px; background: var(--edge); } .ticks [data-state=done] { background: var(--subagent); } .ticks [data-state=now] { background: var(--chat); animation: pulse 1.6s ease-in-out infinite; }
+.ticks { display: flex; gap: 3px; } .ticks i { flex: 1 1 0; max-width: 26px; height: 4px; border-radius: 3px; background: var(--edge); } .ticks [data-state=done] { background: var(--subagent); } .ticks [data-state=now] { background: var(--chat); animation: pulse 1.6s ease-in-out infinite var(--loop); }
 @keyframes pulse { 50% { opacity: .35; } }
 .task-state { display: flex; align-items: flex-start; gap: 6px; font-size: 12.5px; font-weight: 560; line-height: 1.4; color: var(--hue); } .task-state .grow { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; } .task-state svg, button .task-state svg { width: 14px; height: 14px; margin-top: 2px; }
 .workspace > .task-detail { flex: 0 0 clamp(300px, 26vw, 390px); display: flex; flex-direction: column; min-height: 0; overflow: hidden; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hue) 34%, transparent); }
@@ -454,7 +457,7 @@ table { border-collapse: collapse; width: 100%; } th, td { text-align: left; fon
 .task-detail h3, .validation h2, .validation h3, .inbox-side h2 { display: flex; align-items: center; gap: 8px; } .task-detail h3 small { margin-left: auto; }
 .task-detail section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 11px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); } :is(.task-detail, .validation) h3 svg { width: 16px; height: 16px; color: var(--soft); }
 .checks, .deps, .asked { list-style: none; padding: 0; display: grid; gap: 9px; } .checks li, .deps li { display: flex; gap: 9px; align-items: flex-start; line-height: 1.45; }
-.checks svg, .deps svg { width: 17px; height: 17px; flex: none; margin-top: 2px; color: var(--faint); } .checks [data-state=done] svg { color: var(--subagent); } .checks [data-state=now] { font-weight: 600; } .checks [data-state=now] svg { color: var(--chat); animation: turn 2.4s linear infinite; } .checks [data-state=done] { color: var(--soft); } .deps svg, .deps small { color: var(--hue); }
+.checks svg, .deps svg { width: 17px; height: 17px; flex: none; margin-top: 2px; color: var(--faint); } .checks [data-state=done] svg { color: var(--subagent); } .checks [data-state=now] { font-weight: 600; } .checks [data-state=now] svg { color: var(--chat); animation: turn 2.4s linear infinite var(--loop); } .checks [data-state=done] { color: var(--soft); } .deps svg, .deps small { color: var(--hue); }
 .asked li { padding: 9px 13px; border-radius: 13px 13px 13px 4px; background: var(--raised); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; border-bottom: 9px solid var(--raised); padding-bottom: 0; overflow-wrap: anywhere; }
 .assignee { width: 100%; justify-content: flex-start; gap: 11px; padding: 10px 12px; text-align: left; white-space: normal; border-radius: 12px; font-weight: 400; } .assignee:disabled { opacity: 1; } .assignee > span:last-child { display: grid; min-width: 0; }
 .task-detail .chips button { min-height: 0; padding: 3px 9px; }

@@ -174,6 +174,23 @@ A new agent gets the pieces that matter for its task with its first message, up 
 - **GitHub** shows your branch, open pull requests and their checks, under **Integrations** and in the **Integration queue**. It needs the `gh` tool, signed in with `gh auth login`, and only reads.
 - **Notifications** for approvals, blocked changes and landings are turned on under **Approvals** or **Integrations**. They work while Orvyn is open in a tab.
 
+## Light on your computer
+
+Several agents at once should not slow down the app you work in.
+
+- **Idle agents sleep.** Five minutes after its last turn an agent's program ends and gives its memory back. Your next message opens the same conversation again, in a second or two. One whose own command still runs stays awake. Hosts you allowed an agent to reach are asked about again after it slept.
+- **Your apps go first.** `npm start` and the Mac app run agents, their tests and Orvyn's own checks at a lower priority. They use what is free and make way when you need it.
+- **The window rests when you look away.** While you use another window nothing on the page moves, and your other sessions are looked up every 15 seconds at most. Both catch up when you come back.
+
+On an M5 Mac, in the Mac app's web engine, measured once each over 20 seconds, in percent of one core:
+
+| | Before | Now, in front | Now, while you use another window |
+|---|---|---|---|
+| Four agents at work | 66% | 37% | 2.6% |
+| Watching a busy Claude session with subagents | 79% | 21% | 0.6% |
+
+This is what Orvyn's own window takes. The agents and your tests come on top.
+
 ## Token budgets
 
 Off unless you set one. Give an agent a budget when you start it or later, above its conversation in **Sessions**. Give a plan one before you approve it or while it runs; its agents, their reviewers and their own teams share it, but the manager that proposed it is not counted.
