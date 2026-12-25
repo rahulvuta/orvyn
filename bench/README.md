@@ -71,9 +71,18 @@ Nobody answers questions during a run. [guard.ts](guard.ts) lets an agent read i
 
 These rules were written and committed before the runs in the results. A first run of the pair `cents`, with three ways, showed that nobody got the failure back except with Orvyn, so we added the third way below. That run is in [together/pilot](together/pilot) and does not count: Git alone landed broken code, tests stopped it, and with Orvyn it was fixed and landed.
 
-There are two rounds. After the first, one run of each pair, we changed Orvyn: a change that passes the tests now goes back to its agent if it and something that landed meanwhile use each other across a removed or new signature. Then all 8 pairs run again three times, in all four ways and with the same rules, whatever comes out. The first round stays below and in [together/first](together/first). Since `receipt` is what led to the change, a better result there shows that the change does what it is for, not that Orvyn would do as well on breaks nobody has looked at.
+There are three rounds. After the first, one run of each pair, we changed Orvyn: a change that passes the tests now goes back to its agent if it and something that landed meanwhile use each other across a removed or new signature. Then all 8 pairs run again three times, in all four ways and with the same rules, whatever comes out. The first round stays below and in [together/first](together/first). Since `receipt` is what led to the change, a better result there shows that the change does what it is for, not that Orvyn would do as well on breaks nobody has looked at.
 
 We stopped the second round after 20 runs and started it over. When the guard declined a command that edits files, its answer was "Nobody is here to approve this", and some agents then gave up on their task. That ended `async` for Orvyn in the first round, and 3 of the 6 clashing pairs for all the other ways in the second, where Orvyn had got every run right. A lead like that says nothing about working together. The answer now says that only the command is declined and that files can be changed with the edit tools, in the same words for all ways. The stopped runs are in [together/stopped](together/stopped) and do not count. To save time, three pairs run at once, each with its own agents and folders.
+
+After the second round we fixed what it showed, which is described [below](#what-the-second-round-says), and then run all 8 pairs three times again with the same rules, whatever comes out. The second round is in [together/second](together/second). What is different in the third:
+
+- A conflict that an agent resolves by keeping its own version is recorded, so that it does not come back.
+- The check of what landed meanwhile has 2 minutes instead of 20 seconds.
+- Orvyn closes a blocked change itself, once its agent has looked again and has exactly the landed code. This counts as "works" only if the landed code passes the same tests as in every other way, also those the agents never saw.
+- The program of an agent that is idle for 5 minutes ends. No run of the second round took that long, so this should change nothing here.
+
+These fixes answer cases from these same 8 pairs. A better result shows that they do what they are for, not that Orvyn would do as well on others. Two pairs run at once this time instead of three, and other work runs on the same computer, so do not compare the seconds of the two rounds.
 
 ## How it works
 
@@ -102,7 +111,7 @@ A break that never happens because the agents talked to each other counts as "wo
 
 ## What the second round says
 
-Claude Haiku at low effort, three runs of each pair, on 24 December 2026, after the change. All numbers are in [RESULTS.md](RESULTS.md). Of the 18 runs with pairs that break each other:
+Claude Haiku at low effort, three runs of each pair, on 24 December 2026, after the change and before the fixes that the third round tests. Every run is in [together/second](together/second). Of the 18 runs with pairs that break each other:
 
 | | Works | Broken code landed | Stopped for a person |
 |---|---|---|---|
