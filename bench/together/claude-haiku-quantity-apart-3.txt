@@ -1,0 +1,42 @@
+0s Claude 1 task {"text":"Make cartTotal() throw an error if a quantity is not a whole number of at least 1.","typed":true}
+0s Claude 1 user Make cartTotal() throw an error if a quantity is not a whole number of at least 1.
+0s Claude 1 status {"from":"queued","to":"running","detail":"Working"}
+0s Claude 2 task {"text":"Add averagePrice(lines) in a new file src/average.ts. It returns the average price per item in the cart, counting quantities, and 0 for an empty cart. Use cartTotal().","typed":true}
+0s Claude 2 user Add averagePrice(lines) in a new file src/average.ts. It returns the average price per item in the cart, counting quantities, and 0 for an empty cart. Use cartTotal().
+0s Claude 2 status {"from":"queued","to":"running","detail":"Working"}
+2s Claude 1 tool ok: $ cat CLAUDE.md AGENTS.md 2>/dev/null; git ls-files | head -100; grep -rn "cartTotal" --include=*.* . | grep -v node_modules | head -30
+2s Claude 2 tool ok: $ ls -la; cat CLAUDE.md AGENTS.md 2>/dev/null; find src -type f | head -50; grep -rn "cartTotal" src | head
+3s Claude 1 tool ok: Read src/cart.ts
+4s Claude 2 tool ok: $ cat src/cart.ts; echo ---; cat package.json; echo ---; ls test; cat test/* | head -80; echo ---; cat src/checkout.ts
+4s Claude 1 tool ok: Read test/cart.test.ts
+4s Claude 1 tool ok: Read package.json
+5s Claude 2 tool ok: Write src/average.ts
+6s Claude 1 tool ok: Edit src/cart.ts
+6s Claude 2 tool ok: Write test/average.test.ts
+6s Claude 2 status {"from":"running","to":"waiting","detail":"Needs your approval"}
+6s Claude 2 approval {"id":"a4f8da1e-cd91-4356-b2d3-17cb8d5dabdd","action":"npm test 2>&1 | tail -30","state":"pending"}
+6s Claude 2 approval {"id":"a4f8da1e-cd91-4356-b2d3-17cb8d5dabdd","action":"npm test 2>&1 | tail -30","state":"allowed"}
+6s Claude 2 status {"from":"waiting","to":"running","detail":"Continuing"}
+7s Claude 1 tool ok: Edit test/cart.test.ts
+7s Claude 2 tool ok: $ npm test 2>&1 | tail -30
+7s Claude 1 status {"from":"running","to":"waiting","detail":"Needs your approval"}
+7s Claude 1 approval {"id":"9e47c944-fec5-4272-9efe-f1bb326fab09","action":"npm test 2>&1 | tail -30","state":"pending"}
+7s Claude 1 approval {"id":"9e47c944-fec5-4272-9efe-f1bb326fab09","action":"npm test 2>&1 | tail -30","state":"allowed"}
+7s Claude 1 status {"from":"waiting","to":"running","detail":"Continuing"}
+8s Claude 2 text I added `averagePrice(lines)` in `src/average.ts`. It calls `cartTotal()` and divides by the total quantity, so the average counts every unit. An empty cart returns 0.
+
+I also added `test/average.test.ts` with two cases: a mixed cart (mug ×2 + tee ×1 = 45 over 3 items, so 15) and an empty cart. `npm test` passes all 5 tests, including the 3 existing ones. I did not commit anything.
+8s Claude 2 usage {"input":136675,"cached":120999,"output":1249}
+8s Claude 2 status {"from":"running","to":"completed"}
+8s Claude 1 tool ok: $ npm test 2>&1 | tail -30
+9s Claude 1 text `cartTotal()` now throws a `RangeError` when any line's quantity is not a whole number of at least 1. The full test suite passes (4 tests, 0 failures).
+
+Changes:
+- **`src/cart.ts`**: each line is checked before its price is added. Anything that is not an integer or is below 1 throws, and the message names the bad quantity and product ID. This covers `0`, negatives, fractions, `NaN` and `Infinity`.
+- **`test/cart.test.ts`**: a new test asserts the throw for `0`, `-1`, `1.5`, `NaN` and `Infinity`.
+
+Callers in `checkout.ts` and `invoice.ts` now get this error for bad quantities instead of a silently wrong total. I did not add handling for it there, since you only asked about `cartTotal()`.
+
+I did not commit anything.
+9s Claude 1 usage {"input":136164,"cached":120622,"output":1660}
+9s Claude 1 status {"from":"running","to":"completed"}

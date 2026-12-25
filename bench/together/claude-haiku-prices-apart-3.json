@@ -1,0 +1,50 @@
+{
+  "pair": "prices",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 3,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T04:17:40.213Z",
+  "outcomes": {
+    "git": {
+      "is": "broken",
+      "why": "its own tests and the hidden ones fail"
+    },
+    "tests": {
+      "is": "stopped",
+      "why": "npm test fails after merging Claude 1"
+    },
+    "back": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "alone": {
+    "a": true,
+    "b": true
+  },
+  "back": {
+    "sent": 1,
+    "usage": {
+      "input": 470375,
+      "cached": 434049,
+      "output": 5439
+    },
+    "seconds": 28,
+    "declined": [
+      "sed -i '' \"s#import { cartTotal } from '../src/cart.ts';#import { cartTotal } from '../src/cart.ts';\\nimport { products } from '../src/catalog.ts';#\" test/cart.test.ts && npm test 2>&1 | tail -15"
+    ]
+  },
+  "usage": {
+    "input": 350461,
+    "cached": 316793,
+    "output": 4188
+  },
+  "seconds": 16,
+  "declined": [
+    "sed -i '' \"s#import { cartTotal } from '../src/cart.ts';#import { cartTotal } from '../src/cart.ts';\\nimport { products } from '../src/catalog.ts';#\" test/cart.test.ts && npm test 2>&1 | tail -15"
+  ]
+}

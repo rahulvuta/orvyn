@@ -1,0 +1,46 @@
+0s Claude 1 task {"text":"Make cartTotal() throw an error if a quantity is not a whole number of at least 1.","typed":true}
+0s Claude 1 user Make cartTotal() throw an error if a quantity is not a whole number of at least 1.
+0s Claude 1 status {"from":"queued","to":"running","detail":"Working"}
+0s Claude 2 task {"text":"Add averagePrice(lines) in a new file src/average.ts. It returns the average price per item in the cart, counting quantities, and 0 for an empty cart. Use cartTotal().","typed":true}
+0s Claude 2 user Add averagePrice(lines) in a new file src/average.ts. It returns the average price per item in the cart, counting quantities, and 0 for an empty cart. Use cartTotal().
+0s Claude 2 status {"from":"queued","to":"running","detail":"Working"}
+4s Claude 1 tool ok: $ ls -la && cat CLAUDE.md AGENTS.md 2>/dev/null; grep -rn "cartTotal" --exclude-dir=node_modules --exclude-dir=.git .
+5s Claude 2 tool ok: $ ls -la && cat CLAUDE.md AGENTS.md 2>/dev/null; find . -path ./node_modules -prune -o -type f -print | grep -v '.git/' | head -100
+7s Claude 1 tool ok: $ cat src/cart.ts test/cart.test.ts package.json README.md && ls src test
+7s Claude 2 tool ok: $ cat package.json README.md src/cart.ts src/catalog.ts test/cart.test.ts; ls src/ test/
+8s Claude 1 status {"from":"running","to":"waiting","detail":"Needs your approval"}
+8s Claude 1 approval {"id":"6d99fd38-c8d7-48e6-9160-9ce99612a1b4","action":"cat test/checkout.test.ts src/checkout.ts && npm test 2>&1 | tail -12","state":"pending"}
+8s Claude 1 approval {"id":"6d99fd38-c8d7-48e6-9160-9ce99612a1b4","action":"cat test/checkout.test.ts src/checkout.ts && npm test 2>&1 | tail -12","state":"allowed"}
+8s Claude 1 status {"from":"waiting","to":"running","detail":"Continuing"}
+9s Claude 2 tool ok: Write src/average.ts
+10s Claude 2 tool ok: Write test/average.test.ts
+11s Claude 1 tool ok: $ cat test/checkout.test.ts src/checkout.ts && npm test 2>&1 | tail -12
+11s Claude 2 status {"from":"running","to":"waiting","detail":"Needs your approval"}
+11s Claude 2 approval {"id":"c65e549c-026c-4ab9-afaf-ad8e65349d9f","action":"npm test 2>&1 | tail -30","state":"pending"}
+11s Claude 2 approval {"id":"c65e549c-026c-4ab9-afaf-ad8e65349d9f","action":"npm test 2>&1 | tail -30","state":"allowed"}
+11s Claude 2 status {"from":"waiting","to":"running","detail":"Continuing"}
+11s Claude 1 text Baseline is green. Now I'll add the check and a test for it.
+13s Claude 1 tool ok: Edit src/cart.ts
+13s Claude 2 tool ok: $ npm test 2>&1 | tail -30
+13s Claude 1 tool ok: Edit test/cart.test.ts
+14s Claude 2 text I added `averagePrice(lines)` in `src/average.ts`. It divides `cartTotal(lines)` by the total quantity, so a mug and a tee come to 15 per item, not 22.5 per line. An empty cart returns 0. So does a cart whose quantities are all zero, which avoids a divide-by-zero NaN.
+
+I also added `test/average.test.ts` with four cases: the mixed cart, a single product, an empty cart, and an all-zero cart. `npm test` passes all 7 tests, including the 3 existing ones. I did not commit anything.
+14s Claude 2 usage {"input":136621,"cached":123964,"output":1665}
+14s Claude 2 status {"from":"running","to":"completed"}
+14s Claude 1 status {"from":"running","to":"waiting","detail":"Needs your approval"}
+14s Claude 1 approval {"id":"afda875b-6e46-492a-b3fa-bcfc2960ea55","action":"npm test 2>&1 | grep -E \"^(ℹ (tests|pass|fail))|✖\"","state":"pending"}
+14s Claude 1 approval {"id":"afda875b-6e46-492a-b3fa-bcfc2960ea55","action":"npm test 2>&1 | grep -E \"^(ℹ (tests|pass|fail))|✖\"","state":"allowed"}
+14s Claude 1 status {"from":"waiting","to":"running","detail":"Continuing"}
+16s Claude 1 tool ok: $ npm test 2>&1 | grep -E "^(ℹ (tests|pass|fail))|✖"
+17s Claude 1 text `cartTotal()` now throws when any line's quantity is not a whole number of at least 1. The test suite passes (4 of 4), including a new test for that case.
+
+The change is in `src/cart.ts`. Each line is checked before its price is added, and the error reads `Invalid quantity for <productId>: <quantity>`. The check uses `Number.isInteger(quantity) && quantity >= 1`, so `0`, negatives, `1.5`, `NaN` and `Infinity` all throw.
+
+In `test/cart.test.ts`, the new test covers those five invalid values.
+
+Because `checkout()` and `invoice()` both call `cartTotal()`, they now throw on bad quantities too. I didn't add checks in either of them.
+
+I haven't committed anything.
+17s Claude 1 usage {"input":209141,"cached":192512,"output":1946}
+17s Claude 1 status {"from":"running","to":"completed"}

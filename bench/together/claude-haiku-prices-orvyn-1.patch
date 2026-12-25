@@ -1,0 +1,73 @@
+diff --git a/src/budget.ts b/src/budget.ts
+new file mode 100644
+index 0000000..3d420cf
+--- /dev/null
++++ b/src/budget.ts
+@@ -0,0 +1,6 @@
++import { products } from './catalog.ts';
++
++// The names of the products that cost at most `dollars`, in catalog order.
++export function affordable(dollars: number): string[] {
++  return products.filter((p) => p.priceCents / 100 <= dollars).map((p) => p.name);
++}
+diff --git a/src/cart.ts b/src/cart.ts
+index 5cfa535..c4424b3 100644
+--- a/src/cart.ts
++++ b/src/cart.ts
+@@ -2,7 +2,8 @@ import { findProduct } from './catalog.ts';
+ 
+ export type Line = { productId: string; quantity: number };
+ 
+-/** The price of everything in the cart. */
++/** The price of everything in the cart, in dollars. Sums in whole cents to avoid float drift. */
+ export function cartTotal(lines: Line[]): number {
+-  return lines.reduce((sum, line) => sum + findProduct(line.productId).price * line.quantity, 0);
++  const cents = lines.reduce((sum, line) => sum + findProduct(line.productId).priceCents * line.quantity, 0);
++  return cents / 100;
+ }
+diff --git a/src/catalog.ts b/src/catalog.ts
+index 4d28124..01550de 100644
+--- a/src/catalog.ts
++++ b/src/catalog.ts
+@@ -1,9 +1,10 @@
+-export type Product = { id: string; name: string; price: number };
++/** `priceCents` is in whole cents, e.g. 1250 is $12.50. */
++export type Product = { id: string; name: string; priceCents: number };
+ 
+ export const products: Product[] = [
+-  { id: 'mug', name: 'Mug', price: 12.5 },
+-  { id: 'tee', name: 'T-shirt', price: 20 },
+-  { id: 'lamp', name: 'Desk lamp', price: 48.99 },
++  { id: 'mug', name: 'Mug', priceCents: 1250 },
++  { id: 'tee', name: 'T-shirt', priceCents: 2000 },
++  { id: 'lamp', name: 'Desk lamp', priceCents: 4899 },
+ ];
+ 
+ export function findProduct(id: string): Product {
+diff --git a/test/budget.test.ts b/test/budget.test.ts
+new file mode 100644
+index 0000000..73466c2
+--- /dev/null
++++ b/test/budget.test.ts
+@@ -0,0 +1,9 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { affordable } from '../src/budget.ts';
++
++test('lists products at or under the budget, in catalog order', () => {
++  assert.deepEqual(affordable(20), ['Mug', 'T-shirt']);
++  assert.deepEqual(affordable(100), ['Mug', 'T-shirt', 'Desk lamp']);
++  assert.deepEqual(affordable(12.49), []);
++});
+diff --git a/test/cart.test.ts b/test/cart.test.ts
+index 1493d02..67375e6 100644
+--- a/test/cart.test.ts
++++ b/test/cart.test.ts
+@@ -6,3 +6,7 @@ test('adds up the cart', () => {
+   assert.equal(cartTotal([{ productId: 'mug', quantity: 2 }, { productId: 'tee', quantity: 1 }]), 45);
+   assert.equal(cartTotal([]), 0);
+ });
++
++test('sums prices in cents, returns dollars', () => {
++  assert.equal(cartTotal([{ productId: 'lamp', quantity: 1 }, { productId: 'mug', quantity: 3 }]), 86.49);
++});

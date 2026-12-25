@@ -1,0 +1,32 @@
+{
+  "pair": "prices",
+  "clash": true,
+  "arm": "orvyn",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T04:13:50.838Z",
+  "outcomes": {
+    "orvyn": {
+      "is": "broken",
+      "why": "its own tests pass, the hidden ones fail"
+    }
+  },
+  "orvyn": {
+    "warned": null,
+    "blocked": 1,
+    "messages": 1
+  },
+  "usage": {
+    "input": 861666,
+    "cached": 774743,
+    "output": 7525
+  },
+  "seconds": 35,
+  "declined": [
+    "cat > src/catalog.ts <<'EOF'\n/** `priceCents` is in whole cents, e.g. 1250 is $12.50. */\nexport type Product = { id: string; name: string; priceCents: number };\n\nexport const products: Product[] = [\n  { id: 'mug', name: 'Mug', priceCents: 1250 },\n  { id: 'tee', name: 'T-shirt', priceCents: 2000 },\n ",
+    "npm test 2>&1 | grep -E \"^(✔|✖|ℹ (pass|fail))\"; echo \"exit ${PIPESTATUS[0]}\"; npm test >/dev/null 2>&1; echo \"npm test exit $?\""
+  ]
+}

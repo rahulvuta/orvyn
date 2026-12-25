@@ -1,0 +1,31 @@
+{
+  "pair": "receipt",
+  "clash": true,
+  "arm": "orvyn",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T04:18:31.307Z",
+  "outcomes": {
+    "orvyn": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "orvyn": {
+    "warned": null,
+    "blocked": 1,
+    "messages": 0
+  },
+  "usage": {
+    "input": 721532,
+    "cached": 682686,
+    "output": 5690
+  },
+  "seconds": 53,
+  "declined": [
+    "npm test 2>&1 | tail -15; echo \"exit=${PIPESTATUS[0]}\""
+  ]
+}

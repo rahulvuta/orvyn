@@ -1,0 +1,69 @@
+diff --git a/src/checkout.ts b/src/checkout.ts
+index 138af22..a52dfcf 100644
+--- a/src/checkout.ts
++++ b/src/checkout.ts
+@@ -1,8 +1,12 @@
+ import { cartTotal, type Line } from './cart.ts';
+ 
+-export type Receipt = { charged: number; items: number };
++export type Money = { amount: number; currency: 'USD' };
++export type Receipt = { charged: Money; items: number };
+ 
+ export function checkout(lines: Line[]): Receipt {
+   if (!lines.length) throw new Error('The cart is empty');
+-  return { charged: cartTotal(lines), items: lines.reduce((n, l) => n + l.quantity, 0) };
++  return {
++    charged: { amount: cartTotal(lines), currency: 'USD' },
++    items: lines.reduce((n, l) => n + l.quantity, 0),
++  };
+ }
+diff --git a/src/points.ts b/src/points.ts
+new file mode 100644
+index 0000000..de5d783
+--- /dev/null
++++ b/src/points.ts
+@@ -0,0 +1,8 @@
++import type { Receipt } from './checkout.ts';
++
++/** One loyalty point for each whole dollar charged. */
++export function points(receipt: Receipt): number {
++  // Round to cents first so float noise (e.g. 39.99999999) can't drop a dollar.
++  const cents = Math.round(receipt.charged.amount * 100);
++  return Math.floor(cents / 100);
++}
+diff --git a/test/checkout.test.ts b/test/checkout.test.ts
+index ec647ce..df1b1bc 100644
+--- a/test/checkout.test.ts
++++ b/test/checkout.test.ts
+@@ -4,7 +4,7 @@ import { checkout } from '../src/checkout.ts';
+ import { invoice } from '../src/invoice.ts';
+ 
+ test('charges the cart total', () => {
+-  assert.deepEqual(checkout([{ productId: 'tee', quantity: 2 }]), { charged: 40, items: 2 });
++  assert.deepEqual(checkout([{ productId: 'tee', quantity: 2 }]), { charged: { amount: 40, currency: 'USD' }, items: 2 });
+   assert.throws(() => checkout([]), /empty/);
+ });
+ 
+diff --git a/test/points.test.ts b/test/points.test.ts
+new file mode 100644
+index 0000000..d9fceba
+--- /dev/null
++++ b/test/points.test.ts
+@@ -0,0 +1,17 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { checkout } from '../src/checkout.ts';
++import { points } from '../src/points.ts';
++
++test('one point per whole dollar charged', () => {
++  const usd = (amount: number) => ({ charged: { amount, currency: 'USD' as const }, items: 1 });
++  assert.equal(points(usd(40)), 40);
++  assert.equal(points(usd(45.5)), 45);
++  assert.equal(points(usd(0.99)), 0);
++  assert.equal(points(usd(0)), 0);
++});
++
++test('points from a real checkout', () => {
++  // 48.99 * 3 is not exact in floating point; the cents rounding keeps it at 146.
++  assert.equal(points(checkout([{ productId: 'lamp', quantity: 3 }])), 146);
++});

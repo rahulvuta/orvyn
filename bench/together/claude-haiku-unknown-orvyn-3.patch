@@ -1,0 +1,106 @@
+diff --git a/src/cart.ts b/src/cart.ts
+index 5cfa535..a503b57 100644
+--- a/src/cart.ts
++++ b/src/cart.ts
+@@ -2,7 +2,10 @@ import { findProduct } from './catalog.ts';
+ 
+ export type Line = { productId: string; quantity: number };
+ 
+-/** The price of everything in the cart. */
++/** The price of everything in the cart. Lines for removed products are left out. */
+ export function cartTotal(lines: Line[]): number {
+-  return lines.reduce((sum, line) => sum + findProduct(line.productId).price * line.quantity, 0);
++  return lines.reduce((sum, line) => {
++    const product = findProduct(line.productId);
++    return product ? sum + product.price * line.quantity : sum;
++  }, 0);
+ }
+diff --git a/src/catalog.ts b/src/catalog.ts
+index 4d28124..b160474 100644
+--- a/src/catalog.ts
++++ b/src/catalog.ts
+@@ -6,8 +6,7 @@ export const products: Product[] = [
+   { id: 'lamp', name: 'Desk lamp', price: 48.99 },
+ ];
+ 
+-export function findProduct(id: string): Product {
+-  const product = products.find((p) => p.id === id);
+-  if (!product) throw new Error(`Unknown product: ${id}`);
+-  return product;
++/** Returns undefined when the product has been removed from the catalog. */
++export function findProduct(id: string): Product | undefined {
++  return products.find((p) => p.id === id);
+ }
+diff --git a/src/invoice.ts b/src/invoice.ts
+index 903fd70..8a861e1 100644
+--- a/src/invoice.ts
++++ b/src/invoice.ts
+@@ -2,6 +2,9 @@ import { cartTotal, type Line } from './cart.ts';
+ import { findProduct } from './catalog.ts';
+ 
+ export function invoice(lines: Line[]): string {
+-  const rows = lines.map((l) => `${l.quantity} x ${findProduct(l.productId).name}`);
++  const rows = lines.flatMap((l) => {
++    const product = findProduct(l.productId);
++    return product ? [`${l.quantity} x ${product.name}`] : [];
++  });
+   return [...rows, `Total: $${cartTotal(lines).toFixed(2)}`].join('\n');
+ }
+diff --git a/src/wishlist.ts b/src/wishlist.ts
+new file mode 100644
+index 0000000..b688229
+--- /dev/null
++++ b/src/wishlist.ts
+@@ -0,0 +1,10 @@
++import { findProduct } from './catalog.ts';
++
++/** The names of the products with these ids, in the same order. Throws on an unknown id. */
++export function wishlist(ids: string[]): string[] {
++  return ids.map((id) => {
++    const product = findProduct(id);
++    if (!product) throw new Error(`Unknown product: ${id}`);
++    return product.name;
++  });
++}
+diff --git a/test/cart.test.ts b/test/cart.test.ts
+index 1493d02..2fae8a5 100644
+--- a/test/cart.test.ts
++++ b/test/cart.test.ts
+@@ -6,3 +6,7 @@ test('adds up the cart', () => {
+   assert.equal(cartTotal([{ productId: 'mug', quantity: 2 }, { productId: 'tee', quantity: 1 }]), 45);
+   assert.equal(cartTotal([]), 0);
+ });
++
++test('leaves out lines for removed products', () => {
++  assert.equal(cartTotal([{ productId: 'mug', quantity: 2 }, { productId: 'gone', quantity: 5 }]), 25);
++});
+diff --git a/test/checkout.test.ts b/test/checkout.test.ts
+index ec647ce..62c0efa 100644
+--- a/test/checkout.test.ts
++++ b/test/checkout.test.ts
+@@ -11,3 +11,7 @@ test('charges the cart total', () => {
+ test('prints dollars on the invoice', () => {
+   assert.equal(invoice([{ productId: 'mug', quantity: 1 }]), '1 x Mug\nTotal: $12.50');
+ });
++
++test('invoice leaves out lines for removed products', () => {
++  assert.equal(invoice([{ productId: 'mug', quantity: 1 }, { productId: 'gone', quantity: 3 }]), '1 x Mug\nTotal: $12.50');
++});
+diff --git a/test/wishlist.test.ts b/test/wishlist.test.ts
+new file mode 100644
+index 0000000..6a8f6e2
+--- /dev/null
++++ b/test/wishlist.test.ts
+@@ -0,0 +1,12 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { wishlist } from '../src/wishlist.ts';
++
++test('returns the names of the products', () => {
++  assert.deepEqual(wishlist(['lamp', 'mug']), ['Desk lamp', 'Mug']);
++  assert.deepEqual(wishlist([]), []);
++});
++
++test('throws an error naming an unknown id', () => {
++  assert.throws(() => wishlist(['mug', 'nope']), /nope/);
++});

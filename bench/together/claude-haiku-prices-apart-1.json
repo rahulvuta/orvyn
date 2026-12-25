@@ -1,0 +1,52 @@
+{
+  "pair": "prices",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T04:14:47.885Z",
+  "outcomes": {
+    "git": {
+      "is": "broken",
+      "why": "its own tests and the hidden ones fail"
+    },
+    "tests": {
+      "is": "stopped",
+      "why": "npm test fails after merging Claude 1"
+    },
+    "back": {
+      "is": "broken",
+      "why": "its own tests pass, the hidden ones fail"
+    }
+  },
+  "alone": {
+    "a": false,
+    "b": true
+  },
+  "back": {
+    "sent": 1,
+    "usage": {
+      "input": 630014,
+      "cached": 547558,
+      "output": 5623
+    },
+    "seconds": 25,
+    "declined": [
+      "cat > src/catalog.ts <<'EOF'\nexport type Product = { id: string; name: string; priceCents: number };\n\nexport const products: Product[] = [\n  { id: 'mug', name: 'Mug', priceCents: 1250 },\n  { id: 'tee', name: 'T-shirt', priceCents: 2000 },\n  { id: 'lamp', name: 'Desk lamp', priceCents: 4899 },\n];\n\nex",
+      "npm test > $TMPDIR/out.txt 2>&1; echo \"exit $?\"; grep -E \"^ℹ (tests|pass|fail)\" $TMPDIR/out.txt",
+      "npm test 2>&1 | tail -12; echo \"exit ${PIPESTATUS[0]}\""
+    ]
+  },
+  "usage": {
+    "input": 414811,
+    "cached": 335790,
+    "output": 4335
+  },
+  "seconds": 15,
+  "declined": [
+    "cat > src/catalog.ts <<'EOF'\nexport type Product = { id: string; name: string; priceCents: number };\n\nexport const products: Product[] = [\n  { id: 'mug', name: 'Mug', priceCents: 1250 },\n  { id: 'tee', name: 'T-shirt', priceCents: 2000 },\n  { id: 'lamp', name: 'Desk lamp', priceCents: 4899 },\n];\n\nex"
+  ]
+}

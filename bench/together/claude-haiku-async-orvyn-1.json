@@ -1,0 +1,31 @@
+{
+  "pair": "async",
+  "clash": true,
+  "arm": "orvyn",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T04:24:54.205Z",
+  "outcomes": {
+    "orvyn": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "orvyn": {
+    "warned": null,
+    "blocked": 2,
+    "messages": 3
+  },
+  "usage": {
+    "input": 1471755,
+    "cached": 1420005,
+    "output": 12596
+  },
+  "seconds": 48,
+  "declined": [
+    "cat src/savings.ts; echo ---; cat test/savings.test.ts; echo ---; npm test 2>&1 | tail -40; echo EXIT=${PIPESTATUS[0]}"
+  ]
+}

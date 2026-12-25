@@ -10,6 +10,27 @@ Several agents can each do good work that breaks when it comes together, and Git
 - **Work** in parallel, with Claude and Codex reviewing each other's changes. If their unfinished work breaks together, you and they know before either hands in.
 - **Land** only what passes together and what you approve, on a branch of its own.
 
+![Two agents on the canvas. A red wire between them says: Together, this test fails, a $20 cart pays for shipping](docs/images/breaks-together.png)
+
+Both agents are done and each one's tests pass. Orvyn has already run their work together and found the test that fails.
+
+![The merge line. The first change has landed. The second is blocked: it passes by itself and fails with the landed code](docs/images/blocked.png)
+
+The first change has landed, so the second is blocked, with the proof next to the code. Its agent gets the same proof and fixes it.
+
+## Does it work?
+
+We gave two agents tasks that break each other although Git merges them without a conflict: 6 such pairs, 3 times each, with Claude Haiku. What landed in those 18 runs, checked by tests the agents never saw:
+
+| | Works | Broken code landed | Stopped for a person |
+|---|---|---|---|
+| Git alone | 0 | 18 | 0 |
+| Git, and tests after each merge | 0 | 4 | 14 |
+| The same, and a script sends failures back to the agent | 12 | 6 | 0 |
+| **Orvyn** | **17** | **1** | **0** |
+
+Orvyn's agents used about 20% more tokens than the script's. We chose the pairs, the shop they work on is small and 18 runs are few, so this shows what happens when tasks clash and not how often they do. The rules were published before the runs. All of them, what went wrong in the one that broke, and the two rounds before are in [bench/README.md](bench/README.md#two-agents-at-once).
+
 The plan and the state of every phase are in [docs/PHASES.md](docs/PHASES.md).
 
 ## Run it

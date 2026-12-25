@@ -1,0 +1,51 @@
+{
+  "pair": "async",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 3,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T04:27:46.108Z",
+  "outcomes": {
+    "git": {
+      "is": "broken",
+      "why": "its own tests and the hidden ones fail"
+    },
+    "tests": {
+      "is": "stopped",
+      "why": "npm test fails after merging Claude 1"
+    },
+    "back": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "alone": {
+    "a": true,
+    "b": true
+  },
+  "back": {
+    "sent": 1,
+    "usage": {
+      "input": 629693,
+      "cached": 593406,
+      "output": 8114
+    },
+    "seconds": 37,
+    "declined": [
+      "for f in src/*.ts test/*.ts README.md; do echo \"=== $f\"; cat \"$f\"; done",
+      "npm test 2>&1 | tail -12; echo \"exit=${PIPESTATUS[0]}\""
+    ]
+  },
+  "usage": {
+    "input": 418746,
+    "cached": 386816,
+    "output": 6251
+  },
+  "seconds": 21,
+  "declined": [
+    "for f in src/*.ts test/*.ts README.md; do echo \"=== $f\"; cat \"$f\"; done"
+  ]
+}

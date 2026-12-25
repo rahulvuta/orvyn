@@ -1,0 +1,53 @@
+{
+  "pair": "receipt",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 2,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T04:20:32.455Z",
+  "outcomes": {
+    "git": {
+      "is": "broken",
+      "why": "its own tests and the hidden ones fail"
+    },
+    "tests": {
+      "is": "stopped",
+      "why": "npm test fails after merging Claude 2"
+    },
+    "back": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "alone": {
+    "a": true,
+    "b": true
+  },
+  "back": {
+    "sent": 1,
+    "usage": {
+      "input": 620599,
+      "cached": 582206,
+      "output": 6709
+    },
+    "seconds": 30,
+    "declined": [
+      "cat > src/checkout.ts <<'EOF'\nimport { cartTotal, type Line } from './cart.ts';\n\nexport type Money = { amount: number; currency: 'USD' };\nexport type Receipt = { charged: Money; items: number };\n\nexport function checkout(lines: Line[]): Receipt {\n  if (!lines.length) throw new Error('The cart is emp",
+      "cat > test/points.test.ts <<'EOF'\nimport assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { checkout } from '../src/checkout.ts';\nimport { points } from '../src/points.ts';\n\ntest('one point per whole dollar charged', () => {\n  assert.equal(points({ charged: 40, items: 2 }),",
+      "npm test 2>&1 | grep -E \"^ℹ (tests|pass|fail)|✖\"; echo \"exit=${PIPESTATUS[0]}\""
+    ]
+  },
+  "usage": {
+    "input": 417387,
+    "cached": 384232,
+    "output": 4372
+  },
+  "seconds": 13,
+  "declined": [
+    "cat > src/checkout.ts <<'EOF'\nimport { cartTotal, type Line } from './cart.ts';\n\nexport type Money = { amount: number; currency: 'USD' };\nexport type Receipt = { charged: Money; items: number };\n\nexport function checkout(lines: Line[]): Receipt {\n  if (!lines.length) throw new Error('The cart is emp",
+    "cat > test/points.test.ts <<'EOF'\nimport assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { checkout } from '../src/checkout.ts';\nimport { points } from '../src/points.ts';\n\ntest('one point per whole dollar charged', () => {\n  assert.equal(points({ charged: 40, items: 2 }),"
+  ]
+}

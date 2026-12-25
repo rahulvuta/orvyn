@@ -1,0 +1,52 @@
+{
+  "pair": "async",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T04:24:08.330Z",
+  "outcomes": {
+    "git": {
+      "is": "broken",
+      "why": "its own tests and the hidden ones fail"
+    },
+    "tests": {
+      "is": "stopped",
+      "why": "npm test fails after merging Claude 1"
+    },
+    "back": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "alone": {
+    "a": true,
+    "b": true
+  },
+  "back": {
+    "sent": 1,
+    "usage": {
+      "input": 575427,
+      "cached": 534915,
+      "output": 7900
+    },
+    "seconds": 38,
+    "declined": [
+      "for f in package.json README.md src/*.ts test/*.ts; do echo \"=== $f\"; cat \"$f\"; echo; done",
+      "npm test 2>&1 | tail -12; echo \"exit=${PIPESTATUS[0]}\"; grep -rn \"savings\\|cartTotal\\|findProduct\\|checkout(\\|invoice(\" src test | grep -v \"^test/\\|import\"",
+      "npm test 2>&1 | tail -12; echo \"exit=${PIPESTATUS[0]}\""
+    ]
+  },
+  "usage": {
+    "input": 354606,
+    "cached": 318975,
+    "output": 5754
+  },
+  "seconds": 21,
+  "declined": [
+    "for f in package.json README.md src/*.ts test/*.ts; do echo \"=== $f\"; cat \"$f\"; echo; done"
+  ]
+}

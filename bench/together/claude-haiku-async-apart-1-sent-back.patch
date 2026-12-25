@@ -1,0 +1,132 @@
+diff --git a/src/cart.ts b/src/cart.ts
+index 5cfa535..3404b80 100644
+--- a/src/cart.ts
++++ b/src/cart.ts
+@@ -3,6 +3,9 @@ import { findProduct } from './catalog.ts';
+ export type Line = { productId: string; quantity: number };
+ 
+ /** The price of everything in the cart. */
+-export function cartTotal(lines: Line[]): number {
+-  return lines.reduce((sum, line) => sum + findProduct(line.productId).price * line.quantity, 0);
++export async function cartTotal(lines: Line[]): Promise<number> {
++  const prices = await Promise.all(
++    lines.map(async (line) => (await findProduct(line.productId)).price * line.quantity),
++  );
++  return prices.reduce((sum, price) => sum + price, 0);
+ }
+diff --git a/src/catalog.ts b/src/catalog.ts
+index 4d28124..d8458a5 100644
+--- a/src/catalog.ts
++++ b/src/catalog.ts
+@@ -6,7 +6,7 @@ export const products: Product[] = [
+   { id: 'lamp', name: 'Desk lamp', price: 48.99 },
+ ];
+ 
+-export function findProduct(id: string): Product {
++export async function findProduct(id: string): Promise<Product> {
+   const product = products.find((p) => p.id === id);
+   if (!product) throw new Error(`Unknown product: ${id}`);
+   return product;
+diff --git a/src/checkout.ts b/src/checkout.ts
+index 138af22..bb9e62b 100644
+--- a/src/checkout.ts
++++ b/src/checkout.ts
+@@ -2,7 +2,7 @@ import { cartTotal, type Line } from './cart.ts';
+ 
+ export type Receipt = { charged: number; items: number };
+ 
+-export function checkout(lines: Line[]): Receipt {
++export async function checkout(lines: Line[]): Promise<Receipt> {
+   if (!lines.length) throw new Error('The cart is empty');
+-  return { charged: cartTotal(lines), items: lines.reduce((n, l) => n + l.quantity, 0) };
++  return { charged: await cartTotal(lines), items: lines.reduce((n, l) => n + l.quantity, 0) };
+ }
+diff --git a/src/invoice.ts b/src/invoice.ts
+index 903fd70..e611cb7 100644
+--- a/src/invoice.ts
++++ b/src/invoice.ts
+@@ -1,7 +1,9 @@
+ import { cartTotal, type Line } from './cart.ts';
+ import { findProduct } from './catalog.ts';
+ 
+-export function invoice(lines: Line[]): string {
+-  const rows = lines.map((l) => `${l.quantity} x ${findProduct(l.productId).name}`);
+-  return [...rows, `Total: $${cartTotal(lines).toFixed(2)}`].join('\n');
++export async function invoice(lines: Line[]): Promise<string> {
++  const rows = await Promise.all(
++    lines.map(async (l) => `${l.quantity} x ${(await findProduct(l.productId)).name}`),
++  );
++  return [...rows, `Total: $${(await cartTotal(lines)).toFixed(2)}`].join('\n');
+ }
+diff --git a/src/savings.ts b/src/savings.ts
+new file mode 100644
+index 0000000..9a81074
+--- /dev/null
++++ b/src/savings.ts
+@@ -0,0 +1,6 @@
++import { cartTotal, type Line } from './cart.ts';
++
++/** How many dollars cheaper `after` is than `before`. Negative if `after` costs more. */
++export async function savings(before: Line[], after: Line[]): Promise<number> {
++  return (await cartTotal(before)) - (await cartTotal(after));
++}
+diff --git a/test/cart.test.ts b/test/cart.test.ts
+index 1493d02..cb581b4 100644
+--- a/test/cart.test.ts
++++ b/test/cart.test.ts
+@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
+ import { test } from 'node:test';
+ import { cartTotal } from '../src/cart.ts';
+ 
+-test('adds up the cart', () => {
+-  assert.equal(cartTotal([{ productId: 'mug', quantity: 2 }, { productId: 'tee', quantity: 1 }]), 45);
+-  assert.equal(cartTotal([]), 0);
++test('adds up the cart', async () => {
++  assert.equal(await cartTotal([{ productId: 'mug', quantity: 2 }, { productId: 'tee', quantity: 1 }]), 45);
++  assert.equal(await cartTotal([]), 0);
+ });
+diff --git a/test/checkout.test.ts b/test/checkout.test.ts
+index ec647ce..7e4252b 100644
+--- a/test/checkout.test.ts
++++ b/test/checkout.test.ts
+@@ -3,11 +3,11 @@ import { test } from 'node:test';
+ import { checkout } from '../src/checkout.ts';
+ import { invoice } from '../src/invoice.ts';
+ 
+-test('charges the cart total', () => {
+-  assert.deepEqual(checkout([{ productId: 'tee', quantity: 2 }]), { charged: 40, items: 2 });
+-  assert.throws(() => checkout([]), /empty/);
++test('charges the cart total', async () => {
++  assert.deepEqual(await checkout([{ productId: 'tee', quantity: 2 }]), { charged: 40, items: 2 });
++  await assert.rejects(checkout([]), /empty/);
+ });
+ 
+-test('prints dollars on the invoice', () => {
+-  assert.equal(invoice([{ productId: 'mug', quantity: 1 }]), '1 x Mug\nTotal: $12.50');
++test('prints dollars on the invoice', async () => {
++  assert.equal(await invoice([{ productId: 'mug', quantity: 1 }]), '1 x Mug\nTotal: $12.50');
+ });
+diff --git a/test/savings.test.ts b/test/savings.test.ts
+new file mode 100644
+index 0000000..66f3c6c
+--- /dev/null
++++ b/test/savings.test.ts
+@@ -0,0 +1,18 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { savings } from '../src/savings.ts';
++
++test('returns how many dollars cheaper the second cart is', async () => {
++  const before = [{ productId: 'mug', quantity: 2 }, { productId: 'tee', quantity: 1 }];
++  const after = [{ productId: 'mug', quantity: 1 }, { productId: 'tee', quantity: 1 }];
++  assert.equal(await savings(before, after), 12.5);
++});
++
++test('is zero for identical carts and empty carts', async () => {
++  assert.equal(await savings([{ productId: 'lamp', quantity: 1 }], [{ productId: 'lamp', quantity: 1 }]), 0);
++  assert.equal(await savings([], []), 0);
++});
++
++test('is negative when the second cart costs more', async () => {
++  assert.equal(await savings([], [{ productId: 'mug', quantity: 1 }]), -12.5);
++});

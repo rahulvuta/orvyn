@@ -1,0 +1,31 @@
+{
+  "pair": "unknown",
+  "clash": true,
+  "arm": "orvyn",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T04:23:20.679Z",
+  "outcomes": {
+    "orvyn": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "orvyn": {
+    "warned": null,
+    "blocked": 1,
+    "messages": 0
+  },
+  "usage": {
+    "input": 847769,
+    "cached": 807698,
+    "output": 6274
+  },
+  "seconds": 42,
+  "declined": [
+    "registry.npmjs.org"
+  ]
+}

@@ -109,6 +109,27 @@ There are 8, in [pairs.ts](pairs.ts). In 6 of them the two tasks break each othe
 
 A break that never happens because the agents talked to each other counts as "works", the same as one that was caught and fixed. "Each right alone" says whether both agents did their own task right when apart. If not, the result says little about working together.
 
+## What the third round says
+
+Claude Haiku at low effort, three runs of each pair, on 24 December 2026, with the version of Orvyn in this repository. All numbers are in [RESULTS.md](RESULTS.md). Of the 18 runs with pairs that break each other:
+
+| | Works | Broken code landed | Stopped for a person |
+|---|---|---|---|
+| Git alone | 0 | 18 | 0 |
+| Git and tests | 0 | 4 | 14 |
+| Git and tests, sent back | 12 | 6 | 0 |
+| Orvyn | 17 | 1 | 0 |
+
+- **Orvyn's one broken run is in `prices`, and so are two of the script's six.** In all three the agent did not only store cents but also renamed `price` to `priceCents`. Its task does not rule that out, but our hidden test reads `price`. The other agent's code was fixed to fit the new name and its tests pass. The test was fixed before the runs, so all three count as broken. In the second round one of the script's five was the same case.
+- **The script's other four broke unnoticed:** all 3 of `rename` and one of `receipt`, where no test fails. Orvyn got all of these right.
+- **Tests alone would not have been enough.** In 9 of the 18 runs Orvyn sent a change back although its tests passed, because code that had just landed is used by it or uses it.
+- **Nothing was left for a person.** The three stops of the second round did not come back. Orvyn never had to close a change itself, so these runs say nothing about that fix.
+- **Orvyn still cost more.** Its agents took 866,000 new tokens in and 135,000 out, against 712,000 and 112,000 for the script: 22% and 21% more. It took 680 seconds against 507.
+- **Previews never warned in time, and stating assumptions did not help.** The runs are too short for the first. Of the 9 assumptions that agents tried to state, Orvyn refused 6.
+- **In the 2 pairs that go well together** all four ways got all 6 runs right, and Orvyn blocked nothing.
+
+Both rounds together, Orvyn got 32 of 36 clashing runs right, stopped 3 and landed broken code in 1. The script got 25 right and landed broken code in 11.
+
 ## What the second round says
 
 Claude Haiku at low effort, three runs of each pair, on 24 December 2026, after the change and before the fixes that the third round tests. Every run is in [together/second](together/second). Of the 18 runs with pairs that break each other:

@@ -1,0 +1,50 @@
+{
+  "pair": "cents",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 3,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T04:16:48.250Z",
+  "outcomes": {
+    "git": {
+      "is": "broken",
+      "why": "its own tests and the hidden ones fail"
+    },
+    "tests": {
+      "is": "stopped",
+      "why": "npm test fails after merging Claude 1"
+    },
+    "back": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "alone": {
+    "a": true,
+    "b": true
+  },
+  "back": {
+    "sent": 1,
+    "usage": {
+      "input": 597026,
+      "cached": 558997,
+      "output": 7559
+    },
+    "seconds": 30,
+    "declined": [
+      "for f in README.md package.json src/*.ts test/*.ts; do echo \"=== $f\"; cat \"$f\"; done"
+    ]
+  },
+  "usage": {
+    "input": 419397,
+    "cached": 384940,
+    "output": 5815
+  },
+  "seconds": 17,
+  "declined": [
+    "for f in README.md package.json src/*.ts test/*.ts; do echo \"=== $f\"; cat \"$f\"; done"
+  ]
+}

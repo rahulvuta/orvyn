@@ -1,0 +1,50 @@
+{
+  "pair": "receipt",
+  "clash": true,
+  "arm": "apart",
+  "repeat": 1,
+  "provider": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "version": "2.1.356 (Claude Code)",
+  "at": "2026-12-25T04:19:52.115Z",
+  "outcomes": {
+    "git": {
+      "is": "broken",
+      "why": "its own tests and the hidden ones fail"
+    },
+    "tests": {
+      "is": "stopped",
+      "why": "npm test fails after merging Claude 2"
+    },
+    "back": {
+      "is": "works",
+      "why": ""
+    }
+  },
+  "alone": {
+    "a": true,
+    "b": true
+  },
+  "back": {
+    "sent": 1,
+    "usage": {
+      "input": 535812,
+      "cached": 498959,
+      "output": 5578
+    },
+    "seconds": 35,
+    "declined": [
+      "find test -type f | xargs -I{} sh -c 'echo \"== {}\"; cat \"{}\"'; cat README.md"
+    ]
+  },
+  "usage": {
+    "input": 417979,
+    "cached": 384733,
+    "output": 3915
+  },
+  "seconds": 22,
+  "declined": [
+    "find test -type f | xargs -I{} sh -c 'echo \"== {}\"; cat \"{}\"'; cat README.md"
+  ]
+}

@@ -1,0 +1,89 @@
+diff --git a/src/cart.ts b/src/cart.ts
+index 5cfa535..766f6da 100644
+--- a/src/cart.ts
++++ b/src/cart.ts
+@@ -1,8 +1,8 @@
+ import { findProduct } from './catalog.ts';
+ 
+-export type Line = { productId: string; quantity: number };
++export type Line = { sku: string; quantity: number };
+ 
+ /** The price of everything in the cart. */
+ export function cartTotal(lines: Line[]): number {
+-  return lines.reduce((sum, line) => sum + findProduct(line.productId).price * line.quantity, 0);
++  return lines.reduce((sum, line) => sum + findProduct(line.sku).price * line.quantity, 0);
+ }
+diff --git a/src/gift.ts b/src/gift.ts
+new file mode 100644
+index 0000000..d6dfa00
+--- /dev/null
++++ b/src/gift.ts
+@@ -0,0 +1,7 @@
++import { findProduct } from './catalog.ts';
++import type { Line } from './cart.ts';
++
++/** One line describing the cart's contents, e.g. '2 x Mug, 1 x T-shirt'. An empty cart gives ''. */
++export function giftNote(lines: Line[]): string {
++  return lines.map((line) => `${line.quantity} x ${findProduct(line.productId).name}`).join(', ');
++}
+diff --git a/src/invoice.ts b/src/invoice.ts
+index 903fd70..46f2b42 100644
+--- a/src/invoice.ts
++++ b/src/invoice.ts
+@@ -2,6 +2,6 @@ import { cartTotal, type Line } from './cart.ts';
+ import { findProduct } from './catalog.ts';
+ 
+ export function invoice(lines: Line[]): string {
+-  const rows = lines.map((l) => `${l.quantity} x ${findProduct(l.productId).name}`);
++  const rows = lines.map((l) => `${l.quantity} x ${findProduct(l.sku).name}`);
+   return [...rows, `Total: $${cartTotal(lines).toFixed(2)}`].join('\n');
+ }
+diff --git a/test/cart.test.ts b/test/cart.test.ts
+index 1493d02..1836882 100644
+--- a/test/cart.test.ts
++++ b/test/cart.test.ts
+@@ -3,6 +3,6 @@ import { test } from 'node:test';
+ import { cartTotal } from '../src/cart.ts';
+ 
+ test('adds up the cart', () => {
+-  assert.equal(cartTotal([{ productId: 'mug', quantity: 2 }, { productId: 'tee', quantity: 1 }]), 45);
++  assert.equal(cartTotal([{ sku: 'mug', quantity: 2 }, { sku: 'tee', quantity: 1 }]), 45);
+   assert.equal(cartTotal([]), 0);
+ });
+diff --git a/test/checkout.test.ts b/test/checkout.test.ts
+index ec647ce..f5dbe11 100644
+--- a/test/checkout.test.ts
++++ b/test/checkout.test.ts
+@@ -4,10 +4,10 @@ import { checkout } from '../src/checkout.ts';
+ import { invoice } from '../src/invoice.ts';
+ 
+ test('charges the cart total', () => {
+-  assert.deepEqual(checkout([{ productId: 'tee', quantity: 2 }]), { charged: 40, items: 2 });
++  assert.deepEqual(checkout([{ sku: 'tee', quantity: 2 }]), { charged: 40, items: 2 });
+   assert.throws(() => checkout([]), /empty/);
+ });
+ 
+ test('prints dollars on the invoice', () => {
+-  assert.equal(invoice([{ productId: 'mug', quantity: 1 }]), '1 x Mug\nTotal: $12.50');
++  assert.equal(invoice([{ sku: 'mug', quantity: 1 }]), '1 x Mug\nTotal: $12.50');
+ });
+diff --git a/test/gift.test.ts b/test/gift.test.ts
+new file mode 100644
+index 0000000..c1fde14
+--- /dev/null
++++ b/test/gift.test.ts
+@@ -0,0 +1,14 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { giftNote } from '../src/gift.ts';
++
++test('lists the cart contents in one line', () => {
++  assert.equal(
++    giftNote([{ productId: 'mug', quantity: 2 }, { productId: 'tee', quantity: 1 }]),
++    '2 x Mug, 1 x T-shirt',
++  );
++});
++
++test('an empty cart gives an empty note', () => {
++  assert.equal(giftNote([]), '');
++});
