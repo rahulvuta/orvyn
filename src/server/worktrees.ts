@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, realpathSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { existsSync, lstatSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
@@ -47,29 +47,34 @@ export async function addWorktree(repo: string, path: string, branch: string, ba
   await changeWorktrees(repo, ['add', '-q', '-b', branch, path, base]);
 }
 
-/** Everything the agent changed since its base commit, including new files. */
-export async function diff(worktree: string, base: string) {
-  // A private index, so looking never changes what the agent sees in `git status`.
-  const dir = await mkdtemp(join(tmpdir(), 'orvyn-index-'));
-  const env = { GIT_INDEX_FILE: join(dir, 'index') };
-  try {
-    await git(worktree, ['read-tree', base], env);
-    await git(worktree, ['add', '-A'], env);
-    return await diffText(worktree, ['--cached', base], env);
-  } finally { await rm(dir, { recursive: true, force: true }); }
+const indexes = new Set<string>();
+// Orvyn can quit at any moment, also while Git works in one of them.
+process.on('exit', () => { for (const dir of indexes) rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); });
+
+/** Gives Git a private index, so looking never changes what the agent sees in `git status`. */
+async function withIndex<T>(work: (env: { GIT_INDEX_FILE: string }) => Promise<T>) {
+  const dir = mkdtempSync(join(tmpdir(), 'orvyn-index-'));
+  indexes.add(dir);
+  try { return await work({ GIT_INDEX_FILE: join(dir, 'index') }); } finally {
+    await rm(dir, { recursive: true, force: true });
+    indexes.delete(dir);
+  }
 }
 
+/** Everything the agent changed since its base commit, including new files. */
+export const diff = (worktree: string, base: string) => withIndex(async (env) => {
+  await git(worktree, ['read-tree', base], env);
+  await git(worktree, ['add', '-A'], env);
+  return diffText(worktree, ['--cached', base], env);
+});
+
 /** What the worktree holds now, unsubmitted work included, as a commit on no branch. Git drops it by itself later. */
-export async function snapshot(worktree: string, base: string) {
-  const dir = await mkdtemp(join(tmpdir(), 'orvyn-index-'));
-  const env = { GIT_INDEX_FILE: join(dir, 'index') };
-  try {
-    await git(worktree, ['read-tree', base], env);
-    await git(worktree, ['add', '-A'], env);
-    const tree = (await git(worktree, ['write-tree'], env)).trim();
-    return (await git(worktree, [...await identity(worktree), 'commit-tree', '--no-gpg-sign', '-p', base, '-m', 'Unsubmitted work', tree])).trim();
-  } finally { await rm(dir, { recursive: true, force: true }); }
-}
+export const snapshot = (worktree: string, base: string) => withIndex(async (env) => {
+  await git(worktree, ['read-tree', base], env);
+  await git(worktree, ['add', '-A'], env);
+  const tree = (await git(worktree, ['write-tree'], env)).trim();
+  return (await git(worktree, [...await identity(worktree), 'commit-tree', '--no-gpg-sign', '-p', base, '-m', 'Unsubmitted work', tree])).trim();
+});
 
 /** The files an agent changed since its base commit, as they are now. Removed ones are left out. */
 export async function changedFiles(worktree: string, base: string): Promise<{ path: string; text: string }[]> {
@@ -132,9 +137,7 @@ export async function taken(repo: string, commit: string, path: string) {
 /** A commit with one more file, built in a private index, so that Orvyn never writes to disk by a name an agent chose. '' if the path is taken. */
 export async function addFile(repo: string, commit: string, path: string, text: string) {
   if (await taken(repo, commit, path)) return '';
-  const dir = await mkdtemp(join(tmpdir(), 'orvyn-index-'));
-  const env = { GIT_INDEX_FILE: join(dir, 'index') };
-  try {
+  return withIndex(async (env) => {
     const hashing = run('git', ['hash-object', '-w', '--stdin'], { cwd: repo });
     hashing.child.stdin!.on('error', () => {}).end(text); // if Git is gone early, its exit says why
     const blob = (await hashing).stdout.trim();
@@ -142,7 +145,7 @@ export async function addFile(repo: string, commit: string, path: string, text: 
     await git(repo, ['update-index', '--add', '--cacheinfo', `100644,${blob},${path}`], env);
     const tree = (await git(repo, ['write-tree'], env)).trim();
     return (await git(repo, [...await identity(repo), 'commit-tree', '--no-gpg-sign', '-p', commit, '-m', 'Assumption', tree])).trim();
-  } finally { await rm(dir, { recursive: true, force: true }); }
+  });
 }
 
 /** Every file in a commit. */

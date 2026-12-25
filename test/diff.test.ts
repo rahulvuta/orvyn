@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { tempRepo } from '../spikes/shared.ts';
 import { diff, head } from '../src/server/worktrees.ts';
@@ -47,4 +48,18 @@ test('an agent’s diff names its files whatever the user’s git settings are',
   const base = await head(repo);
   writeFileSync(join(repo, 'café.txt'), 'two\n');
   assert.deepEqual(parseDiff(await diff(repo, base)).map((f) => f.path), ['café.txt']);
+});
+
+test('quitting while Orvyn looks at the work of an agent leaves no temporary folder', () => {
+  const repo = tempRepo({ 'a.txt': 'a\n' }), tmp = mkdtempSync(join(tmpdir(), 'orvyn-quit-'));
+  const code = `
+    import { readdirSync } from 'node:fs';
+    const { diff } = await import(${JSON.stringify(join(import.meta.dirname, '../src/server/worktrees.ts'))});
+    void diff(${JSON.stringify(repo)}, 'HEAD');
+    while (!readdirSync(process.env.TMPDIR).length) await new Promise((r) => setImmediate(r));
+    console.log(readdirSync(process.env.TMPDIR).length);
+    process.exit(0);`;
+  const out = execFileSync(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, TMPDIR: tmp } });
+  assert.equal(out.toString().trim(), '1', 'it quit in the middle');
+  assert.deepEqual(readdirSync(tmp), []);
 });
