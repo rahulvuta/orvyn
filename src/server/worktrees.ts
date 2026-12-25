@@ -161,9 +161,11 @@ export async function checkout(home: string, kind: 'integration' | 'preview', re
   return place;
 }
 
+const merging = (worktree: string) => git(worktree, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).then(() => true, () => false);
+
 /** Files still holding conflict markers from a merge that Orvyn started. */
 export async function unresolved(worktree: string) {
-  if (!await git(worktree, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).catch(() => '')) return [];
+  if (!await merging(worktree)) return [];
   return (await git(worktree, ['grep', '-l', '-z', '-E', '^(<<<<<<<|>>>>>>>) ']).catch(() => '')).split('\0').filter(Boolean);
 }
 
@@ -190,7 +192,8 @@ export async function moveTarget(repo: string, to: string, from: string | null) 
 /** Records everything in the worktree as a commit on the agent's branch. Agents never commit; Orvyn does. */
 export async function commitAll(worktree: string, message: string) {
   await git(worktree, ['add', '-A']);
-  if ((await git(worktree, ['status', '--porcelain'])).trim()) {
+  // A merge resolved to exactly what was there before changes no file. Left open, the same conflict would come back every time.
+  if ((await git(worktree, ['status', '--porcelain'])).trim() || await merging(worktree)) {
     await git(worktree, [...await identity(worktree), 'commit', '-q', '--no-gpg-sign', '-m', message]);
   }
   return head(worktree);

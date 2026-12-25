@@ -122,6 +122,22 @@ test('a text conflict is blocked, sent with markers, and markers cannot be submi
   assert.equal(git(t.repo, 'show', 'orvyn/integration:a.txt'), 'claude and codex\n');
 });
 
+test('a conflict that an agent resolves by keeping its own version is over', async () => {
+  const t = await setup(tempRepo({ 'a.txt': 'one\n' }), 'true');
+  const a = await t.worker('claude', write('a.txt', 'two\n')), b = await t.worker('codex', write('a.txt', 'three\n'));
+  const first = await t.engine.submitChange(a, 'two');
+  await t.reach(first, 'awaiting');
+  await t.queue.land(first.id);
+  await t.reach(await t.engine.submitChange(b, 'three'), 'blocked');
+  await until('the conflict in its worktree', () => readFileSync(join(t.engine.agent(b).worktree!, 'a.txt'), 'utf8').includes('<<<<<<<') && t.sent(b).length === 2);
+  write('a.txt', 'three\n')(t.engine.agent(b).worktree!);
+  const fixed = await t.engine.submitChange(b, 'three after all');
+  await until('a verdict', () => ['awaiting', 'blocked'].includes(t.engine.change(fixed.id).state));
+  assert.equal(t.engine.change(fixed.id).detail, 'Passed together with the landed code');
+  await t.queue.land(fixed.id);
+  assert.equal(git(t.repo, 'show', 'orvyn/integration:a.txt'), 'three\n');
+});
+
 test('a failure that was already there is not blamed on the change', async () => {
   const t = await setup(realpathSync(tempRepo({ 'a.txt': 'a\n' })), 'test -f needed.txt');
   const a = await t.worker('claude', write('b.txt', 'b\n'));
