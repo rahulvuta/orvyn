@@ -71,6 +71,8 @@ Nobody answers questions during a run. [guard.ts](guard.ts) lets an agent read i
 
 These rules were written and committed before the runs in the results. A first run of the pair `cents`, with three ways, showed that nobody got the failure back except with Orvyn, so we added the third way below. That run is in [together/pilot](together/pilot) and does not count: Git alone landed broken code, tests stopped it, and with Orvyn it was fixed and landed.
 
+There are two rounds. After the first, one run of each pair, we changed Orvyn: a change that passes the tests now goes back to its agent if it and something that landed meanwhile use each other across a removed or new signature. Then all 8 pairs run again three times, in all four ways and with the same rules, whatever comes out. The first round stays below and in [together/first](together/first). Since `receipt` is what led to the change, a better result there shows that the change does what it is for, not that Orvyn would do as well on breaks nobody has looked at.
+
 ## How it works
 
 Two agents each get one task in the [demo shop](../demo/shop), at the same moment. We compare four ways of bringing their work together:
@@ -96,9 +98,9 @@ There are 8, in [pairs.ts](pairs.ts). In 6 of them the two tasks break each othe
 
 A break that never happens because the agents talked to each other counts as "works", the same as one that was caught and fixed. "Each right alone" says whether both agents did their own task right when apart. If not, the result says little about working together.
 
-## What the first 8 pairs say
+## What the first round says
 
-Claude Haiku at low effort, one run of each pair, on 24 December 2026. All numbers are in [RESULTS.md](RESULTS.md). Of the 6 pairs that break each other:
+Claude Haiku at low effort, one run of each pair, on 24 December 2026, before the change. Every run is in [together/first](together/first). Of the 6 pairs that break each other:
 
 | | Works | Broken code landed | Stopped for a person |
 |---|---|---|---|
@@ -122,7 +124,7 @@ Claude Haiku at low effort, one run of each pair, on 24 December 2026. All numbe
 Then run the agents. This uses your plan. `ORVYN_CHEAP=1` takes a small model at low effort.
 
 ```bash
-ORVYN_CHEAP=1 node bench/together.ts --provider claude --model haiku
+ORVYN_CHEAP=1 node bench/together.ts --provider claude --model haiku --repeats 3
 ```
 
 ```bash
