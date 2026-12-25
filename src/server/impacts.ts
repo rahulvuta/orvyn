@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { byName, shortName, type AgentPack } from '../shared/graph.ts';
-import { isContract, type Alert, type Impact, type SymbolChange, type Use } from '../shared/impact.ts';
+import { isContract, type Affected, type Alert, type Impact, type SymbolChange, type Use } from '../shared/impact.ts';
 import type { Agent, Change } from '../shared/types.ts';
 import { moreTests } from './coverage.ts';
 import { asData } from './data.ts';
@@ -23,7 +23,7 @@ const describe = (c: SymbolChange) => c.change === 'removed' ? `${c.name} in ${c
   : c.change === 'body' ? `${c.name} at ${c.file}:${c.line} works differently inside. Its signature and description are the same.`
   : `${c.name} at ${c.file}:${c.line} changed.\nBefore:\n${c.before}\nNow:\n${c.after}`;
 
-/** Predicts what each change affects, and tells agents when code they rely on has landed differently. It never decides what lands. */
+/** Predicts what each change affects, and tells agents when code they rely on has landed differently. It can ask for a second look, but never decides what lands. */
 export class Impacts {
   private engine: Engine;
   private db: DatabaseSync;
@@ -41,6 +41,7 @@ export class Impacts {
     o.engine.impact = (id) => this.label(id);
     o.queue.cause = (id, failing) => this.cause(id, failing);
     o.queue.affected = (id, target) => this.testsOf(id, target);
+    o.queue.clash = (id, target) => this.clash(id, target);
     o.engine.subscribe((m) => {
       if (m.kind !== 'event' || m.event.type !== 'change' || !m.change) return;
       const { change } = m, { state } = m.event.data;
@@ -120,6 +121,29 @@ export class Impacts {
     }
     const users = relies.affected.map((a) => `${a.name} (${a.file}:${a.line})${byName(a.link)}`).slice(0, 10).join(', ');
     return `The code graph shows a likely cause. Since you started, this landed:\n\n${asData('What changed', relies.changes.slice(0, 8).map(describe).join('\n\n'))}\n\nYour change relies on it here: ${users}.`;
+  }
+
+  /** Where a change and what landed since it was started use each other across something that one of them removed or gave a new signature. */
+  private async clash(id: number, target: string) {
+    if (this.engine.change(id).base === target) return null;
+    if (this.get(id)?.target !== target) await this.wait(WAIT_MS);
+    const found = this.get(id);
+    if (found?.target !== target) return null;
+    // Tests are left out, since they have just passed, and so is what only shares a name.
+    const breaks = (a: Affected) => a.risk === 'break' && a.kind !== 'test' && (!a.link || a.link === 'by-hand');
+    const landed = found.affected.filter((a) => a.arrived && !a.edited && breaks(a)), own = found.relies.affected.filter(breaks);
+    const [first] = [...landed, ...own];
+    if (!first) return null;
+    const changed = [...found.changes.filter((c) => landed.some((a) => a.via === c.name)), ...found.relies.changes.filter((c) => own.some((a) => a.via === c.name))];
+    const uses = (all: Affected[]) => all.slice(0, 8).map((a) => `${a.name} (${a.file}:${a.line}) uses ${a.via}`).join(', ');
+    return {
+      why: landed.length ? `${first.name} landed meanwhile and uses ${first.via}, which this changes` : `${first.name} uses ${first.via}, which changed meanwhile`,
+      evidence: [
+        asData('What changed', changed.slice(0, 8).map(describe).join('\n\n')),
+        landed.length && `You changed that, and this landed since you started: ${uses(landed)}.`,
+        own.length && `Your change relies on what landed since you started: ${uses(own)}.`,
+      ].filter(Boolean).join('\n\n'),
+    };
   }
 
   // --- after landing ---

@@ -113,6 +113,8 @@ export type Validation = {
   early?: boolean;
   /** Landed code that likely explains a failure, from the code graph. */
   cause?: string;
+  /** The check passed, but this change and what landed since it was started may not fit, as the agent is told here. */
+  clash?: string;
   /** When the evidence was sent to the agent. */
   sentAt: number | null;
 };

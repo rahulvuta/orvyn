@@ -32,6 +32,8 @@ export class Queue {
   cause: (id: number, failing: string[]) => Promise<string> = async () => '';
   /** Set by whoever can say which test files a change affects on top of this landed commit. Empty if that is not known soon. It must not throw. */
   affected: (id: number, target: string) => Promise<string[]> = async () => [];
+  /** Set by whoever can say where a change that passes may still not fit what landed since it was started. Null if nothing is known. It must not throw. */
+  clash: (id: number, target: string) => Promise<{ why: string; evidence: string } | null> = async () => null;
   /** Called when the line starts a test, and when it stops with none to follow. */
   onTesting = (_on: boolean) => {};
   private closed = false;
@@ -99,6 +101,9 @@ export class Queue {
         : v.alone.code !== 0 ? 'This change fails by itself' : 'Passes by itself, fails with the landed code';
       return this.block(change, v, signal, why);
     }
+    // Only its agent can answer this, so a change that cannot go back is not held. Once it did, it was made on the landed code and this finds nothing.
+    const clash = this.returnable(change.agentId) ? await this.clash(id, commit) : null;
+    if (clash) return this.block(change, { ...v, clash: clash.evidence }, signal, `The check passes, but ${clash.why}`);
     signal.throwIfAborted();
     this.save(id, v);
     this.engine.setChange(id, { state: 'awaiting' }, 'Passed together with the landed code');
@@ -165,14 +170,19 @@ export class Queue {
   }
 
   private async block(change: Change, v: Validation, signal: AbortSignal, why: string) {
-    v.cause = await this.cause(change.id, failures(v.together?.output ?? '').map((f) => f.name));
+    if (!v.clash) v.cause = await this.cause(change.id, failures(v.together?.output ?? '').map((f) => f.name));
     signal.throwIfAborted();
     this.save(change.id, v);
     this.engine.setChange(change.id, { state: 'blocked' }, why);
+    const theirs = v.conflicts.length > 0 || v.early || v.clash || v.before?.code === 0;
+    if (theirs && this.returnable(change.agentId)) this.send(change.id);
+  }
+
+  /** Whether a change can still go back to this agent without the user. */
+  private returnable(agentId: string) {
     const rounds = (this.db.prepare(`SELECT count(*) AS n FROM changes c JOIN validations v ON v.change = c.id WHERE c.agent = ? AND v.data ->> 'sentAt' IS NOT NULL
-      AND c.id > coalesce((SELECT max(id) FROM changes WHERE agent = ? AND state = 'landed'), 0)`).get(change.agentId, change.agentId) as { n: number }).n;
-    const theirs = v.conflicts.length > 0 || v.early || v.before?.code === 0;
-    if (theirs && rounds < AUTOMATIC_ROUNDS && this.engine.agent(change.agentId).status !== 'canceled') this.send(change.id);
+      AND c.id > coalesce((SELECT max(id) FROM changes WHERE agent = ? AND state = 'landed'), 0)`).get(agentId, agentId) as { n: number }).n;
+    return rounds < AUTOMATIC_ROUNDS && this.engine.agent(agentId).status !== 'canceled';
   }
 
   // --- what the user can do ---
@@ -197,10 +207,12 @@ export class Queue {
     const change = this.engine.change(id), v = this.validation(id);
     if (change.state !== 'blocked' || !v) throw new UserError('Only a blocked change has something to send.');
     const failed = v.together ? report(failures(v.together.output), v.before?.code ? failures(v.before.output).map((f) => f.name) : []) : '';
-    const evidence = v.conflicts.length
+    const evidence = v.clash ? `\`${v.together!.command}\` passes, so no test may cover this:\n\n${v.clash}` : v.conflicts.length
       ? `Git could not merge these files, which now contain conflict markers: ${v.conflicts.join(', ')}. Resolve every marker and keep the intent of both sides.`
       : `\`${v.together!.command}\` fails with exit code ${v.together!.code ?? 'none (it was stopped)'}. ${change.detail}.${v.early ? ` These are only the tests your change affects. The full check, \`${this.engine.project()?.checkCommand}\`, has not run on it yet.` : ''}\n\n${failed ? asData('What fails. Run the command for its whole output', failed) : asData('The end of its output', v.together!.output.slice(-6000))}`;
-    this.engine.tell(change.agentId, `Your change #${id} "${change.summary}" is blocked and did not land.\n\nOrvyn has merged the landed code into your worktree, so you can see and test both together.\n\n${evidence}${v.cause ? `\n\n${v.cause}` : ''}\n\nFix the cause in your worktree. Do not weaken or delete tests to make them pass. Then say what you changed.`, v.target);
+    this.engine.tell(change.agentId, `Your change #${id} "${change.summary}" is blocked and did not land.\n\nOrvyn has merged the landed code into your worktree, so you can see and test both together.\n\n${evidence}${v.cause ? `\n\n${v.cause}` : ''}\n\n${v.clash
+      ? 'Read both sides. If they do not fit together, fix that in your worktree, also in code that is not yours, and add a test that shows it. Then call submit_change, also if nothing needs to change.'
+      : 'Fix the cause in your worktree. Do not weaken or delete tests to make them pass. Then say what you changed.'}`, v.target);
     this.save(id, { ...v, sentAt: Date.now() });
   }
 

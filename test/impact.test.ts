@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { isContract } from '../src/shared/impact.ts';
 import { predict } from '../src/server/impact.ts';
+import { solve } from '../bench/pairs.ts';
 import { git, tempRepo } from '../spikes/shared.ts';
 import { contextRoutes } from '../src/server/context.ts';
 import { newShop, settle, setup as service, until } from './service.ts';
@@ -271,4 +272,50 @@ test('an agent that is stuck goes on when the code it uses lands', async () => {
   await t.heard(b, 2);
   assert.match(t.sent(b)[1], /#1 by Claude 1 has landed/);
   await t.status(b, 'running');
+});
+
+/** One changes what a receipt holds, the other counts points from the old one. Every test passes, also with both together. */
+async function receipts() {
+  const t = await shop();
+  const [money, points] = [await t.add('claude'), await t.add('codex')];
+  solve('receipt', 'a', t.engine.agent(money).worktree!); solve('receipt', 'b', t.engine.agent(points).worktree!);
+  t.write(points, "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { points } from '../src/points.ts';\ntest('one per dollar', () => assert.equal(points({ charged: 12.5, items: 1 }), 12));\n", 'test/points.test.ts');
+  return { ...t, money, points };
+}
+
+for (const first of ['points', 'money'] as const) test(`whoever lands second checks what no test sees, here after ${first}`, async () => {
+  const t = await receipts();
+  const [one, two] = first === 'points' ? [t.points, t.money] : [t.money, t.points];
+  const early = await t.submit(one, 'First'), late = await t.submit(two, 'Second');
+  t.finish(one); t.finish(two);
+  await t.reach(early, 'awaiting');
+  await t.queue.land(early);
+  await until('a verdict', () => ['awaiting', 'blocked'].includes(t.engine.change(late).state));
+  assert.equal(t.engine.change(late).state, 'blocked');
+  assert.equal(t.engine.change(late).detail, first === 'points' ? 'The check passes, but points landed meanwhile and uses Receipt, which this changes' : 'The check passes, but points uses Receipt, which changed meanwhile');
+  assert.equal((await t.queue.routes('GET', ['changes', String(late)], {}) as any).validation.together.code, 0);
+  await t.heard(two, 2);
+  assert.match(t.sent(two)[1], /`env -u NODE_TEST_CONTEXT npm test` passes[^]*charged: number[^]*charged: \{ amount: number; currency: string \}[^]*points \(src\/points\.ts:3\) uses Receipt/);
+  const place = t.engine.agent(two).worktree!;
+  assert.match(readFileSync(join(place, 'src/points.ts'), 'utf8') + readFileSync(join(place, 'src/checkout.ts'), 'utf8'), /floor\(receipt\.charged\)[^]*amount: cartTotal/, 'it has the code of both');
+
+  // The graph asks once and does not decide: the same work can land if the agent hands it in again.
+  const again = await t.submit(two, 'Still right');
+  t.finish(two);
+  await t.reach(again, 'awaiting');
+  await t.queue.land(again);
+  assert.equal(t.engine.change(again).state, 'landed');
+});
+
+test('a change that passes is not held for a new description, or if its agent was stopped', async () => {
+  const t = await receipts();
+  const words = await t.add('claude'), cart = join(t.engine.agent(words).worktree!, 'src/cart.ts');
+  writeFileSync(cart, readFileSync(cart, 'utf8').replace('everything in the cart', 'all lines in the cart'));
+  t.write(t.points, "import { cartTotal } from './cart.ts';\nexport const empty = () => cartTotal([]);\n", 'src/empty.ts');
+  const points = await t.submit(t.points, 'Points'), clearer = await t.submit(words, 'Clearer words'), money = await t.submit(t.money, 'Currency');
+  for (const id of [t.points, words, t.money]) t.finish(id);
+  await t.status(t.money, 'completed');
+  t.engine.stop(t.money);
+  for (const id of [points, clearer]) { await t.reach(id, 'awaiting'); await t.queue.land(id); }
+  await t.reach(money, 'awaiting');
 });

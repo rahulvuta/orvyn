@@ -40,8 +40,9 @@ test('each pair is fair: right alone, merged by Git, wrong together only if it s
   })));
 });
 
-/** Two agents that write our own solutions. With Orvyn they hand in, and `heeds` says whether one adapts once its change is blocked or sent back. With `notes` both also write the same new file, so Git finds a conflict. */
-function scripted(id: string, heeds = true, notes = false): Adapter {
+type Heeds = boolean | 'unchanged';
+/** Two agents that write our own solutions. With Orvyn they hand in, and `heeds` says whether one adapts once its change is blocked or sent back, or hands in the same again. With `notes` both also write the same new file, so Git finds a conflict. */
+function scripted(id: string, heeds: Heeds = true, notes = false): Adapter {
   const { a, b } = pairs.find((p) => p.id === id)!;
   const no = async () => { throw new Error('not here'); };
   return {
@@ -61,7 +62,7 @@ function scripted(id: string, heeds = true, notes = false): Adapter {
         assert.ok(!first || text.split('\n').includes(side === 'a' ? a : b));
         const blocked = /(is blocked and|Your change) did not land/.test(text);
         if (first) { if (side === 'b') await new Promise((r) => setTimeout(r, 1000)); solve(id, side, o.cwd); }
-        if (blocked && heeds) solve(id, 'both', o.cwd);
+        if (blocked && heeds === true) solve(id, 'both', o.cwd);
         if (notes && (first || /conflict markers: notes\.md/.test(text))) writeFileSync(join(o.cwd, 'notes.md'), first ? side : 'a and b');
         if (o.mcp && (first || blocked && heeds)) await submit();
         o.onEvent({ type: 'usage', usage: { input: 10, cached: 4, output: 1 } });
@@ -71,7 +72,7 @@ function scripted(id: string, heeds = true, notes = false): Adapter {
     },
   };
 }
-const run = (arm: 'apart' | 'orvyn', id: string, heeds?: boolean, notes?: boolean) => runPair(arm, { pair: pairs.find((p) => p.id === id)!, adapter: scripted(id, heeds, notes), model: 'm', quiet: 3000 });
+const run = (arm: 'apart' | 'orvyn', id: string, heeds?: Heeds, notes?: boolean) => runPair(arm, { pair: pairs.find((p) => p.id === id)!, adapter: scripted(id, heeds, notes), model: 'm', quiet: 3000 });
 
 test('apart, Git alone lands what is broken, and tests stop it only if they notice', { concurrency: true }, async (t) => {
   await Promise.all([
@@ -95,7 +96,8 @@ test('with Orvyn a blocked change counts as solved only once it is fixed and lan
   await Promise.all([
     t.test('fixed', async () => { const r = await run('orvyn', 'cents'); assert.deepEqual([r.outcomes, r.orvyn!.blocked], [{ orvyn: { is: 'works', why: '' } }, 1]); }),
     t.test('left', async () => { const r = await run('orvyn', 'cents', false); assert.equal(r.outcomes.orvyn!.is, 'stopped'); assert.match(r.outcomes.orvyn!.why, /^#2 is blocked: Passes by itself, fails with the landed code/); }),
-    t.test('silent', async () => { const r = await run('orvyn', 'rename'); assert.deepEqual([r.outcomes.orvyn!.is, r.orvyn!.blocked], ['broken', 0], 'Orvyn is not given credit it did not earn'); }),
+    t.test('silent', async () => { const r = await run('orvyn', 'rename'); assert.deepEqual([r.outcomes.orvyn!.is, r.orvyn!.blocked], ['works', 1], 'no test sees it, so only the code graph can send it back'); }),
+    t.test('unmoved', async () => { const r = await run('orvyn', 'rename', 'unchanged'); assert.deepEqual([r.outcomes.orvyn!.is, r.orvyn!.blocked], ['broken', 1], 'Orvyn is not given credit it did not earn'); }),
     t.test('calm', async () => { const r = await run('orvyn', 'quantity'); assert.deepEqual([r.outcomes.orvyn!.is, r.orvyn!.blocked, r.orvyn!.warned], ['works', 0, null]); }),
   ]);
 });

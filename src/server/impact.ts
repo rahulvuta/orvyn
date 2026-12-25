@@ -140,7 +140,8 @@ export function predict(o: { repo: string; base: string; target: string; head: s
   const names = new Set(own.filter((c) => c.change !== 'added' && c.kind !== 'test').map((c) => shortName(c.name)));
   const lost = new Map([...landed.values(), ...head.facts.values()].flatMap((f) => f.edges).filter((e) => !e.to && e.kind !== 'imports' && names.has(called(e.text) ?? '')).map((e) => [`${e.file}:${e.line} ${e.text}`, { text: e.text, file: e.file, line: e.line }]));
 
-  const news = compare(o.repo, base, target).filter((c) => c.kind !== 'test' && c.change !== 'added');
+  const meanwhile = compare(o.repo, base, target), arrived = new Set(meanwhile.map((c) => c.id));
+  const news = meanwhile.filter((c) => c.kind !== 'test' && c.change !== 'added');
   const theirs = lostRoutes(base, target, head, news), since = [...news, ...theirs.changes];
   const mine = dependents(since, [head, theirs], edited).filter((a) => a.edited);
   const used = new Set(mine.map((a) => a.via));
@@ -155,7 +156,7 @@ export function predict(o: { repo: string; base: string; target: string; head: s
   return {
     target: o.target, problem: '', breaks,
     changes: own.filter((c) => c.kind !== 'test').slice(0, MAX_LISTED),
-    affected: all.filter((a) => a.kind !== 'test').slice(0, MAX_LISTED),
+    affected: all.filter((a) => a.kind !== 'test').slice(0, MAX_LISTED).map((a) => (arrived.has(a.id) ? { ...a, arrived: true } : a)),
     tests: all.filter((a) => a.kind === 'test').slice(0, MAX_LISTED),
     uncertain: [...lost.values()].slice(0, MAX_LISTED),
     relies: { changes: since.filter((c) => used.has(c.name)), affected: mine },

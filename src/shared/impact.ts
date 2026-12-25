@@ -29,6 +29,8 @@ export type Affected = {
   usedAt?: number;
   /** A test file that ran `via` in the last check that passed, though the compiler sees no link. */
   ran?: boolean;
+  /** It landed, or landed differently, since the change was started, so whoever made the change may not know it. */
+  arrived?: boolean;
 };
 
 /** A type error that the change causes. `id` is the code it is in. */
