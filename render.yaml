@@ -1,7 +1,7 @@
 # The download page in site/, as a free static site on Render: New > Blueprint, then choose this repository.
 services:
   - type: web
-    name: orvyn
+    name: orvyn-download
     runtime: static
     buildCommand: echo "nothing to build"
     staticPublishPath: ./site
