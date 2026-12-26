@@ -36,7 +36,7 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; }
 .mix, .film {
   --k: calc(1 - var(--p));
   position: absolute; inset: 0;
-  clip-path: inset(calc((var(--b-t) + var(--y)) * var(--k)) calc((100vw - var(--a-r) + var(--x)) * var(--k)) calc((100svh - var(--a-b) + var(--y)) * var(--k)) calc((var(--b-l) + var(--x)) * var(--k)) round calc(var(--r) * var(--k)) 0 calc(var(--r) * var(--k)) 0);
+  clip-path: inset(calc((var(--b-t) + var(--y)) * var(--k)) calc((100% - var(--a-r) + var(--x)) * var(--k)) calc((100svh - var(--a-b) + var(--y)) * var(--k)) calc((var(--b-l) + var(--x)) * var(--k)) round calc(var(--r) * var(--k)) 0 calc(var(--r) * var(--k)) 0);
 }
 .mix { background: var(--mix); }
 h1 span, .by, .lead, .take { position: absolute; }
@@ -45,6 +45,7 @@ h1 { font-size: min(7.3vw, 14.5svh); }
 .one { left: calc(var(--a-l) + var(--pad)); top: calc(var(--a-t) + var(--pad)); width: 4.6em; transform: translate(calc(-1 * var(--x)), calc(-1 * var(--y))); }
 .two { left: calc(var(--a-r) + var(--pad)); bottom: calc(100svh - var(--b-b) + var(--pad)); width: 4.6em; transform: translate(var(--x), var(--y)); }
 .both { left: var(--b-l); top: var(--b-t); width: calc(var(--a-r) - var(--b-l)); height: calc(var(--a-b) - var(--b-t)); display: grid; place-items: center; text-align: center; font-size: min(3.3vw, 7.6svh); line-height: .98; letter-spacing: -.045em; font-weight: 640; animation: land .5s 1.25s var(--out) backwards; }
+.both em { font-style: normal; }
 @keyframes land { from { opacity: 0; transform: scale(.82); } }
 .by { font-size: clamp(16px, 1.35vw, 22px); line-height: 1.3; max-width: 15em; }
 .one-by { left: calc(var(--a-l) + var(--pad) + .3em); top: calc(var(--a-t) + var(--pad) + min(7.3vw, 14.5svh) * 1.84 + 2.2svh); transform: translate(calc(-1 * var(--x)), calc(-1 * var(--y))); }
@@ -169,6 +170,7 @@ footer { position: relative; display: flex; flex-wrap: wrap; justify-content: sp
   nav a:not(:last-child) { display: none; }
   h1 { font-size: min(13.4vw, 7.2svh); }
   .both { font-size: min(6vw, 3.2svh); }
+  .both br { display: none; }
   .two, .two-by { left: calc(var(--b-l) + var(--pad)); }
   .two { bottom: calc(100svh - var(--b-b) + var(--pad) * .8 + 50px); }
   .by { font-size: 16px; max-width: 11.5em; }
