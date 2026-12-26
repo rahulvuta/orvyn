@@ -7,7 +7,8 @@
   --good: #4fd08a; --bad: #ff7a78; --wait: #ffc857; --claude: #e8825a; --codex: #8b8cff;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
   --out: cubic-bezier(.2, .8, .2, 1);
-  --side: clamp(20px, 5vw, 88px);
+  /* The page edge. On a wide screen it grows, so that everything keeps one left line. */
+  --side: max(clamp(20px, 5vw, 88px), (100vw - 1464px) / 2);
 }
 * { box-sizing: border-box; margin: 0; }
 html { scroll-behavior: smooth; scroll-padding-top: 24px; }
@@ -27,7 +28,7 @@ nav { display: flex; gap: 6px; }
 nav a { padding: 10px 12px; color: var(--soft); text-decoration: none; font-size: 16px; }
 nav a:hover { color: var(--ink); }
 
-.hero { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: clamp(32px, 5vw, 88px); align-items: center; padding-block: clamp(28px, 5vw, 72px) clamp(56px, 7vw, 104px); max-width: 1640px; margin-inline: auto; }
+.hero { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: clamp(32px, 5vw, 88px); align-items: center; padding-block: clamp(28px, 5vw, 72px) clamp(56px, 7vw, 104px); }
 h1 { font-size: clamp(48px, 6.7vw, 112px); line-height: .94; letter-spacing: -.05em; }
 .lead { margin-top: 28px; max-width: 34em; font-size: clamp(18px, 1.35vw, 21px); color: var(--soft); }
 .get { display: inline-flex; align-items: center; gap: 18px; margin-top: 34px; padding: 17px 30px 17px 22px; border-radius: 18px; background: var(--wait); color: var(--dark); text-decoration: none; font-size: 21px; font-weight: 660; line-height: 1.25; letter-spacing: -.015em; transition: transform .16s var(--out), background .16s; }
@@ -86,7 +87,7 @@ button:active { transform: scale(.985); }
 .film strong { color: var(--ink); font-weight: 620; }
 .film button { position: absolute; right: var(--side); bottom: 14px; }
 
-.run, .needs-table, .asks, .more { max-width: 1640px; margin-inline: auto; padding-top: clamp(88px, 11vw, 168px); }
+.run, .needs-table, .asks, .more { padding-top: clamp(88px, 11vw, 168px); }
 section > h2, .none > h2 { font-size: clamp(38px, 4.6vw, 72px); line-height: 1; letter-spacing: -.045em; }
 ol { list-style: none; padding: 0; margin-top: 52px; counter-reset: step; }
 li { counter-increment: step; display: grid; grid-template-columns: 72px minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: center; padding: 26px 0; border-top: 1px solid var(--line); }
