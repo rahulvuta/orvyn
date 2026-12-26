@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download Orvyn</title>
+<meta name="description" content="Run Claude and Codex agents side by side, and test their work together before any of it lands. Try the demo on your own computer, without an account.">
+<meta name="theme-color" content="#15171a">
+<meta property="og:title" content="Orvyn">
+<meta property="og:description" content="Your AI agents write good code. Orvyn makes sure it works together.">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="preload" href="host-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#top" aria-label="Orvyn"><svg viewBox="5 5 54 54" aria-hidden="true"><clipPath id="m"><rect x="5" y="5" width="38" height="38" rx="13"/></clipPath><rect x="5" y="5" width="38" height="38" rx="13" fill="#e8825a"/><rect x="21" y="21" width="38" height="38" rx="13" fill="#8b8cff"/><rect x="21" y="21" width="38" height="38" rx="13" fill="#ffc857" clip-path="url(#m)"/></svg>orvyn</a>
+  <nav><a href="#run">Run it</a><a href="#needs">What you need</a><a href="#asks">Permissions</a><a href="https://github.com/rahulvuta/orvyn">GitHub</a></nav>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="pitch">
+      <h1>Two agents. Both right. Broken&nbsp;shop.</h1>
+      <p class="lead">Orvyn runs Claude and Codex agents side by side and tests their work together before any of it lands. Download the demo and watch it happen on your own computer.</p>
+      <a class="get" href="https://github.com/rahulvuta/orvyn/archive/refs/heads/main.zip">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 20h14"/></svg>
+        <span>Download the demo<small>About 2 MB, for macOS and Linux</small></span>
+      </a>
+      <p class="fits" id="fits">Free and open source. No account, no API key, no tokens used.</p>
+    </div>
+
+    <div class="shop" id="shop" data-state="broken">
+      <div class="cards">
+        <article class="card claude">
+          <h2><i></i>Claude</h2>
+          <p>Makes the cart total whole cents</p>
+          <code>return dollars * <b>100</b></code>
+          <span class="ok">Its own tests pass</span>
+        </article>
+        <article class="card codex">
+          <h2><i></i>Codex</h2>
+          <p>Adds free shipping from $50</p>
+          <code>total &gt;= <b id="limit">50</b> ? 0 : 5</code>
+          <span class="ok">Its own tests pass</span>
+        </article>
+        <svg class="wire" viewBox="0 0 400 70" preserveAspectRatio="none" aria-hidden="true"><path d="M100 0C100 50 150 58 200 58S300 50 300 0" vector-effect="non-scaling-stroke"/></svg>
+        <p class="verdict" id="verdict" role="status"></p>
+      </div>
+      <div class="till">
+        <label for="price">Put a cart through both <output id="cart" for="price">$20</output></label>
+        <input id="price" type="range" min="5" max="80" step="5" value="20">
+        <dl>
+          <div><dt>Total Codex reads</dt><dd id="reads"></dd></div>
+          <div><dt>Shipping charged</dt><dd id="charged"></dd></div>
+          <div><dt>Should be</dt><dd id="should"></dd></div>
+        </dl>
+        <button id="fix" type="button">Send Codex the failing test</button>
+      </div>
+    </div>
+  </section>
+
+  <figure class="film">
+    <video id="film" src="orvyn.mp4" poster="orvyn.jpg" width="1920" height="1080" muted loop playsinline preload="metadata" aria-label="Orvyn with 62 agents on one project. The view moves in on two of them, joined by a red line that says: Together, this test fails."></video>
+    <figcaption><strong>The same kind of break, among 62 real agents.</strong> The red line names the test that fails when two of them are combined.</figcaption>
+    <button id="pause" type="button">Pause</button>
+  </figure>
+
+  <section class="run" id="run">
+    <h2>Get it running</h2>
+    <ol>
+      <li><div><h3>Get Node 24 and Git</h3><p>Install <a href="https://nodejs.org/en/download">Node.js 24 or newer</a>. A Mac offers to install Git the first time you use it. Check both in a terminal:</p></div>
+        <pre><code>node -v &amp;&amp; git --version</code></pre></li>
+      <li><div><h3>Download and unzip</h3><p>Double-click the zip if your browser has not opened it already. Then go into its folder:</p></div>
+        <pre><code>cd ~/Downloads/orvyn-main</code></pre></li>
+      <li><div><h3>Install</h3><p>This fetches what Orvyn is built with. You do it once.</p></div>
+        <pre><code>npm install</code></pre></li>
+      <li><div><h3>Start the demo</h3><p>Your browser opens and two agents get to work. When Orvyn says <b class="needs">1 needs you</b>, open it and press <b class="land">Land it</b>. Press Ctrl+C in the terminal to end.</p></div>
+        <pre><code>npm run demo</code></pre></li>
+    </ol>
+    <p class="real">The two agents in the demo are recorded, so it costs nothing. The code they edit, the merging and the tests are real and run on your computer.</p>
+  </section>
+
+  <section class="needs-table" id="needs">
+    <h2>What you need</h2>
+    <table>
+      <thead><tr><td></td><th scope="col">For the demo</th><th scope="col">For your own agents</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">System</th><td>macOS or Linux</td><td>macOS. On Linux it has not been tried with real agents</td></tr>
+        <tr><th scope="row">Node.js</th><td>24 or newer</td><td>24 or newer</td></tr>
+        <tr><th scope="row">Git</th><td>2.38 or newer</td><td>2.38 or newer, and a project that uses it</td></tr>
+        <tr><th scope="row">Browser</th><td>A current Chrome, Safari, Edge or Firefox</td><td>The same, or Orvyn's own Mac window, which needs Apple's Command Line Tools</td></tr>
+        <tr><th scope="row">Memory</th><td>8 GB is plenty</td><td>16 GB recommended, more for large teams of agents</td></tr>
+        <tr><th scope="row">Disk</th><td>600 MB</td><td>600 MB, plus a copy of your project for each agent</td></tr>
+        <tr><th scope="row">Accounts</th><td>None</td><td><a href="https://code.claude.com/docs">Claude Code</a> or <a href="https://developers.openai.com/codex">Codex</a>, signed in. Both, if they should review each other</td></tr>
+        <tr><th scope="row">Internet</th><td>Only for the download and install</td><td>Yes, for the models</td></tr>
+      </tbody>
+    </table>
+    <p class="windows">Windows is not supported yet.</p>
+  </section>
+
+  <section class="asks" id="asks">
+    <div class="none">
+      <h2>What it asks for</h2>
+      <h3>The demo asks for nothing</h3>
+      <p>It works in a temporary folder that is deleted when you end it, and its page is only reachable from your own computer. macOS may ask if your terminal can open the Downloads folder. That is needed to run what you downloaded.</p>
+    </div>
+    <div class="own">
+      <h3>With your own agents, you decide</h3>
+      <dl>
+        <div><dt>Running a command</dt><dd>Orvyn shows you the command and waits. Claude's commands run in a sandbox. Codex can run one you allow outside its sandbox, and runs those your own Codex rules allow without asking.</dd></div>
+        <div><dt>Editing files</dt><dd>Each agent works in its own copy. Your own checkout is not touched.</dd></div>
+        <div><dt>Starting a plan</dt><dd>Nothing starts until you approve it.</dd></div>
+        <div><dt>Landing a change</dt><dd>You press the button, and it goes to a branch of its own.</dd></div>
+        <div><dt>Using an outside tool</dt><dd>Only servers you add yourself, and you are asked before each call.</dd></div>
+        <div><dt>Notifications</dt><dd>Off until you turn them on.</dd></div>
+      </dl>
+      <p>Orvyn never asks for or stores your Claude or Codex login. Your code goes only to the providers you already use. Your project's tests run with your access, so use Orvyn on projects you trust.</p>
+    </div>
+  </section>
+
+  <section class="more">
+    <div><h2>Ready for your own project?</h2><p>Sign in to Claude Code or Codex, then start Orvyn from the same folder and choose your repository.</p></div>
+    <pre><code>npm start</code></pre>
+  </section>
+</main>
+
+<footer>
+  <p>Built by Rahul Vuta for GenHacks 2026. <a href="https://github.com/rahulvuta/orvyn/blob/main/LICENSE">MIT license</a>.</p>
+  <p>To remove it, delete the folder. If you ran your own agents, delete <code>~/.orvyn</code> too.</p>
+</footer>
+<script src="page.js"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The Mac app icon. After changing it: swift desktop/icon.swift -->
+  <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#2b2f36"/><stop offset="1" stop-color="#15171a"/></linearGradient>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#ground)"/>
+  <g transform="translate(211.2 211.2) scale(9.4)">
+    <clipPath id="first"><rect x="5" y="5" width="38" height="38" rx="13"/></clipPath>
+    <rect x="5" y="5" width="38" height="38" rx="13" fill="#e8825a"/>
+    <rect x="21" y="21" width="38" height="38" rx="13" fill="#8b8cff"/>
+    <g clip-path="url(#first)"><rect x="21" y="21" width="38" height="38" rx="13" fill="#ffc857"/></g>
+  </g>
+</svg>
